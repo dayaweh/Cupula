@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Cartão de embarque · Cúpula</title>
+    <meta
+      name="description"
+      content="Protótipo estático do cartão Próxima viagem da Início, em quatro estados, no claro, no escuro e em 360 px."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-aviao" viewBox="0 0 24 24">
+          <path d="M20.500 3.500 3.500 10.500l6.500 2.500 2.500 6.500z" />
+          <path d="M10 13 20.500 3.500" />
+        </symbol>
+        <symbol id="i-seta" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+          <path d="M13 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-voltar" viewBox="0 0 24 24">
+          <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+          <path d="M20 4.5v4h-4" />
+        </symbol>
+        <symbol id="capa-lisboa" viewBox="0 0 480 170">
+          <rect class="capa-ceu" width="480" height="170" />
+          <circle class="capa-sol" cx="368" cy="62" r="26" />
+          <path
+            class="capa-nevoa"
+            d="M0 104c42-16 78-10 116-4s72 12 114 4 88-16 130-6 92 12 120 4v68H0z"
+          />
+          <path
+            class="capa-morro"
+            d="M0 118c34-10 66-6 102 0s76 8 118 0 84-14 126-6 98 12 134 6v52H0z"
+          />
+          <path class="capa-rio" d="M0 134c62-8 120 4 182 2s124-12 188-4 78 8 110 4v34H0z" />
+          <path
+            class="capa-rio-luz"
+            d="M34 146c56-5 98 3 146 2s98-6 138-3"
+            fill="none"
+            stroke-linecap="round"
+          />
+          <g class="capa-cidade">
+            <path d="M18 138v-16h14v16zm18 0v-24h12v24zm16 0v-12h9v12z" />
+            <path d="M64 138v-20l7-8 7 8v20z" />
+            <path d="M84 138v-14h11v14zm15 0v-26h13v26z" />
+            <path d="M118 138v-18l8-9 8 9v18z" />
+            <path d="M146 138v-12h12v12zm16 0v-22h10v22z" />
+            <path d="M290 138v-14h12v14zm16 0v-24h13v24z" />
+            <path d="M324 138v-18l8-8 8 8v18z" />
+            <path d="M346 138v-12h10v12zm14 0v-22h14v22z" />
+            <path d="M380 138v-16l7-8 7 8v16z" />
+            <path d="M400 138v-12h12v12zm16 0v-20h11v20z" />
+            <path d="M433 138v-14h9v14zm13 0v-24h10v24z" />
+          </g>
+          <g class="capa-cidade-quente">
+            <path d="M198 138v-20l9-10 9 10v20zm24 0v-14h11v14zm15 0v-26h12v26z" />
+            <path d="M254 138v-16l8-9 8 9v16zm22 0v-12h10v12z" />
+            <path d="M452 138v-18l7-8 7 8v18zm20 0v-12h8v12z" />
+          </g>
+          <g class="capa-torres">
+            <path d="M172 138v-34h9v34zm7-38h3v4h-3z" />
+            <path d="M186 138v-42l5-6 5 6v42z" />
+            <path d="M272 138v-30h8v30z" />
+          </g>
+          <g class="capa-ponte">
+            <path d="M40 132c30-18 58-18 88 0" fill="none" stroke-linecap="round" />
+            <path d="M40 132v-14M128 132v-14M40 132h88" fill="none" stroke-linecap="round" />
+          </g>
+        </symbol>
+        <symbol id="capa-kioto" viewBox="0 0 480 170">
+          <rect class="capa-ceu" width="480" height="170" />
+          <circle class="capa-sol" cx="356" cy="64" r="25" />
+          <path
+            class="capa-nevoa"
+            d="M0 108c38-8 70-2 104 4s70 6 106-2 76-12 116-6 96 10 154 2v64H0z"
+          />
+          <path
+            class="capa-montanha-fundo"
+            d="M0 124 62 66l46 38 44-46 54 52 52-38 60 46 44-30 58 40v42H0z"
+          />
+          <path
+            class="capa-montanha"
+            d="M0 138 48 98l44 30 36-26 50 34 46-42 58 40 48-28 52 34 48-20 50 26v26H0z"
+          />
+          <path class="capa-rio" d="M0 146c58-6 112 4 172 2s118-8 176-2 84 4 132 0v24H0z" />
+          <g class="capa-pagode">
+            <path d="M238 142v-40h9v40z" />
+            <path d="M226 106h33l-6-10h-21z" />
+            <path d="M222 96h41l-7-11h-27z" />
+            <path d="M218 84h49l-8-12h-33z" />
+            <path d="M242 66V58h3v8z" />
+          </g>
+          <g class="capa-torii">
+            <path d="M126 140v-22M158 140v-22M120 116h44l-4-4h-36z" />
+            <path d="M116 108h52" />
+          </g>
+          <g class="capa-ceu-pincel">
+            <path d="M30 34c26-8 48-4 70 2M60 54c20-6 38-2 54 2" />
+          </g>
+        </symbol>
+      </defs>
+    </svg>
+
+    <svg class="grao" aria-hidden="true" focusable="false">
+      <filter id="graoPapel" x="0" y="0" width="100%" height="100%">
+        <feTurbulence
+          type="fractalNoise"
+          baseFrequency="0.85"
+          numOctaves="2"
+          seed="7"
+          stitchTiles="stitch"
+          result="r"
+        />
+        <feColorMatrix
+          in="r"
+          type="matrix"
+          values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.6 0 0 0 -0.55"
+          result="a"
+        />
+        <feFlood class="grao-tinta" result="c" />
+        <feComposite in="c" in2="a" operator="in" />
+      </filter>
+      <rect width="100%" height="100%" filter="url(#graoPapel)" />
+    </svg>
+
+    <div class="pagina">
+      <header class="abertura">
+        <p class="abertura__contexto">
+          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+            <use href="#i-aviao" />
+          </svg>
+          Cúpula · Início · pista P
+        </p>
+        <h1>O cartão da próxima viagem</h1>
+        <p class="abertura__linha">
+          O cartão entra na Início quando há viagem marcada. Durante a viagem, a contagem vira o dia
+          do roteiro; sem viagem, ele sorteia um lugar de
+          <strong>Quero conhecer</strong>.
+        </p>
+        <div class="abertura__acoes">
+          <button class="btn btn--calmo" type="button" data-repetir>
+            <svg class="icone icone--p" aria-hidden="true" focusable="false">
+              <use href="#i-voltar" />
+            </svg>
+            Repetir a virada das peças
+          </button>
+          <p class="abertura__medida num">4 estados · 2 temas · 360 px</p>
+        </div>
+      </header>
+
+      <main id="principal">
+        <section class="pranchas" aria-labelledby="t-pranchas">
+          <h2 class="so-leitor" id="t-pranchas">Quatro estados do cartão, em claro e escuro</h2>
+
+          <figure class="amostra">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">01</span>
+              <span class="amostra__nome">Antes da viagem</span>
+              <span class="amostra__meta">claro · 460 px</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <article
+                class="passagem"
+                data-area="viagens"
+                aria-label="Cartão da viagem Lisboa e Porto 2027"
+              >
+                <div class="passagem__hero">
+                  <svg
+                    class="passagem__capa"
+                    viewBox="0 0 480 170"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <use href="#capa-lisboa" />
+                  </svg>
+                  <span class="passagem__veu" aria-hidden="true"></span>
+                  <span class="passagem__grao" aria-hidden="true"></span>
+                  <p class="passagem__fita">
+                    <span class="fita__rotulo">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Próxima viagem
+                    </span>
+                    <span class="fita__estado">Reservada</span>
+                  </p>
+                </div>
+
+                <div class="passagem__voo">
+                  <div class="rota">
+                    <span class="rota__ponto">
+                      <span class="rota__codigo">GRU</span>
+                      <span class="rota__cidade">São Paulo</span>
+                    </span>
+                    <span class="rota__traco" aria-hidden="true">
+                      <span class="rota__tracejado"></span>
+                      <svg class="icone rota__aviao" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                    </span>
+                    <span class="rota__ponto rota__ponto--destino">
+                      <span class="rota__codigo rota__codigo--grande">LIS</span>
+                      <span class="rota__cidade">Lisboa</span>
+                    </span>
+                  </div>
+
+                  <p class="contagem" role="img" aria-label="Faltam 12 dias para a viagem a Lisboa">
+                    <span class="contagem__dito" aria-hidden="true">faltam</span>
+                    <span class="painel" aria-hidden="true" data-painel>
+                      <span class="peca">
+                        <span class="peca__cima">1</span>
+                        <span class="peca__baixo">1</span>
+                      </span>
+                      <span class="peca">
+                        <span class="peca__cima">2</span>
+                        <span class="peca__baixo">2</span>
+                      </span>
+                    </span>
+                    <span class="contagem__dito contagem__dito--fim" aria-hidden="true">dias</span>
+                  </p>
+                </div>
+
+                <div class="picote" aria-hidden="true">
+                  <span class="picote__recorte picote__recorte--esq"></span>
+                  <span class="picote__linha"></span>
+                  <span class="picote__recorte picote__recorte--dir"></span>
+                </div>
+
+                <div class="passagem__canhoto">
+                  <div class="reserva">
+                    <span class="reserva__rotulo">Próxima reserva</span>
+                    <strong class="reserva__titulo">Voo TP 82</strong>
+                    <span class="reserva__quando num">03/03 · 22:40</span>
+                    <span class="reserva__onde">GRU → LIS · Lisboa</span>
+                  </div>
+                  <div class="mala">
+                    <svg
+                      class="anel"
+                      viewBox="0 0 56 56"
+                      role="img"
+                      aria-label="Checklist Mala: 7 de 12 itens prontos"
+                    >
+                      <circle class="anel__trilho" cx="28" cy="28" r="24" />
+                      <circle class="anel__valor" cx="28" cy="28" r="24" />
+                    </svg>
+                    <p class="mala__texto" aria-hidden="true">
+                      <span class="mala__nome">Mala</span>
+                      <span class="mala__conta num">7 de 12</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="passagem__rodape">
+                  <p class="rodape__texto">
+                    <span class="rodape__nome">Lisboa e Porto 2027</span>
+                    <span class="rodape__datas num">3–9 mar 2027</span>
+                  </p>
+                  <a class="rodape__abrir" href="#" aria-label="Abrir viagem Lisboa e Porto 2027">
+                    Abrir viagem
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta" />
+                    </svg>
+                  </a>
+                </div>
+              </article>
+            </div>
+          </figure>
+
+          <figure class="amostra">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">02</span>
+              <span class="amostra__nome">Antes da viagem</span>
+              <span class="amostra__meta">escuro · 460 px</span>
+            </figcaption>
+            <div class="palco" data-tema="escuro">
+              <article
+                class="passagem"
+                data-area="viagens"
+                aria-label="Cartão da viagem Lisboa e Porto 2027, no escuro"
+              >
+                <div class="passagem__hero">
+                  <svg
+                    class="passagem__capa"
+                    viewBox="0 0 480 170"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <use href="#capa-lisboa" />
+                  </svg>
+                  <span class="passagem__veu" aria-hidden="true"></span>
+                  <span class="passagem__grao" aria-hidden="true"></span>
+                  <p class="passagem__fita">
+                    <span class="fita__rotulo">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Próxima viagem
+                    </span>
+                    <span class="fita__estado">Reservada</span>
+                  </p>
+                </div>
+
+                <div class="passagem__voo">
+                  <div class="rota">
+                    <span class="rota__ponto">
+                      <span class="rota__codigo">GRU</span>
+                      <span class="rota__cidade">São Paulo</span>
+                    </span>
+                    <span class="rota__traco" aria-hidden="true">
+                      <span class="rota__tracejado"></span>
+                      <svg class="icone rota__aviao" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                    </span>
+                    <span class="rota__ponto rota__ponto--destino">
+                      <span class="rota__codigo rota__codigo--grande">LIS</span>
+                      <span class="rota__cidade">Lisboa</span>
+                    </span>
+                  </div>
+
+                  <p class="contagem" role="img" aria-label="Faltam 12 dias para a viagem a Lisboa">
+                    <span class="contagem__dito" aria-hidden="true">faltam</span>
+                    <span class="painel" aria-hidden="true" data-painel>
+                      <span class="peca">
+                        <span class="peca__cima">1</span>
+                        <span class="peca__baixo">1</span>
+                      </span>
+                      <span class="peca">
+                        <span class="peca__cima">2</span>
+                        <span class="peca__baixo">2</span>
+                      </span>
+                    </span>
+                    <span class="contagem__dito contagem__dito--fim" aria-hidden="true">dias</span>
+                  </p>
+                </div>
+
+                <div class="picote" aria-hidden="true">
+                  <span class="picote__recorte picote__recorte--esq"></span>
+                  <span class="picote__linha"></span>
+                  <span class="picote__recorte picote__recorte--dir"></span>
+                </div>
+
+                <div class="passagem__canhoto">
+                  <div class="reserva">
+                    <span class="reserva__rotulo">Próxima reserva</span>
+                    <strong class="reserva__titulo">Voo TP 82</strong>
+                    <span class="reserva__quando num">03/03 · 22:40</span>
+                    <span class="reserva__onde">GRU → LIS · Lisboa</span>
+                  </div>
+                  <div class="mala">
+                    <svg
+                      class="anel"
+                      viewBox="0 0 56 56"
+                      role="img"
+                      aria-label="Checklist Mala: 7 de 12 itens prontos"
+                    >
+                      <circle class="anel__trilho" cx="28" cy="28" r="24" />
+                      <circle class="anel__valor" cx="28" cy="28" r="24" />
+                    </svg>
+                    <p class="mala__texto" aria-hidden="true">
+                      <span class="mala__nome">Mala</span>
+                      <span class="mala__conta num">7 de 12</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="passagem__rodape">
+                  <p class="rodape__texto">
+                    <span class="rodape__nome">Lisboa e Porto 2027</span>
+                    <span class="rodape__datas num">3–9 mar 2027</span>
+                  </p>
+                  <a class="rodape__abrir" href="#" aria-label="Abrir viagem Lisboa e Porto 2027">
+                    Abrir viagem
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta" />
+                    </svg>
+                  </a>
+                </div>
+              </article>
+            </div>
+          </figure>
+
+          <figure class="amostra">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">03</span>
+              <span class="amostra__nome">Durante a viagem</span>
+              <span class="amostra__meta">claro · dia 3 de 7</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <article
+                class="passagem"
+                data-area="viagens"
+                aria-label="Cartão da viagem Lisboa e Porto 2027, em andamento"
+              >
+                <div class="passagem__hero">
+                  <svg
+                    class="passagem__capa"
+                    viewBox="0 0 480 170"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <use href="#capa-lisboa" />
+                  </svg>
+                  <span class="passagem__veu" aria-hidden="true"></span>
+                  <span class="passagem__grao" aria-hidden="true"></span>
+                  <p class="passagem__fita">
+                    <span class="fita__rotulo">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Viagem em curso
+                    </span>
+                    <span class="fita__estado">Em andamento</span>
+                  </p>
+                </div>
+
+                <div class="passagem__voo">
+                  <div class="rota">
+                    <span class="rota__ponto">
+                      <span class="rota__codigo">GRU</span>
+                      <span class="rota__cidade">São Paulo</span>
+                    </span>
+                    <span class="rota__traco" aria-hidden="true">
+                      <span class="rota__tracejado"></span>
+                      <svg class="icone rota__aviao" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                    </span>
+                    <span class="rota__ponto rota__ponto--destino">
+                      <span class="rota__codigo rota__codigo--grande">LIS</span>
+                      <span class="rota__cidade">Lisboa</span>
+                    </span>
+                  </div>
+
+                  <p class="contagem contagem--dia" role="img" aria-label="Dia 3 de 7 da viagem">
+                    <span class="contagem__dito" aria-hidden="true">dia</span>
+                    <span class="painel" aria-hidden="true" data-painel>
+                      <span class="peca">
+                        <span class="peca__cima">3</span>
+                        <span class="peca__baixo">3</span>
+                      </span>
+                    </span>
+                    <span class="contagem__dito contagem__dito--fim" aria-hidden="true">
+                      de <span class="num">7</span>
+                    </span>
+                  </p>
+                </div>
+
+                <div class="picote" aria-hidden="true">
+                  <span class="picote__recorte picote__recorte--esq"></span>
+                  <span class="picote__linha"></span>
+                  <span class="picote__recorte picote__recorte--dir"></span>
+                </div>
+
+                <div class="passagem__canhoto">
+                  <div class="reserva">
+                    <span class="reserva__rotulo">Roteiro de hoje</span>
+                    <ol class="roteiro">
+                      <li><span class="num">09:00</span> Pastéis de Belém</li>
+                      <li><span class="num">13:30</span> Torre de Belém</li>
+                      <li><span class="num">20:00</span> Fado na Alfama</li>
+                    </ol>
+                  </div>
+                  <div class="mala">
+                    <svg
+                      class="anel"
+                      viewBox="0 0 56 56"
+                      role="img"
+                      aria-label="Checklist Mala: 7 de 12 itens prontos"
+                    >
+                      <circle class="anel__trilho" cx="28" cy="28" r="24" />
+                      <circle class="anel__valor" cx="28" cy="28" r="24" />
+                    </svg>
+                    <p class="mala__texto" aria-hidden="true">
+                      <span class="mala__nome">Mala</span>
+                      <span class="mala__conta num">7 de 12</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="passagem__rodape">
+                  <p class="rodape__texto">
+                    <span class="rodape__nome">Lisboa e Porto 2027</span>
+                    <span class="rodape__datas num">3–9 mar 2027</span>
+                  </p>
+                  <a class="rodape__abrir" href="#" aria-label="Abrir viagem Lisboa e Porto 2027">
+                    Abrir viagem
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta" />
+                    </svg>
+                  </a>
+                </div>
+              </article>
+            </div>
+          </figure>
+
+          <figure class="amostra">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">04</span>
+              <span class="amostra__nome">Sem viagem marcada</span>
+              <span class="amostra__meta">claro · lugar sorteado</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <article
+                class="passagem passagem--sonho"
+                data-area="viagens"
+                aria-label="Lugar sorteado de Quero conhecer: Kyoto"
+              >
+                <div class="passagem__hero">
+                  <svg
+                    class="passagem__capa"
+                    viewBox="0 0 480 170"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <use href="#capa-kioto" />
+                  </svg>
+                  <span class="passagem__veu" aria-hidden="true"></span>
+                  <span class="passagem__grao" aria-hidden="true"></span>
+                  <p class="passagem__fita">
+                    <span class="fita__rotulo">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Quero conhecer
+                    </span>
+                    <span class="fita__estado">Na lista</span>
+                  </p>
+                </div>
+
+                <div class="passagem__voo">
+                  <p class="sonho">
+                    <span class="sonho__tal">Que tal</span>
+                    <span class="sonho__lugar">Kyoto?</span>
+                  </p>
+                  <p class="sonho__meta">Japão · sorteado dos seus 12 lugares</p>
+                  <span class="rota__traco rota__traco--sonho" aria-hidden="true">
+                    <span class="rota__tracejado"></span>
+                    <svg class="icone rota__aviao" focusable="false">
+                      <use href="#i-aviao" />
+                    </svg>
+                    <span class="rota__pino"></span>
+                  </span>
+                </div>
+
+                <div class="picote" aria-hidden="true">
+                  <span class="picote__recorte picote__recorte--esq"></span>
+                  <span class="picote__linha"></span>
+                  <span class="picote__recorte picote__recorte--dir"></span>
+                </div>
+
+                <div class="passagem__canhoto passagem__canhoto--sonho">
+                  <div class="reserva">
+                    <span class="reserva__rotulo">Sem data marcada</span>
+                    <strong class="reserva__titulo">Quando você quiser</strong>
+                    <span class="reserva__onde">Quero conhecer tem 12 lugares</span>
+                  </div>
+                  <button class="btn" type="button">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-aviao" />
+                    </svg>
+                    Planejar viagem
+                  </button>
+                </div>
+
+                <div class="passagem__rodape">
+                  <p class="rodape__texto">
+                    <span class="rodape__nome">Kyoto, Japão</span>
+                    <span class="rodape__datas">Quero conhecer · 12 lugares</span>
+                  </p>
+                </div>
+              </article>
+            </div>
+          </figure>
+        </section>
+
+        <section class="estreito" aria-labelledby="t-estreito">
+          <div class="estreito__texto">
+            <h2 id="t-estreito">Em 360 px</h2>
+            <p>
+              A coluna de cartões de 360 px mantém a capa, o código do destino e o picote. O canhoto
+              continua lado a lado com o anel; o rodapé empilha nome e datas antes do link.
+            </p>
+            <p class="estreito__nota num">
+              Coluna de 360 px; o cartão fica com 324 px dentro dos quadros.
+            </p>
+          </div>
+
+          <div class="coluna-360">
+            <div class="mini" data-tema="claro">
+              <p class="mini__rotulo"><span class="num">01</span> Antes da viagem · claro</p>
+              <article
+                class="passagem"
+                data-area="viagens"
+                aria-label="Cartão da viagem Lisboa e Porto 2027"
+              >
+                <div class="passagem__hero">
+                  <svg
+                    class="passagem__capa"
+                    viewBox="0 0 480 170"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <use href="#capa-lisboa" />
+                  </svg>
+                  <span class="passagem__veu" aria-hidden="true"></span>
+                  <span class="passagem__grao" aria-hidden="true"></span>
+                  <p class="passagem__fita">
+                    <span class="fita__rotulo">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Próxima viagem
+                    </span>
+                    <span class="fita__estado">Reservada</span>
+                  </p>
+                </div>
+
+                <div class="passagem__voo">
+                  <div class="rota">
+                    <span class="rota__ponto">
+                      <span class="rota__codigo">GRU</span>
+                      <span class="rota__cidade">São Paulo</span>
+                    </span>
+                    <span class="rota__traco" aria-hidden="true">
+                      <span class="rota__tracejado"></span>
+                      <svg class="icone rota__aviao" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                    </span>
+                    <span class="rota__ponto rota__ponto--destino">
+                      <span class="rota__codigo rota__codigo--grande">LIS</span>
+                      <span class="rota__cidade">Lisboa</span>
+                    </span>
+                  </div>
+
+                  <p class="contagem" role="img" aria-label="Faltam 12 dias para a viagem a Lisboa">
+                    <span class="contagem__dito" aria-hidden="true">faltam</span>
+                    <span class="painel" aria-hidden="true" data-painel>
+                      <span class="peca">
+                        <span class="peca__cima">1</span>
+                        <span class="peca__baixo">1</span>
+                      </span>
+                      <span class="peca">
+                        <span class="peca__cima">2</span>
+                        <span class="peca__baixo">2</span>
+                      </span>
+                    </span>
+                    <span class="contagem__dito contagem__dito--fim" aria-hidden="true">dias</span>
+                  </p>
+                </div>
+
+                <div class="picote" aria-hidden="true">
+                  <span class="picote__recorte picote__recorte--esq"></span>
+                  <span class="picote__linha"></span>
+                  <span class="picote__recorte picote__recorte--dir"></span>
+                </div>
+
+                <div class="passagem__canhoto">
+                  <div class="reserva">
+                    <span class="reserva__rotulo">Próxima reserva</span>
+                    <strong class="reserva__titulo">Voo TP 82</strong>
+                    <span class="reserva__quando num">03/03 · 22:40</span>
+                    <span class="reserva__onde">GRU → LIS · Lisboa</span>
+                  </div>
+                  <div class="mala">
+                    <svg
+                      class="anel"
+                      viewBox="0 0 56 56"
+                      role="img"
+                      aria-label="Checklist Mala: 7 de 12 itens prontos"
+                    >
+                      <circle class="anel__trilho" cx="28" cy="28" r="24" />
+                      <circle class="anel__valor" cx="28" cy="28" r="24" />
+                    </svg>
+                    <p class="mala__texto" aria-hidden="true">
+                      <span class="mala__nome">Mala</span>
+                      <span class="mala__conta num">7 de 12</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="passagem__rodape">
+                  <p class="rodape__texto">
+                    <span class="rodape__nome">Lisboa e Porto 2027</span>
+                    <span class="rodape__datas num">3–9 mar 2027</span>
+                  </p>
+                  <a class="rodape__abrir" href="#" aria-label="Abrir viagem Lisboa e Porto 2027">
+                    Abrir
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta" />
+                    </svg>
+                  </a>
+                </div>
+              </article>
+            </div>
+
+            <div class="mini" data-tema="escuro">
+              <p class="mini__rotulo"><span class="num">02</span> Antes da viagem · escuro</p>
+              <article
+                class="passagem"
+                data-area="viagens"
+                aria-label="Cartão da viagem Lisboa e Porto 2027, no escuro"
+              >
+                <div class="passagem__hero">
+                  <svg
+                    class="passagem__capa"
+                    viewBox="0 0 480 170"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <use href="#capa-lisboa" />
+                  </svg>
+                  <span class="passagem__veu" aria-hidden="true"></span>
+                  <span class="passagem__grao" aria-hidden="true"></span>
+                  <p class="passagem__fita">
+                    <span class="fita__rotulo">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Próxima viagem
+                    </span>
+                    <span class="fita__estado">Reservada</span>
+                  </p>
+                </div>
+
+                <div class="passagem__voo">
+                  <div class="rota">
+                    <span class="rota__ponto">
+                      <span class="rota__codigo">GRU</span>
+                      <span class="rota__cidade">São Paulo</span>
+                    </span>
+                    <span class="rota__traco" aria-hidden="true">
+                      <span class="rota__tracejado"></span>
+                      <svg class="icone rota__aviao" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                    </span>
+                    <span class="rota__ponto rota__ponto--destino">
+                      <span class="rota__codigo rota__codigo--grande">LIS</span>
+                      <span class="rota__cidade">Lisboa</span>
+                    </span>
+                  </div>
+
+                  <p class="contagem" role="img" aria-label="Faltam 12 dias para a viagem a Lisboa">
+                    <span class="contagem__dito" aria-hidden="true">faltam</span>
+                    <span class="painel" aria-hidden="true" data-painel>
+                      <span class="peca">
+                        <span class="peca__cima">1</span>
+                        <span class="peca__baixo">1</span>
+                      </span>
+                      <span class="peca">
+                        <span class="peca__cima">2</span>
+                        <span class="peca__baixo">2</span>
+                      </span>
+                    </span>
+                    <span class="contagem__dito contagem__dito--fim" aria-hidden="true">dias</span>
+                  </p>
+                </div>
+
+                <div class="picote" aria-hidden="true">
+                  <span class="picote__recorte picote__recorte--esq"></span>
+                  <span class="picote__linha"></span>
+                  <span class="picote__recorte picote__recorte--dir"></span>
+                </div>
+
+                <div class="passagem__canhoto">
+                  <div class="reserva">
+                    <span class="reserva__rotulo">Próxima reserva</span>
+                    <strong class="reserva__titulo">Voo TP 82</strong>
+                    <span class="reserva__quando num">03/03 · 22:40</span>
+                    <span class="reserva__onde">GRU → LIS · Lisboa</span>
+                  </div>
+                  <div class="mala">
+                    <svg
+                      class="anel"
+                      viewBox="0 0 56 56"
+                      role="img"
+                      aria-label="Checklist Mala: 7 de 12 itens prontos"
+                    >
+                      <circle class="anel__trilho" cx="28" cy="28" r="24" />
+                      <circle class="anel__valor" cx="28" cy="28" r="24" />
+                    </svg>
+                    <p class="mala__texto" aria-hidden="true">
+                      <span class="mala__nome">Mala</span>
+                      <span class="mala__conta num">7 de 12</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="passagem__rodape">
+                  <p class="rodape__texto">
+                    <span class="rodape__nome">Lisboa e Porto 2027</span>
+                    <span class="rodape__datas num">3–9 mar 2027</span>
+                  </p>
+                  <a class="rodape__abrir" href="#" aria-label="Abrir viagem Lisboa e Porto 2027">
+                    Abrir
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta" />
+                    </svg>
+                  </a>
+                </div>
+              </article>
+            </div>
+
+            <div class="mini" data-tema="claro">
+              <p class="mini__rotulo"><span class="num">03</span> Durante a viagem · claro</p>
+              <article
+                class="passagem"
+                data-area="viagens"
+                aria-label="Cartão da viagem Lisboa e Porto 2027, em andamento"
+              >
+                <div class="passagem__hero">
+                  <svg
+                    class="passagem__capa"
+                    viewBox="0 0 480 170"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <use href="#capa-lisboa" />
+                  </svg>
+                  <span class="passagem__veu" aria-hidden="true"></span>
+                  <span class="passagem__grao" aria-hidden="true"></span>
+                  <p class="passagem__fita">
+                    <span class="fita__rotulo">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Viagem em curso
+                    </span>
+                    <span class="fita__estado">Em andamento</span>
+                  </p>
+                </div>
+
+                <div class="passagem__voo">
+                  <div class="rota">
+                    <span class="rota__ponto">
+                      <span class="rota__codigo">GRU</span>
+                      <span class="rota__cidade">São Paulo</span>
+                    </span>
+                    <span class="rota__traco" aria-hidden="true">
+                      <span class="rota__tracejado"></span>
+                      <svg class="icone rota__aviao" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                    </span>
+                    <span class="rota__ponto rota__ponto--destino">
+                      <span class="rota__codigo rota__codigo--grande">LIS</span>
+                      <span class="rota__cidade">Lisboa</span>
+                    </span>
+                  </div>
+
+                  <p class="contagem contagem--dia" role="img" aria-label="Dia 3 de 7 da viagem">
+                    <span class="contagem__dito" aria-hidden="true">dia</span>
+                    <span class="painel" aria-hidden="true" data-painel>
+                      <span class="peca">
+                        <span class="peca__cima">3</span>
+                        <span class="peca__baixo">3</span>
+                      </span>
+                    </span>
+                    <span class="contagem__dito contagem__dito--fim" aria-hidden="true">
+                      de <span class="num">7</span>
+                    </span>
+                  </p>
+                </div>
+
+                <div class="picote" aria-hidden="true">
+                  <span class="picote__recorte picote__recorte--esq"></span>
+                  <span class="picote__linha"></span>
+                  <span class="picote__recorte picote__recorte--dir"></span>
+                </div>
+
+                <div class="passagem__canhoto">
+                  <div class="reserva">
+                    <span class="reserva__rotulo">Roteiro de hoje</span>
+                    <ol class="roteiro">
+                      <li><span class="num">09:00</span> Pastéis de Belém</li>
+                      <li><span class="num">13:30</span> Torre de Belém</li>
+                      <li><span class="num">20:00</span> Fado na Alfama</li>
+                    </ol>
+                  </div>
+                  <div class="mala">
+                    <svg
+                      class="anel"
+                      viewBox="0 0 56 56"
+                      role="img"
+                      aria-label="Checklist Mala: 7 de 12 itens prontos"
+                    >
+                      <circle class="anel__trilho" cx="28" cy="28" r="24" />
+                      <circle class="anel__valor" cx="28" cy="28" r="24" />
+                    </svg>
+                    <p class="mala__texto" aria-hidden="true">
+                      <span class="mala__nome">Mala</span>
+                      <span class="mala__conta num">7 de 12</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="passagem__rodape">
+                  <p class="rodape__texto">
+                    <span class="rodape__nome">Lisboa e Porto 2027</span>
+                    <span class="rodape__datas num">3–9 mar 2027</span>
+                  </p>
+                  <a class="rodape__abrir" href="#" aria-label="Abrir viagem Lisboa e Porto 2027">
+                    Abrir
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta" />
+                    </svg>
+                  </a>
+                </div>
+              </article>
+            </div>
+
+            <div class="mini" data-tema="claro">
+              <p class="mini__rotulo"><span class="num">04</span> Sem viagem · lugar sorteado</p>
+              <article
+                class="passagem passagem--sonho"
+                data-area="viagens"
+                aria-label="Lugar sorteado de Quero conhecer: Kyoto"
+              >
+                <div class="passagem__hero">
+                  <svg
+                    class="passagem__capa"
+                    viewBox="0 0 480 170"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <use href="#capa-kioto" />
+                  </svg>
+                  <span class="passagem__veu" aria-hidden="true"></span>
+                  <span class="passagem__grao" aria-hidden="true"></span>
+                  <p class="passagem__fita">
+                    <span class="fita__rotulo">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Quero conhecer
+                    </span>
+                    <span class="fita__estado">Na lista</span>
+                  </p>
+                </div>
+
+                <div class="passagem__voo">
+                  <p class="sonho">
+                    <span class="sonho__tal">Que tal</span>
+                    <span class="sonho__lugar">Kyoto?</span>
+                  </p>
+                  <p class="sonho__meta">Japão · sorteado dos seus 12 lugares</p>
+                  <span class="rota__traco rota__traco--sonho" aria-hidden="true">
+                    <span class="rota__tracejado"></span>
+                    <svg class="icone rota__aviao" focusable="false">
+                      <use href="#i-aviao" />
+                    </svg>
+                    <span class="rota__pino"></span>
+                  </span>
+                </div>
+
+                <div class="picote" aria-hidden="true">
+                  <span class="picote__recorte picote__recorte--esq"></span>
+                  <span class="picote__linha"></span>
+                  <span class="picote__recorte picote__recorte--dir"></span>
+                </div>
+
+                <div class="passagem__canhoto passagem__canhoto--sonho">
+                  <div class="reserva">
+                    <span class="reserva__rotulo">Sem data marcada</span>
+                    <strong class="reserva__titulo">Quando você quiser</strong>
+                    <span class="reserva__onde">Quero conhecer tem 12 lugares</span>
+                  </div>
+                  <button class="btn" type="button">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-aviao" />
+                    </svg>
+                    Planejar viagem
+                  </button>
+                </div>
+
+                <div class="passagem__rodape">
+                  <p class="rodape__texto">
+                    <span class="rodape__nome">Kyoto, Japão</span>
+                    <span class="rodape__datas">Quero conhecer · 12 lugares</span>
+                  </p>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="pe">
+        <p>
+          Protótipo estático da fase 8. Tokens, fontes e grão vêm do Ateliê (<span class="num"
+            >../atelie/tokens.css</span
+          >). Nenhuma imagem, fonte ou script de fora.
+        </p>
+        <p class="num">1280 e 360 px · claro e escuro · AA</p>
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        var reduzir = window.matchMedia('(prefers-reduced-motion: reduce)');
+        var botao = document.querySelector('[data-repetir]');
+        function virar() {
+          if (reduzir.matches) return;
+          document.querySelectorAll('[data-painel]').forEach(function (painel) {
+            painel.classList.remove('vira');
+            void painel.offsetWidth;
+            painel.classList.add('vira');
+          });
+        }
+        virar();
+        if (botao) {
+          botao.hidden = reduzir.matches;
+          botao.addEventListener('click', virar);
+          reduzir.addEventListener('change', function () {
+            botao.hidden = reduzir.matches;
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>
