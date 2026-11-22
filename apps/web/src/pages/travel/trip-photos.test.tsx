@@ -114,5 +114,9 @@ describe('galeria da viagem', () => {
         api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/undo')),
       ).toHaveLength(1);
     });
+    const photo = api.travelPhotos.find((item) => item.tripId === trip.id);
+    expect(photo?.deletedAt).toBeNull();
+    expect(api.travelTrips.find((item) => item.id === trip.id)?.coverFileId).toBe(photo?.fileId);
+    expect(await screen.findByText('Para apagar')).toBeVisible();
   });
 });

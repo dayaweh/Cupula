@@ -1,7 +1,6 @@
 import type {
   TravelPlaceCreateInput,
   TravelPlaceTripInput,
-  TravelPlaceUpdateInput,
   TravelPlaceVisitInput,
 } from '@cupula/contracts';
 import {
@@ -12,7 +11,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { agendaKeys } from './agenda-hooks.ts';
-import { geocodeTravelPlace, getTravelWorld } from './map.ts';
+import { geocodeTravelPlace } from './map.ts';
 import * as travelApi from './travel.ts';
 import type { TravelPlacesRequest } from './travel.ts';
 import { travelKeys } from './travel-hooks.ts';
@@ -23,10 +22,6 @@ function invalidate(client: QueryClient, keys: readonly QueryKey[]): Promise<unk
 
 function placeWriteKeys(): QueryKey[] {
   return [travelKeys.placesAll, travelKeys.timeline, agendaKeys.search];
-}
-
-export function travelPlaceSearchKey(term: string) {
-  return ['travel', 'places', 'search', term] as const;
 }
 
 export function useTravelPlaces(query: TravelPlacesRequest = {}) {
@@ -51,23 +46,6 @@ export function useTravelTimeline() {
   });
 }
 
-export function useTravelPlaceSearch(term: string) {
-  const q = term.trim();
-  return useQuery({
-    queryKey: travelPlaceSearchKey(q),
-    queryFn: ({ signal }) => travelApi.searchTravelPlaces(q, undefined, signal),
-    enabled: q.length > 0,
-  });
-}
-
-export function useTravelWorld() {
-  return useQuery({
-    queryKey: travelKeys.world,
-    queryFn: ({ signal }) => getTravelWorld(signal),
-    staleTime: Infinity,
-  });
-}
-
 export function useGeocodeTravelPlace() {
   return useMutation({
     mutationFn: (term: string) => geocodeTravelPlace(term),
@@ -82,28 +60,6 @@ export function useCreateTravelPlace() {
   });
 }
 
-export interface UpdateTravelPlaceVariables {
-  readonly id: string;
-  readonly input: TravelPlaceUpdateInput;
-}
-
-export function useUpdateTravelPlace() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: UpdateTravelPlaceVariables) =>
-      travelApi.updateTravelPlace(id, input),
-    onSuccess: () => invalidate(client, placeWriteKeys()),
-  });
-}
-
-export function useRemoveTravelPlace() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => travelApi.removeTravelPlace(id),
-    onSuccess: () => invalidate(client, placeWriteKeys()),
-  });
-}
-
 export interface VisitTravelPlaceVariables {
   readonly id: string;
   readonly input: TravelPlaceVisitInput;
@@ -113,14 +69,6 @@ export function useVisitTravelPlace() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: VisitTravelPlaceVariables) => travelApi.visitTravelPlace(id, input),
-    onSuccess: () => invalidate(client, placeWriteKeys()),
-  });
-}
-
-export function useWishTravelPlace() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => travelApi.wishTravelPlace(id),
     onSuccess: () => invalidate(client, placeWriteKeys()),
   });
 }

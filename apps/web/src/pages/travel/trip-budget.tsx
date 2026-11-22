@@ -12,6 +12,7 @@ import {
   Field,
   Input,
   Progress,
+  Select,
   useToast,
 } from '@cupula/ui';
 import type { TravelBudgetSummary, TravelTripDetail } from '@cupula/contracts';
@@ -19,7 +20,12 @@ import { Pencil } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
 import { Link } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
-import { useSetTravelBudget, useTravelBudget } from '../../api/travel-hooks.ts';
+import { useGoals } from '../../api/goals-hooks.ts';
+import {
+  useSetTravelBudget,
+  useSetTravelTripGoal,
+  useTravelBudget,
+} from '../../api/travel-hooks.ts';
 import { centsToInput, parseBrl } from '../finance/money-input.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { BudgetCategoryRow, budgetCategoryLabel } from './budget-category-row.tsx';
@@ -52,6 +58,7 @@ export function TripBudget({ trip }: TripBudgetProps) {
 
   const budget = budgetQuery.data;
   const difference = budget.totalCents - budget.plannedCents;
+  const canEdit = trip.myRole === null || trip.myRole !== 'viewer';
 
   return (
     <section aria-labelledby="trip-budget-title" data-area="travel" className="grid min-w-0 gap-4">
@@ -62,16 +69,18 @@ export function TripBudget({ trip }: TripBudgetProps) {
         >
           {t('travel.money.title')}
         </h2>
-        <Button
-          variant="secondary"
-          className="max-sm:min-h-11"
-          iconStart={<Pencil aria-hidden="true" />}
-          onClick={() => {
-            setEditing(true);
-          }}
-        >
-          {t('travel.money.editBudget')}
-        </Button>
+        {canEdit ? (
+          <Button
+            variant="secondary"
+            className="max-sm:min-h-11"
+            iconStart={<Pencil aria-hidden="true" />}
+            onClick={() => {
+              setEditing(true);
+            }}
+          >
+            {t('travel.money.editBudget')}
+          </Button>
+        ) : null}
       </div>
 
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -193,6 +202,8 @@ export function TripBudget({ trip }: TripBudgetProps) {
         </section>
       )}
 
+      <GoalLinkSection trip={trip} linked={trip.goalId !== null} />
+
       <section
         aria-label={t('travel.money.payers.title')}
         className="grid gap-2 rounded-xl border border-line bg-surface p-card"
@@ -220,6 +231,102 @@ export function TripBudget({ trip }: TripBudgetProps) {
       {editing ? <BudgetDialog trip={trip} budget={budget} onOpenChange={setEditing} /> : null}
 
       <ExpenseList trip={trip} />
+    </section>
+  );
+}
+
+interface GoalLinkSectionProps {
+  readonly trip: TravelTripDetail;
+  readonly linked: boolean;
+}
+
+function GoalLinkSection({ trip, linked }: GoalLinkSectionProps) {
+  const t = useT();
+  const { toast } = useToast();
+  const notifyError = useErrorToast();
+  const goals = useGoals();
+  const setGoal = useSetTravelTripGoal();
+  const [goalId, setGoalId] = useState('');
+  const options = goals.data?.items ?? [];
+
+  const link = () => {
+    if (goalId === '') return;
+    setGoal.mutate(
+      { id: trip.id, input: { goalId } },
+      {
+        onSuccess: () => {
+          toast({ tone: 'success', title: t('travel.money.goal.linked') });
+        },
+        onError: (error) => {
+          notifyError(error, t('travel.money.goal.linkFailed'));
+        },
+      },
+    );
+  };
+
+  const unlink = () => {
+    setGoal.mutate(
+      { id: trip.id, input: { goalId: null } },
+      {
+        onSuccess: () => {
+          toast({ tone: 'success', title: t('travel.money.goal.unlinked') });
+        },
+        onError: (error) => {
+          notifyError(error, t('travel.money.goal.linkFailed'));
+        },
+      },
+    );
+  };
+
+  return (
+    <section
+      aria-label={t('travel.money.goal.section')}
+      className="grid gap-2 rounded-xl border border-line bg-surface p-card"
+    >
+      <h3 className="font-display text-lg font-medium text-ink">
+        {t('travel.money.goal.section')}
+      </h3>
+      {linked ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-ink-2">{t('travel.money.goal.linkedHint')}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="max-sm:min-h-11"
+            loading={setGoal.isPending}
+            onClick={unlink}
+          >
+            {t('travel.money.goal.unlink')}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={t('travel.money.goal.select')}>
+            <Select
+              value={goalId}
+              onChange={(event) => {
+                setGoalId(event.target.value);
+              }}
+            >
+              <option value="">{t('travel.money.goal.none')}</option>
+              {options.map((goal) => (
+                <option key={goal.id} value={goal.id}>
+                  {goal.title}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Button
+            size="sm"
+            className="max-sm:min-h-11"
+            disabled={goalId === ''}
+            loading={setGoal.isPending}
+            onClick={link}
+          >
+            {t('travel.money.goal.link')}
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

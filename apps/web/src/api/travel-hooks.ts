@@ -1,5 +1,4 @@
 import type {
-  TravelChecklistApplyInput,
   TravelChecklistCreateInput,
   TravelChecklistItemCreateInput,
   TravelChecklistItemUpdateInput,
@@ -12,10 +11,8 @@ import type {
   TravelItineraryMoveInput,
   TravelPhotoUpdateInput,
   TravelReservationCreateInput,
-  TravelReservationPaidInput,
+  TravelReservationPaidAccountInput,
   TravelReservationUpdateInput,
-  TravelTripAccountInput,
-  TravelTripAreaInput,
   TravelTripCoverInput,
   TravelTripCreateInput,
   TravelTripGoalInput,
@@ -88,7 +85,7 @@ function tripWriteKeys(): QueryKey[] {
 }
 
 function expenseWriteKeys(id: string): QueryKey[] {
-  return [travelKeys.budget(id), travelKeys.detail(id), financeKeys.all];
+  return [travelKeys.budget(id), travelKeys.detail(id), travelKeys.expenses(id), financeKeys.all];
 }
 
 function reservationWriteKeys(id: string): QueryKey[] {
@@ -192,14 +189,6 @@ export function useTravelChecklists(id: string, enabled = true) {
   });
 }
 
-export function useTravelCompanions(id: string, enabled = true) {
-  return useQuery({
-    queryKey: travelKeys.companions(id),
-    queryFn: ({ signal }) => travelApi.listTravelCompanions(id, signal),
-    enabled: enabled && id.length > 0,
-  });
-}
-
 export function useTravelPhotos(id: string, enabled = true) {
   return useQuery({
     queryKey: travelKeys.photos(id),
@@ -277,14 +266,6 @@ export function useDeleteTravelTrip() {
   });
 }
 
-export function useReorderTravelTrips() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: readonly string[]) => travelApi.reorderTravelTrips(ids),
-    onSuccess: () => invalidate(client, tripWriteKeys()),
-  });
-}
-
 export interface SetTravelTripFieldVariables<T> {
   readonly id: string;
   readonly input: T;
@@ -302,18 +283,6 @@ export function useSetTravelTripCover() {
   });
 }
 
-export function useSetTravelTripArea() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: SetTravelTripFieldVariables<TravelTripAreaInput>) =>
-      travelApi.setTravelTripArea(id, input),
-    onSuccess: (trip, variables) => {
-      client.setQueryData(travelKeys.detail(variables.id), trip);
-      return invalidate(client, tripWriteKeys());
-    },
-  });
-}
-
 export function useSetTravelTripGoal() {
   const client = useQueryClient();
   return useMutation({
@@ -322,18 +291,6 @@ export function useSetTravelTripGoal() {
     onSuccess: (trip, variables) => {
       client.setQueryData(travelKeys.detail(variables.id), trip);
       return invalidate(client, [...tripWriteKeys(), travelKeys.budget(variables.id)]);
-    },
-  });
-}
-
-export function useSetTravelTripAccount() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: SetTravelTripFieldVariables<TravelTripAccountInput>) =>
-      travelApi.setTravelTripAccount(id, input),
-    onSuccess: (trip, variables) => {
-      client.setQueryData(travelKeys.detail(variables.id), trip);
-      return invalidate(client, tripWriteKeys());
     },
   });
 }
@@ -478,7 +435,7 @@ export function useRemoveTravelReservation() {
 export interface SetTravelReservationPaidVariables {
   readonly tripId: string;
   readonly reservationId: string;
-  readonly input: TravelReservationPaidInput;
+  readonly input: TravelReservationPaidAccountInput;
 }
 
 export function useSetTravelReservationPaid() {
@@ -547,23 +504,6 @@ export function useSetTravelBudget() {
     onSuccess: (budget, variables) => {
       client.setQueryData(travelKeys.budget(variables.tripId), budget);
       return invalidate(client, [travelKeys.detail(variables.tripId), agendaKeys.activity]);
-    },
-  });
-}
-
-export interface RefreshTravelRateVariables {
-  readonly currency: TravelRateRequest['currency'];
-  readonly day?: string;
-}
-
-export function useRefreshTravelRate() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ currency, day }: RefreshTravelRateVariables) =>
-      moneyApi.refreshTravelRate({ currency, ...(day === undefined ? {} : { day }) }),
-    onSuccess: (rate) => {
-      client.setQueryData(travelKeys.rates(rate.currency, rate.day), rate);
-      return invalidate(client, [['travel', 'rates']]);
     },
   });
 }
@@ -650,25 +590,6 @@ export function useCreateTravelChecklist() {
   return useMutation({
     mutationFn: ({ tripId, input }: CreateTravelChecklistVariables) =>
       travelApi.createTravelChecklist(tripId, input),
-    onSuccess: (_checklist, variables) =>
-      invalidate(client, [
-        travelKeys.checklists(variables.tripId),
-        travelKeys.detail(variables.tripId),
-        travelKeys.overview,
-      ]),
-  });
-}
-
-export interface ApplyTravelChecklistTemplateVariables {
-  readonly tripId: string;
-  readonly input: TravelChecklistApplyInput;
-}
-
-export function useApplyTravelChecklistTemplate() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ tripId, input }: ApplyTravelChecklistTemplateVariables) =>
-      travelApi.applyTravelChecklistTemplate(tripId, input),
     onSuccess: (_checklist, variables) =>
       invalidate(client, [
         travelKeys.checklists(variables.tripId),
@@ -866,20 +787,6 @@ export function useRemoveTravelPhoto() {
   return useMutation({
     mutationFn: ({ tripId, photoId }: RemoveTravelPhotoVariables) =>
       travelApi.removeTravelPhoto(tripId, photoId),
-    onSuccess: (_result, variables) => invalidate(client, photoWriteKeys(variables.tripId)),
-  });
-}
-
-export interface ReorderTravelPhotosVariables {
-  readonly tripId: string;
-  readonly ids: readonly string[];
-}
-
-export function useReorderTravelPhotos() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ tripId, ids }: ReorderTravelPhotosVariables) =>
-      travelApi.reorderTravelPhotos(tripId, ids),
     onSuccess: (_result, variables) => invalidate(client, photoWriteKeys(variables.tripId)),
   });
 }

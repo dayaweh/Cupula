@@ -2,7 +2,7 @@ import type { CupolaSummary, LifeArea, Tag, TravelStatus, TravelTripSort } from 
 import { useT } from '@cupula/i18n/react';
 import { Button, Card, Field, Input, Select } from '@cupula/ui';
 import { X } from 'lucide-react';
-import { TRAVEL_STATUS_LABEL_KEY } from './travel-format.ts';
+import { TRAVEL_STATUS_LABEL_KEY, travelYears } from './travel-format.ts';
 
 const OPEN_STATUSES = ['planning', 'booked', 'ongoing', 'done'] as const;
 
@@ -26,11 +26,6 @@ export interface TravelFiltersProps {
   readonly onYearChange: (value: string) => void;
   readonly onSortChange: (value: TravelTripSort) => void;
   readonly onClear: () => void;
-}
-
-function travelYears(today = new Date()): number[] {
-  const current = today.getUTCFullYear();
-  return Array.from({ length: 8 }, (_, index) => current + 3 - index);
 }
 
 export function TravelFilters({

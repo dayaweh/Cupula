@@ -1,7 +1,7 @@
 import {
   RATE_SCALE,
+  TRAVEL_BUDGET_CATEGORIES,
   convertToBrlCents,
-  travelCurrencyInfo,
   type TravelCurrencyCode,
   type TravelExpense,
   type TravelRate,
@@ -23,17 +23,25 @@ import {
   useToast,
 } from '@cupula/ui';
 import { useId, useState, type SyntheticEvent } from 'react';
+import { isApiError } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useFinanceAccounts } from '../../api/finance-hooks.ts';
 import { useSettings } from '../../api/hooks.ts';
-import { useCreateTravelExpense, useUpdateTravelExpense } from '../../api/travel-hooks.ts';
+import {
+  useCreateTravelExpense,
+  useRecreateTravelExpenseTransaction,
+  useUpdateTravelExpense,
+} from '../../api/travel-hooks.ts';
 import { isFinanceDay, useTodayKey } from '../finance/finance-format.ts';
-import { parseBrl } from '../finance/money-input.ts';
 import { budgetCategoryLabel } from './budget-category-row.tsx';
 import { RateField, parseRateText, type RateMode } from './rate-field.tsx';
-import { TRAVEL_CURRENCY_OPTIONS, formatRate, formatTravelAmount } from './travel-format.ts';
-
-const CATEGORY_OPTIONS = ['transport', 'stay', 'food', 'tours', 'shopping', 'other'] as const;
+import {
+  TRAVEL_CURRENCY_OPTIONS,
+  formatRate,
+  formatTravelAmount,
+  travelAmountMinorFromText,
+  travelAmountText,
+} from './travel-format.ts';
 
 interface DraftErrors {
   amount?: string;
@@ -41,24 +49,6 @@ interface DraftErrors {
   description?: string;
   account?: string;
   rate?: string;
-}
-
-function minorUnitsOf(currency: TravelCurrencyCode): number {
-  return travelCurrencyInfo(currency)?.minorUnits ?? 2;
-}
-
-function minorFromText(text: string, minorUnits: number): number | null {
-  const cents = parseBrl(text);
-  if (cents === null) return null;
-  if (minorUnits === 0) return cents % 100 === 0 ? cents / 100 : null;
-  return cents;
-}
-
-function amountTextOf(amountMinor: number, minorUnits: number): string {
-  return new Intl.NumberFormat('pt-BR', {
-    minimumFractionDigits: minorUnits,
-    maximumFractionDigits: minorUnits,
-  }).format(amountMinor / 10 ** minorUnits);
 }
 
 export interface ExpenseFormProps {
@@ -103,13 +93,15 @@ function ExpenseFormBody({ trip, expense, onOpenChange }: ExpenseFormBodyProps) 
   const accounts = useFinanceAccounts(true);
   const create = useCreateTravelExpense();
   const update = useUpdateTravelExpense();
+  const recreate = useRecreateTravelExpenseTransaction();
+  const [missingTransaction, setMissingTransaction] = useState<string | null>(null);
   const formId = useId();
   const online = settings.data?.online.enabled ?? true;
   const editing = expense !== null;
   const busy = create.isPending || update.isPending;
 
   const [amountText, setAmountText] = useState(() =>
-    expense === null ? '' : amountTextOf(expense.amountMinor, minorUnitsOf(expense.currency)),
+    expense === null ? '' : travelAmountText(expense.amountMinor, expense.currency),
   );
   const [currency, setCurrency] = useState<TravelCurrencyCode>(expense?.currency ?? 'BRL');
   const [day, setDay] = useState(expense?.day ?? today);
@@ -127,8 +119,7 @@ function ExpenseFormBody({ trip, expense, onOpenChange }: ExpenseFormBodyProps) 
   const [errors, setErrors] = useState<DraftErrors>({});
 
   const activeMode: RateMode = online ? mode : 'manual';
-  const minorUnits = minorUnitsOf(currency);
-  const amountMinor = minorFromText(amountText, minorUnits);
+  const amountMinor = travelAmountMinorFromText(amountText, currency);
   const manualRate = parseRateText(manualText);
   const rateScaled =
     currency === 'BRL'
@@ -226,6 +217,10 @@ function ExpenseFormBody({ trip, expense, onOpenChange }: ExpenseFormBodyProps) 
           onOpenChange(false);
         },
         onError: (error) => {
+          if (isApiError(error) && error.status === 409 && error.message.includes('lançamento')) {
+            setMissingTransaction(error.message);
+            return;
+          }
           notifyError(error, t('travel.money.form.saveFailed'));
         },
       },
@@ -244,6 +239,46 @@ function ExpenseFormBody({ trip, expense, onOpenChange }: ExpenseFormBodyProps) 
             : t('travel.money.form.createDescription')}
         </DialogDescription>
       </DialogHeader>
+
+      {missingTransaction === null || expense === null ? null : (
+        <div
+          role="status"
+          className="grid gap-2 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-ink"
+        >
+          <p>
+            <bdi>{missingTransaction}</bdi>
+          </p>
+          <div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="max-sm:min-h-11"
+              loading={recreate.isPending}
+              onClick={() => {
+                recreate.mutate(
+                  { tripId: trip.id, expenseId: expense.id },
+                  {
+                    onSuccess: () => {
+                      setMissingTransaction(null);
+                      toast({
+                        tone: 'success',
+                        title: t('travel.money.expenses.recreated'),
+                      });
+                      onOpenChange(false);
+                    },
+                    onError: (error) => {
+                      notifyError(error, t('travel.money.expenses.recreateFailed'));
+                    },
+                  },
+                );
+              }}
+            >
+              {t('travel.money.expenses.recreate')}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="grid max-h-[64vh] gap-4 overflow-y-auto pr-1">
         <Field
@@ -303,7 +338,7 @@ function ExpenseFormBody({ trip, expense, onOpenChange }: ExpenseFormBodyProps) 
                 setCategory(event.target.value as TravelExpense['category']);
               }}
             >
-              {CATEGORY_OPTIONS.map((option) => (
+              {TRAVEL_BUDGET_CATEGORIES.map((option) => (
                 <option key={option} value={option}>
                   {budgetCategoryLabel(t, option)}
                 </option>

@@ -1,13 +1,18 @@
 import { LIMITS, type TravelTripDetail } from '@cupula/contracts';
 import { formatCurrency } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
-import { Progress } from '@cupula/ui';
+import { Button, Progress, Switch, useToast } from '@cupula/ui';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { useCupolaMembers } from '../../api/cupolas-hooks.ts';
+import { useErrorToast } from '../../api/feedback.ts';
+import { useLifeAreas, useTags } from '../../api/hooks.ts';
+import { useCreatePage } from '../../api/notes-hooks.ts';
 import {
   useAddTravelCompanion,
   useRemoveTravelCompanion,
   useTravelItinerary,
+  useUpdateTravelTrip,
 } from '../../api/travel-hooks.ts';
 import { PersonPicker } from '../people/person-picker.tsx';
 import {
@@ -19,6 +24,12 @@ import {
   reservationTypeLabel,
   travelStatusLabel,
 } from './travel-format.ts';
+
+const MEMBER_ROLE_KEY = {
+  owner: 'travel.overview.roleOwner',
+  editor: 'travel.overview.roleEditor',
+  viewer: 'travel.overview.roleViewer',
+} as const;
 
 function Section({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -38,13 +49,84 @@ export interface TripOverviewProps {
 
 export function TripOverview({ trip }: TripOverviewProps) {
   const t = useT();
+  const { toast } = useToast();
+  const notifyError = useErrorToast();
   const addCompanion = useAddTravelCompanion();
   const removeCompanion = useRemoveTravelCompanion();
   const itinerary = useTravelItinerary(trip.id);
+  const areas = useLifeAreas();
+  const tags = useTags();
+  const members = useCupolaMembers(trip.cupolaId ?? '', trip.cupolaId !== null);
+  const update = useUpdateTravelTrip();
+  const createPage = useCreatePage();
   const range = formatTripRange(trip.startDay, trip.endDay);
   const companions = trip.companions ?? [];
   const undatedCount = itinerary.data?.undated.items.length ?? 0;
   const next = trip.nextReservation;
+  const canEdit = trip.myRole === null || trip.myRole !== 'viewer';
+  const areaName =
+    trip.lifeAreaId === null
+      ? null
+      : ((areas.data?.items ?? []).find((area) => area.id === trip.lifeAreaId)?.name ?? null);
+  const tagNames = (tags.data?.items ?? [])
+    .filter((tag) => trip.tagIds.includes(tag.id))
+    .map((tag) => tag.name);
+
+  const toggleReminder = (checked: boolean) => {
+    if (checked === trip.remindEnabled) return;
+    update.mutate(
+      { id: trip.id, input: { baseRevision: trip.revision, remindEnabled: checked } },
+      {
+        onSuccess: () => {
+          toast({
+            tone: 'success',
+            title: checked ? t('travel.overview.reminderOn') : t('travel.overview.reminderOff'),
+          });
+        },
+        onError: (error) => {
+          notifyError(error, t('travel.overview.reminderFailed'));
+        },
+      },
+    );
+  };
+
+  const createDiary = () => {
+    createPage.mutate(
+      { title: trip.name, templateRef: 'b.trip' },
+      {
+        onSuccess: (page) => {
+          update.mutate(
+            { id: trip.id, input: { baseRevision: trip.revision, pageId: page.id } },
+            {
+              onSuccess: () => {
+                toast({ tone: 'success', title: t('travel.overview.diaryCreated') });
+              },
+              onError: (error) => {
+                notifyError(error, t('travel.overview.diaryFailed'));
+              },
+            },
+          );
+        },
+        onError: (error) => {
+          notifyError(error, t('travel.overview.diaryFailed'));
+        },
+      },
+    );
+  };
+
+  const unlinkDiary = () => {
+    update.mutate(
+      { id: trip.id, input: { baseRevision: trip.revision, pageId: null } },
+      {
+        onSuccess: () => {
+          toast({ tone: 'success', title: t('travel.overview.diaryUnlinked') });
+        },
+        onError: (error) => {
+          notifyError(error, t('travel.overview.diaryFailed'));
+        },
+      },
+    );
+  };
 
   const changeCompanions = (nextPeople: readonly { id: string }[]) => {
     const before = new Set(companions.map((person) => person.id));
@@ -82,6 +164,30 @@ export function TripOverview({ trip }: TripOverviewProps) {
           <div className="grid gap-0.5">
             <dt className="text-xs text-ink-3 uppercase">{t('travel.overview.budget')}</dt>
             <dd className="text-md text-ink">{formatCurrency(trip.budget.totalCents)}</dd>
+          </div>
+          <div className="grid gap-0.5">
+            <dt className="text-xs text-ink-3 uppercase">{t('travel.overview.area')}</dt>
+            <dd className="text-md text-ink">
+              {areaName === null ? (
+                <span className="text-ink-3">{t('travel.overview.noArea')}</span>
+              ) : (
+                <bdi>{areaName}</bdi>
+              )}
+            </dd>
+          </div>
+          <div className="grid gap-0.5">
+            <dt className="text-xs text-ink-3 uppercase">{t('travel.overview.tags')}</dt>
+            <dd className="text-md text-ink">
+              {tagNames.length === 0 ? (
+                <span className="text-ink-3">{t('travel.overview.noTags')}</span>
+              ) : (
+                <span className="flex flex-wrap gap-x-2">
+                  {tagNames.map((name) => (
+                    <bdi key={name}>{name}</bdi>
+                  ))}
+                </span>
+              )}
+            </dd>
           </div>
         </dl>
 
@@ -177,6 +283,45 @@ export function TripOverview({ trip }: TripOverviewProps) {
         />
       </Section>
 
+      {trip.cupolaId === null ? null : (
+        <Section label={t('travel.overview.cupola')}>
+          {members.data === undefined ? (
+            <p className="text-sm text-ink-3">{t('travel.overview.membersLoading')}</p>
+          ) : (
+            <ul className="grid gap-1">
+              {members.data.items.map((member) => (
+                <li
+                  key={member.userId}
+                  className="flex flex-wrap items-baseline justify-between gap-2 text-md text-ink"
+                >
+                  <bdi>{member.displayName}</bdi>
+                  <span className="text-sm text-ink-3">{t(MEMBER_ROLE_KEY[member.role])}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      )}
+
+      <Section label={t('travel.overview.reminder')}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <Switch
+            id="trip-remind-enabled"
+            checked={trip.remindEnabled}
+            disabled={!canEdit || update.isPending}
+            onCheckedChange={toggleReminder}
+          />
+          <label htmlFor="trip-remind-enabled" className="text-md font-medium text-ink">
+            {t('travel.overview.reminderLabel')}
+          </label>
+          <p aria-live="polite" className="text-sm text-ink-2">
+            {trip.remindEnabled
+              ? t('travel.overview.reminderStateOn')
+              : t('travel.overview.reminderStateOff')}
+          </p>
+        </div>
+      </Section>
+
       <Section label={t('travel.overview.diary')}>
         {trip.page === null ? (
           <p className="text-sm text-ink-3">{t('travel.overview.diaryEmpty')}</p>
@@ -193,6 +338,31 @@ export function TripOverview({ trip }: TripOverviewProps) {
             </Link>
           </div>
         )}
+        {canEdit ? (
+          <div>
+            {trip.page === null ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="max-sm:min-h-11"
+                loading={createPage.isPending || update.isPending}
+                onClick={createDiary}
+              >
+                {t('travel.overview.diaryCreate')}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="max-sm:min-h-11"
+                loading={update.isPending}
+                onClick={unlinkDiary}
+              >
+                {t('travel.overview.diaryUnlink')}
+              </Button>
+            )}
+          </div>
+        ) : null}
       </Section>
 
       {undatedCount === 0 ? null : (

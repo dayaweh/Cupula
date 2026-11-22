@@ -289,6 +289,7 @@ export function TripPhotos({ trip, resizer = defaultPhotoResizer }: TripPhotosPr
   const currentTrip = detail.data ?? trip;
   const full = items.length >= MAX_PHOTOS;
   const canEdit = trip.myRole === null || trip.myRole !== 'viewer';
+  const canOwn = trip.myRole === null || trip.myRole === 'owner';
 
   const photoName = (photo: TravelPhoto, index: number) =>
     photo.caption ?? t('travel.globe.photo.alt', { index: index + 1, total: items.length });
@@ -511,16 +512,20 @@ export function TripPhotos({ trip, resizer = defaultPhotoResizer }: TripPhotosPr
                           <Pencil aria-hidden="true" />
                           {t('travel.globe.photo.edit', { name })}
                         </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          tone="danger"
-                          onSelect={() => {
-                            setDeleting(photo);
-                          }}
-                        >
-                          <Trash2 aria-hidden="true" />
-                          {t('travel.globe.photo.delete', { name })}
-                        </DropdownMenuItem>
+                        {canOwn ? (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              tone="danger"
+                              onSelect={() => {
+                                setDeleting(photo);
+                              }}
+                            >
+                              <Trash2 aria-hidden="true" />
+                              {t('travel.globe.photo.delete', { name })}
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   ) : null}

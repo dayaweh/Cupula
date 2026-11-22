@@ -9,8 +9,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Field,
+  Select,
   useToast,
 } from '@cupula/ui';
+import { useState } from 'react';
 import { useFinanceAccounts } from '../../api/finance-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useSetTravelReservationPaid } from '../../api/travel-hooks.ts';
@@ -34,7 +37,12 @@ export function ReservationPaidDialog({
   const notifyError = useErrorToast();
   const accounts = useFinanceAccounts();
   const setPaid = useSetTravelReservationPaid();
-  const account = accounts.data?.items.find((item) => item.id === trip.defaultAccountId);
+  const accountItems = (accounts.data?.items ?? []).filter((item) => item.archivedAt === null);
+  const [chosenAccountId, setChosenAccountId] = useState(() => trip.defaultAccountId ?? '');
+  const accountId = accountItems.some((item) => item.id === chosenAccountId)
+    ? chosenAccountId
+    : (accountItems[0]?.id ?? '');
+  const account = accountItems.find((item) => item.id === accountId);
   const hasAmount = reservation.amountMinor !== null && reservation.currency !== null;
 
   const confirm = () => {
@@ -43,7 +51,11 @@ export function ReservationPaidDialog({
       {
         tripId: trip.id,
         reservationId: reservation.id,
-        input: { paid: true, baseRevision: reservation.revision },
+        input: {
+          paid: true,
+          baseRevision: reservation.revision,
+          ...(accountId === '' ? {} : { accountId }),
+        },
       },
       {
         onSuccess: (updated) => {
@@ -123,7 +135,28 @@ export function ReservationPaidDialog({
             {t('travel.reservation.invalidAmount')}
           </p>
         )}
-        {trip.defaultAccountId === null ? (
+
+        <Field
+          label={t('travel.reservation.paidAccount')}
+          help={t('travel.reservation.paidAccountHelp')}
+          required
+        >
+          <Select
+            value={accountId}
+            disabled={setPaid.isPending || accounts.isPending || accountItems.length === 0}
+            onChange={(event) => {
+              setChosenAccountId(event.target.value);
+            }}
+          >
+            {accountItems.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+
+        {accountId === '' ? (
           <p
             role="status"
             className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-ink"
@@ -145,7 +178,7 @@ export function ReservationPaidDialog({
           <Button
             className="max-sm:min-h-11"
             loading={setPaid.isPending}
-            disabled={!hasAmount || trip.defaultAccountId === null}
+            disabled={!hasAmount || accountId === ''}
             onClick={confirm}
           >
             {t('travel.reservation.paidConfirm')}

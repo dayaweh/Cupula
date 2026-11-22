@@ -191,4 +191,45 @@ describe('formulário de gasto', () => {
       rateSource: 'manual',
     });
   });
+
+  it('oferece recriar o lançamento que sumiu', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const trip = seedTrip(api);
+    const expense = api.addTravelExpense(trip.id, {
+      category: 'food',
+      description: 'Jantar',
+      day: '2026-11-20',
+      amountMinor: 4_500,
+    });
+    api.force(
+      `PATCH /travel/trips/${trip.id}/expenses/${expense.id}`,
+      409,
+      'conflict',
+      'O lançamento desse gasto sumiu. Recrie o lançamento na viagem.',
+    );
+    api.install();
+    render(
+      <AppProviders initialStatus={api.status()}>
+        <ExpenseForm open trip={trip} expense={expense} onOpenChange={() => undefined} />
+      </AppProviders>,
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar gasto' });
+    const description = within(dialog).getByLabelText('Descrição');
+    await user.clear(description);
+    await user.type(description, 'Jantar maior');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar gasto' }));
+
+    const warning = await within(dialog).findByRole('status');
+    expect(warning).toHaveTextContent('O lançamento desse gasto sumiu');
+    api.forced.clear();
+    await user.click(within(warning).getByRole('button', { name: 'Recriar lançamento' }));
+
+    await waitFor(() => {
+      expect(
+        api.callsTo('POST', `/travel/trips/${trip.id}/expenses/${expense.id}/transaction`),
+      ).toHaveLength(1);
+    });
+  });
 });

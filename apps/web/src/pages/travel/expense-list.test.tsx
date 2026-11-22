@@ -124,6 +124,8 @@ describe('lista de gastos da viagem', () => {
       ).toBe(1);
     });
     expect(await screen.findByText('Gasto restaurado')).toBeVisible();
+    expect(api.travelExpenses.find((item) => item.id === seedData.expenseId)?.deletedAt).toBeNull();
+    expect(await within(region).findByText('Jantar')).toBeVisible();
   });
 
   it('corrige a taxa pela rota manual', async () => {

@@ -1057,7 +1057,11 @@ describe('cliente de Viagens: integrações', () => {
       items: { entityType: string; entityId: string }[];
     };
     expect(byCode.items).toEqual([
-      expect.objectContaining({ entityType: 'travel_reservation', entityId: reservation.id }),
+      expect.objectContaining({
+        entityType: 'travel_reservation',
+        entityId: reservation.id,
+        tripId: trip.id,
+      }),
     ]);
 
     const byPlace = (await (await fetch('/api/v1/search?q=sintra')).json()) as {

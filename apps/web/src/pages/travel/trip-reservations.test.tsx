@@ -200,8 +200,14 @@ describe('reservas da viagem', () => {
         ),
       ).toHaveLength(1);
     });
-    const link = await within(dialog).findByRole('link', { name: 'Abrir bilhete.pdf' });
-    expect(link).toHaveAttribute('href', expect.stringContaining('/api/v1/files/'));
+    const frame = await within(dialog).findByTitle('Prévia de bilhete.pdf');
+    expect(frame.tagName).toBe('IFRAME');
+    expect(frame).toHaveAttribute('src', expect.stringContaining('/api/v1/files/'));
+    expect(within(dialog).queryByRole('link', { name: 'Abrir bilhete.pdf' })).toBeNull();
+    expect(within(dialog).getByRole('link', { name: 'Baixar bilhete.pdf' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/api/v1/files/'),
+    );
 
     await user.click(within(dialog).getByRole('button', { name: 'Remover bilhete.pdf' }));
     await waitFor(() => {
@@ -251,6 +257,89 @@ describe('reservas da viagem', () => {
     await waitFor(() => {
       expect(api.travelReservations.find((item) => item.id === reservation.id)?.paid).toBe(false);
     });
+  });
+
+  it('marca como pago com a conta escolhida no diálogo', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seedData = seed(api);
+    const outra = api.addFinanceAccount('Cartão', 'credit_card');
+    const reservation = api.addTravelReservation(seedData.trip.id, {
+      type: 'flight',
+      title: 'Voo TP 123',
+      startAt: Date.UTC(2027, 2, 3, 22, 40),
+      endAt: Date.UTC(2027, 2, 4, 1, 0),
+      timeZone: 'Europe/Lisbon',
+      amountMinor: 42_000,
+      currency: 'EUR',
+      status: 'confirmed',
+    });
+    renderReservations(api, seedData.trip);
+
+    const row = await screen.findByRole('article', { name: 'Voo TP 123' });
+    await user.click(within(row).getByRole('button', { name: 'Ações de Voo TP 123' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Marcar como pago' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Marcar como pago' });
+    const account = within(dialog).getByLabelText('Conta do gasto');
+    expect(account).toHaveValue(seedData.account.id);
+    await user.selectOptions(account, outra.id);
+    await user.click(within(dialog).getByRole('button', { name: 'Marcar como pago' }));
+
+    await waitFor(() => {
+      expect(
+        api.callsTo(
+          'PUT',
+          `/travel/trips/${seedData.trip.id}/reservations/${reservation.id}/paid`,
+        )[0]?.body,
+      ).toEqual({ paid: true, baseRevision: 1, accountId: outra.id });
+    });
+    expect(
+      api.travelExpenses.find((item) => item.reservationId === reservation.id)?.accountId,
+    ).toBe(outra.id);
+  });
+
+  it('atualiza o gasto da reserva paga para o novo valor', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seedData = seed(api);
+    const reservation = api.addTravelReservation(seedData.trip.id, {
+      type: 'stay',
+      title: 'Hotel Avenida',
+      startAt: Date.UTC(2027, 2, 3, 15, 0),
+      endAt: Date.UTC(2027, 2, 6, 11, 0),
+      timeZone: 'Europe/Lisbon',
+      amountMinor: 80_000,
+      currency: 'BRL',
+      status: 'confirmed',
+    });
+    const expense = api.addTravelExpense(seedData.trip.id, {
+      category: 'stay',
+      description: 'Hotel Avenida',
+      amountMinor: 60_000,
+      currency: 'BRL',
+      reservationId: reservation.id,
+    });
+    const record = api.travelReservations.find((item) => item.id === reservation.id);
+    expect(record).toBeDefined();
+    if (record !== undefined) {
+      record.paid = true;
+      record.paidExpenseId = expense.id;
+    }
+    renderReservations(api, seedData.trip);
+
+    const row = await screen.findByRole('article', { name: 'Hotel Avenida' });
+    await user.click(within(row).getByRole('button', { name: 'Ações de Hotel Avenida' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Atualizar o gasto para o novo valor' }),
+    );
+
+    await waitFor(() => {
+      expect(
+        api.callsTo('PATCH', `/travel/trips/${seedData.trip.id}/expenses/${expense.id}`)[0]?.body,
+      ).toMatchObject({ baseRevision: 1, amountMinor: 80_000, currency: 'BRL' });
+    });
+    expect(api.travelExpenses.find((item) => item.id === expense.id)?.brlCents).toBe(80_000);
   });
 
   it('apaga a reserva paga avisando que o gasto fica, com desfazer', async () => {

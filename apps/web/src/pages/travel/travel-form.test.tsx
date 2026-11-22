@@ -139,4 +139,33 @@ describe('formulário de viagem', () => {
     });
     expect(api.travelTrips.find((item) => item.id === trip.id)?.budgetTotalCents).toBe(150_000);
   });
+
+  it('edita o fuso da viagem', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    const trip = api.addTravelTrip('Lisboa', {
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+      timeZone: 'America/Sao_Paulo',
+    });
+    api.install();
+    render(
+      <AppProviders initialStatus={api.status()}>
+        <MemoryRouter initialEntries={[`/viagens/${trip.id}`]}>
+          <TravelForm open tripId={trip.id} onOpenChange={() => undefined} />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar viagem' });
+    const timeZone = await within(dialog).findByLabelText('Fuso da viagem');
+    expect(timeZone).toHaveValue('America/Sao_Paulo');
+    await user.selectOptions(timeZone, 'Europe/Lisbon');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar viagem' }));
+
+    await waitFor(() => {
+      expect(api.travelTrips.find((item) => item.id === trip.id)?.timeZone).toBe('Europe/Lisbon');
+    });
+  });
 });

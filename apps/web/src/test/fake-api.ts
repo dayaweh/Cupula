@@ -138,7 +138,7 @@
   travelRateRefreshInputSchema,
   travelReservationCreateInputSchema,
   travelReservationListQuerySchema,
-  travelReservationPaidInputSchema,
+  travelReservationPaidAccountInputSchema,
   travelReservationUpdateInputSchema,
   travelTripAccountInputSchema,
   travelTripAreaInputSchema,
@@ -1148,6 +1148,12 @@ const FAKE_BUILTIN_TEMPLATES = [
     description: 'Um registro do dia.',
     icon: '📔',
   },
+  {
+    ref: 'b.trip',
+    name: 'Viagem',
+    description: 'Destino e datas, roteiro, bagagem e avisos.',
+    icon: '✈️',
+  },
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1598,6 +1604,7 @@ interface FakeTravelTripRecord {
   id: string;
   name: string;
   cupolaId: string | null;
+  myRole: CupolaRole | null;
   status: 'dream' | 'planning' | 'cancelled';
   startDay: string | null;
   endDay: string | null;
@@ -1802,6 +1809,7 @@ export interface FakeTravelStopOptions {
 
 export interface FakeTravelTripOptions {
   cupolaId?: string | null;
+  myRole?: CupolaRole | null;
   lifeAreaId?: string | null;
   tagIds?: string[];
   status?: 'dream' | 'planning' | 'cancelled';
@@ -1860,6 +1868,7 @@ export interface FakeTravelExpenseOptions {
   rateScaled?: number;
   rateSource?: 'api' | 'manual';
   accountId?: string;
+  reservationId?: string | null;
 }
 
 export interface FakeTravelPhotoOptions {
@@ -2223,6 +2232,26 @@ export class FakeApi {
   #travelMoveUndo = new Map<
     string,
     readonly { id: string; day: string | null; position: number }[]
+  >();
+  #travelTripDeleteUndo = new Map<
+    string,
+    {
+      stopIds: string[];
+      itemIds: string[];
+      reservationIds: string[];
+      photoIds: string[];
+      checklistIds: string[];
+      checklistItemIds: string[];
+      companionPersonIds: string[];
+      expenseIds: string[];
+      transactionIds: string[];
+      budgets: FakeTravelBudgetRecord[];
+    }
+  >();
+  #travelExpenseDeleteUndo = new Map<string, { expenseId: string; transactionId: string | null }>();
+  #travelPhotoDeleteUndo = new Map<
+    string,
+    { photoId: string; tripId: string; previousCoverFileId: string | null }
   >();
   #milestoneUndo = new Map<
     string,
@@ -2710,6 +2739,7 @@ export class FakeApi {
       id: this.id(),
       name,
       cupolaId: options.cupolaId ?? null,
+      myRole: options.myRole ?? null,
       status: options.status ?? (options.startDay ? 'planning' : 'dream'),
       startDay: options.startDay ?? null,
       endDay: options.endDay ?? null,
@@ -2797,7 +2827,7 @@ export class FakeApi {
       rateDay: day,
       ...(options.accountId === undefined ? {} : { accountId: options.accountId }),
       paidByUserId: FAKE_USER_ID,
-      reservationId: null,
+      reservationId: options.reservationId ?? null,
     });
     return this.#travelExpenseOutput(record);
   }
@@ -7188,7 +7218,7 @@ export class FakeApi {
       id: trip.id,
       name: trip.name,
       cupolaId: trip.cupolaId,
-      myRole: trip.cupolaId === null ? null : 'owner',
+      myRole: trip.cupolaId === null ? null : (trip.myRole ?? 'owner'),
       status: this.#travelStatus(trip),
       startDay: range?.startDay ?? null,
       endDay: range?.endDay ?? null,
@@ -8028,6 +8058,7 @@ export class FakeApi {
             .filter((value): value is string => value !== null)
             .join(' · '),
           day: travelZonedDay(reservation.startAt, reservation.timeZone),
+          tripId: reservation.tripId,
         });
       }
     }
@@ -8265,6 +8296,7 @@ export class FakeApi {
   #travelPayReservation(
     trip: FakeTravelTripRecord,
     record: FakeTravelReservationRecord,
+    requestedAccountId?: string,
   ): { ok: true } | { ok: false; reply: Reply } {
     if (record.paid) return { ok: true };
     if (record.amountMinor === null || record.currency === null) {
@@ -8274,12 +8306,20 @@ export class FakeApi {
       };
     }
     const accountId =
+      requestedAccountId ??
       trip.defaultAccountId ??
       this.financeAccounts.find((item) => item.deletedAt === null && item.archivedAt === null)
         ?.id ??
       null;
     if (accountId === null) {
       return { ok: false, reply: fail(409, 'conflict', 'Escolha uma conta para a viagem.') };
+    }
+    if (
+      !this.financeAccounts.some(
+        (item) => item.id === accountId && item.deletedAt === null && item.archivedAt === null,
+      )
+    ) {
+      return { ok: false, reply: fail(404, 'not_found', 'Conta não encontrada.') };
     }
     const day = travelZonedDay(record.startAt, record.timeZone);
     const rate = this.#travelRateForExpense(record.currency, day);
@@ -10560,6 +10600,74 @@ export class FakeApi {
           }
           const record = this.events.find((item) => item.id === saved.eventId);
           if (record !== undefined) record.revision = saved.revision;
+        }
+      }
+      if (entry.entityType === 'travel_trip_delete' && entry.action === 'delete') {
+        const saved = this.#travelTripDeleteUndo.get(entry.id);
+        const trip = this.travelTrips.find((item) => item.id === entry.entityId);
+        if (saved !== undefined && trip !== undefined) {
+          trip.deletedAt = null;
+          const restore = (
+            rows: readonly { id: string; deletedAt: number | null }[],
+            ids: readonly string[],
+          ) => {
+            for (const row of rows) {
+              if (ids.includes(row.id)) row.deletedAt = null;
+            }
+          };
+          restore(this.travelStops, saved.stopIds);
+          restore(this.travelItinerary, saved.itemIds);
+          restore(this.travelReservations, saved.reservationIds);
+          restore(this.travelPhotos, saved.photoIds);
+          restore(this.travelChecklists, saved.checklistIds);
+          restore(this.travelChecklistItems, saved.checklistItemIds);
+          for (const companion of this.travelCompanions) {
+            if (
+              companion.tripId === trip.id &&
+              saved.companionPersonIds.includes(companion.personId)
+            ) {
+              companion.deletedAt = null;
+            }
+          }
+          for (const expense of this.travelExpenses) {
+            if (saved.expenseIds.includes(expense.id)) expense.deletedAt = null;
+          }
+          for (const transaction of this.financeTransactions) {
+            if (saved.transactionIds.includes(transaction.id)) transaction.deletedAt = null;
+          }
+          for (const budget of saved.budgets) {
+            if (
+              !this.travelBudgets.some(
+                (item) => item.tripId === budget.tripId && item.category === budget.category,
+              )
+            ) {
+              this.travelBudgets.push({ ...budget });
+            }
+          }
+        }
+      }
+      if (entry.entityType === 'travel_expense_delete' && entry.action === 'delete') {
+        const saved = this.#travelExpenseDeleteUndo.get(entry.id);
+        if (saved !== undefined) {
+          const expense = this.travelExpenses.find((item) => item.id === saved.expenseId);
+          if (expense !== undefined) expense.deletedAt = null;
+          if (saved.transactionId !== null) {
+            const transaction = this.financeTransactions.find(
+              (item) => item.id === saved.transactionId,
+            );
+            if (transaction !== undefined) transaction.deletedAt = null;
+          }
+        }
+      }
+      if (entry.entityType === 'travel_photo' && entry.action === 'delete') {
+        const saved = this.#travelPhotoDeleteUndo.get(entry.id);
+        if (saved !== undefined) {
+          const photo = this.travelPhotos.find((item) => item.id === saved.photoId);
+          if (photo !== undefined) photo.deletedAt = null;
+          const trip = this.travelTrips.find((item) => item.id === saved.tripId);
+          if (trip !== undefined && saved.previousCoverFileId !== null) {
+            trip.coverFileId = saved.previousCoverFileId;
+          }
         }
       }
       const undo = this.log(
@@ -14856,6 +14964,40 @@ export class FakeApi {
     if (travelTripMatch !== null && method === 'DELETE') {
       const trip = this.#travelTrip(travelTripMatch[1] ?? '');
       if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const snapshot = {
+        stopIds: this.travelStops.filter((item) => item.tripId === trip.id).map((item) => item.id),
+        itemIds: this.travelItinerary
+          .filter((item) => item.tripId === trip.id)
+          .map((item) => item.id),
+        reservationIds: this.travelReservations
+          .filter((item) => item.tripId === trip.id)
+          .map((item) => item.id),
+        photoIds: this.travelPhotos
+          .filter((item) => item.tripId === trip.id)
+          .map((item) => item.id),
+        checklistIds: this.travelChecklists
+          .filter((item) => item.tripId === trip.id)
+          .map((item) => item.id),
+        checklistItemIds: this.travelChecklistItems
+          .filter((item) =>
+            this.travelChecklists.some(
+              (checklist) => checklist.id === item.checklistId && checklist.tripId === trip.id,
+            ),
+          )
+          .map((item) => item.id),
+        companionPersonIds: this.travelCompanions
+          .filter((item) => item.tripId === trip.id)
+          .map((item) => item.personId),
+        expenseIds: this.travelExpenses
+          .filter((item) => item.tripId === trip.id)
+          .map((item) => item.id),
+        transactionIds: this.travelExpenses
+          .filter((item) => item.tripId === trip.id && item.transactionId !== null)
+          .map((item) => item.transactionId as string),
+        budgets: this.travelBudgets
+          .filter((item) => item.tripId === trip.id)
+          .map((item) => ({ ...item })),
+      };
       trip.deletedAt = this.now;
       for (const stop of this.travelStops) if (stop.tripId === trip.id) stop.deletedAt = this.now;
       for (const item of this.travelItinerary) {
@@ -14879,7 +15021,8 @@ export class FakeApi {
         if (companion.tripId === trip.id) companion.deletedAt = this.now;
       }
       this.travelBudgets = this.travelBudgets.filter((item) => item.tripId !== trip.id);
-      this.log('delete', 'travel_trip_delete', trip.id, 'Viagem excluída');
+      const entry = this.log('delete', 'travel_trip_delete', trip.id, 'Viagem excluída');
+      this.#travelTripDeleteUndo.set(entry.id, snapshot);
       return ok({ ok: true });
     }
 
@@ -15177,11 +15320,11 @@ export class FakeApi {
           item.deletedAt === null,
       );
       if (record === undefined) return fail(404, 'not_found', 'Reserva não encontrada.');
-      const parsed = travelReservationPaidInputSchema.safeParse(body);
+      const parsed = travelReservationPaidAccountInputSchema.safeParse(body);
       if (!parsed.success) return fail(400, 'validation_error', 'Pedido inválido.');
       if (parsed.data.baseRevision !== record.revision) return this.#travelConflict(record);
       if (parsed.data.paid) {
-        const paid = this.#travelPayReservation(trip, record);
+        const paid = this.#travelPayReservation(trip, record, parsed.data.accountId);
         if (!paid.ok) return paid.reply;
       } else {
         const expense = this.travelExpenses.find(
@@ -15492,7 +15635,11 @@ export class FakeApi {
       }
       if (method === 'DELETE') {
         this.#travelDeleteExpense(record);
-        this.log('delete', 'travel_expense_delete', record.id, 'Gasto excluído');
+        const entry = this.log('delete', 'travel_expense_delete', record.id, 'Gasto excluído');
+        this.#travelExpenseDeleteUndo.set(entry.id, {
+          expenseId: record.id,
+          transactionId: record.transactionId,
+        });
         return ok({ ok: true });
       }
     }
@@ -15981,13 +16128,19 @@ export class FakeApi {
         return ok(this.#travelPhotoOutput(photo));
       }
       if (method === 'DELETE') {
+        const previousCoverFileId = trip.coverFileId;
         photo.deletedAt = this.now;
         if (trip.coverFileId === photo.fileId) {
           trip.coverFileId = null;
           trip.revision += 1;
           trip.updatedAt = this.now;
         }
-        this.log('delete', 'travel_photo', photo.id, 'Foto excluída');
+        const entry = this.log('delete', 'travel_photo', photo.id, 'Foto excluída');
+        this.#travelPhotoDeleteUndo.set(entry.id, {
+          photoId: photo.id,
+          tripId: trip.id,
+          previousCoverFileId,
+        });
         return ok({ ok: true });
       }
     }

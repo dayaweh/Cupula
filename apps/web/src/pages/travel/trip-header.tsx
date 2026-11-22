@@ -17,13 +17,17 @@ import {
   useToast,
 } from '@cupula/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { MoreHorizontal, Pencil, Share2, Trash2 } from 'lucide-react';
+import { Ban, MoreHorizontal, Pencil, Share2, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useCupolas } from '../../api/cupolas-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { undoActivity, listActivity } from '../../api/resources.ts';
-import { useDeleteTravelTrip, useTravelTripImpact } from '../../api/travel-hooks.ts';
+import {
+  useDeleteTravelTrip,
+  useTravelTripImpact,
+  useUpdateTravelTrip,
+} from '../../api/travel-hooks.ts';
 import {
   TRAVEL_STATUS_TONE,
   formatTripRange,
@@ -138,15 +142,44 @@ export interface TripHeaderProps {
 export function TripHeader({ trip }: TripHeaderProps) {
   const t = useT();
   const cupolas = useCupolas();
+  const { toast } = useToast();
+  const notifyError = useErrorToast();
+  const update = useUpdateTravelTrip();
   const [, setParams] = useSearchParams();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const destination = tripDestination(trip.stops);
   const range = formatTripRange(trip.startDay, trip.endDay);
+  const canEdit = trip.myRole === null || trip.myRole !== 'viewer';
+  const canOwn = trip.myRole === null || trip.myRole === 'owner';
+  const cancelled = trip.status === 'cancelled';
   const cupola =
     trip.cupolaId === null
       ? null
       : (cupolas.data?.items.find((item) => item.id === trip.cupolaId) ?? null);
+
+  const changeStatus = () => {
+    update.mutate(
+      {
+        id: trip.id,
+        input: {
+          baseRevision: trip.revision,
+          status: cancelled ? 'planning' : 'cancelled',
+        },
+      },
+      {
+        onSuccess: () => {
+          toast({
+            tone: 'success',
+            title: cancelled ? t('travel.detail.uncancelled') : t('travel.detail.cancelled'),
+          });
+        },
+        onError: (error) => {
+          notifyError(error, t('travel.detail.statusFailed'));
+        },
+      },
+    );
+  };
 
   const openGlobe = () => {
     setParams(
@@ -202,16 +235,18 @@ export function TripHeader({ trip }: TripHeaderProps) {
           aria-label={t('travel.detail.actions')}
           className="flex flex-wrap items-center gap-2"
         >
-          <Button
-            variant="secondary"
-            className="max-sm:min-h-11"
-            iconStart={<Pencil aria-hidden="true" />}
-            onClick={() => {
-              setEditing(true);
-            }}
-          >
-            {t('travel.detail.edit')}
-          </Button>
+          {canEdit ? (
+            <Button
+              variant="secondary"
+              className="max-sm:min-h-11"
+              iconStart={<Pencil aria-hidden="true" />}
+              onClick={() => {
+                setEditing(true);
+              }}
+            >
+              {t('travel.detail.edit')}
+            </Button>
+          ) : null}
           <Button
             variant="secondary"
             className="max-sm:min-h-11"
@@ -227,15 +262,23 @@ export function TripHeader({ trip }: TripHeaderProps) {
               </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                tone="danger"
-                onSelect={() => {
-                  setDeleting(true);
-                }}
-              >
-                <Trash2 aria-hidden="true" />
-                {t('travel.detail.delete')}
-              </DropdownMenuItem>
+              {canEdit ? (
+                <DropdownMenuItem disabled={update.isPending} onSelect={changeStatus}>
+                  {cancelled ? <Undo2 aria-hidden="true" /> : <Ban aria-hidden="true" />}
+                  {cancelled ? t('travel.detail.uncancel') : t('travel.detail.cancel')}
+                </DropdownMenuItem>
+              ) : null}
+              {canOwn ? (
+                <DropdownMenuItem
+                  tone="danger"
+                  onSelect={() => {
+                    setDeleting(true);
+                  }}
+                >
+                  <Trash2 aria-hidden="true" />
+                  {t('travel.detail.delete')}
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

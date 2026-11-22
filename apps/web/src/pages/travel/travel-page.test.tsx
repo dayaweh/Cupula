@@ -194,4 +194,91 @@ describe('lista de viagens', () => {
       expect(api.callsTo('GET', '/travel/trips').length).toBe(2);
     });
   });
+
+  it('mostra destino, próxima reserva e o anel da checklist no cartão', async () => {
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    const trip = api.addTravelTrip('Lisboa e Porto 2027', {
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+      stops: [
+        {
+          city: 'Lisboa',
+          country: 'Portugal',
+          countryCode: 'PT',
+          startDay: '2027-03-03',
+          endDay: '2027-03-09',
+        },
+      ],
+    });
+    api.addTravelReservation(trip.id, {
+      type: 'flight',
+      title: 'Voo TP 123',
+      startAt: Date.UTC(2027, 2, 3, 22, 40),
+      endAt: Date.UTC(2027, 2, 4, 1, 0),
+      timeZone: 'Europe/Lisbon',
+    });
+    api.travelChecklists.push({
+      id: 'checklist-mala',
+      tripId: trip.id,
+      templateId: null,
+      name: 'Mala',
+      position: 0,
+      revision: 1,
+      deletedAt: null,
+    });
+    for (let index = 0; index < 12; index += 1) {
+      api.travelChecklistItems.push({
+        id: `item-${String(index)}`,
+        checklistId: 'checklist-mala',
+        title: `Item ${String(index)}`,
+        checked: index < 3,
+        position: index,
+        taskId: null,
+        revision: 1,
+        deletedAt: null,
+      });
+    }
+    renderTravel(api);
+
+    const link = await screen.findByRole('link', { name: 'Lisboa e Porto 2027' });
+    const card = link.closest('[role="article"]');
+    expect(card).not.toBeNull();
+    expect(within(card as HTMLElement).getByText('Lisboa')).toBeVisible();
+    expect(within(card as HTMLElement).getByText(/Voo TP 123/)).toBeVisible();
+    expect(within(card as HTMLElement).getByText('3 de 12')).toBeVisible();
+    expect(
+      within(card as HTMLElement).getByRole('progressbar', { name: 'Mala: 3 de 12' }),
+    ).toBeVisible();
+  });
+
+  it('carrega a segunda página com carregar mais', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    for (let index = 1; index <= 60; index += 1) {
+      const name = `Viagem ${String(index).padStart(2, '0')}`;
+      api.addTravelTrip(name, { startDay: '2027-03-03', endDay: '2027-03-09' });
+    }
+    renderTravel(api);
+
+    await screen.findByRole('link', { name: 'Viagem 01' });
+    expect(screen.getAllByRole('link', { name: /^Viagem \d\d$/ })).toHaveLength(50);
+    await user.click(screen.getByRole('button', { name: 'Carregar mais' }));
+    await waitFor(() => {
+      expect(screen.getAllByRole('link', { name: /^Viagem \d\d$/ })).toHaveLength(60);
+    });
+    expect(screen.getByText('60 viagens')).toBeVisible();
+  });
+
+  it('aceita o status sonho na URL e grava de volta', async () => {
+    const api = new FakeApi();
+    seedTrips(api);
+    renderTravel(api, '/viagens?status=sonho');
+
+    const list = await screen.findByRole('list', { name: 'Lista de viagens' });
+    expect(within(list).getByRole('link', { name: 'Sintra' })).toBeVisible();
+    expect(within(list).queryByRole('link', { name: 'Lisboa e Porto 2027' })).toBeNull();
+    expect(screen.getByLabelText('Status')).toHaveValue('dream');
+  });
 });

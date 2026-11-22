@@ -4,6 +4,7 @@ import {
   type TravelTripDetail,
   type TravelStopInput,
 } from '@cupula/contracts';
+import { TIME_ZONE } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   Button,
@@ -28,6 +29,7 @@ import { useFinanceAccounts } from '../../api/finance-hooks.ts';
 import { useLifeAreas, useTags } from '../../api/hooks.ts';
 import { useCreateTravelTrip, useUpdateTravelTrip, useTravelTrip } from '../../api/travel-hooks.ts';
 import { centsToInput, parseBrl } from '../finance/money-input.ts';
+import { TimezoneSelect } from '../calendar/timezone-select.tsx';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 
 export const NEW_TRIP_SHORTCUT = 'V';
@@ -165,6 +167,7 @@ function TravelFormBody({ detail, onOpenChange, onCreated }: TravelFormBodyProps
   const [tagIds, setTagIds] = useState<readonly string[]>(detail?.tagIds ?? []);
   const [startDay, setStartDay] = useState(detail?.startDay ?? '');
   const [endDay, setEndDay] = useState(detail?.endDay ?? '');
+  const [timeZone, setTimeZone] = useState(detail?.timeZone ?? TIME_ZONE);
   const [accountId, setAccountId] = useState(detail?.defaultAccountId ?? '');
   const [budgetText, setBudgetText] = useState(
     detail === undefined || detail.budgetTotalCents === 0
@@ -226,6 +229,7 @@ function TravelFormBody({ detail, onOpenChange, onCreated }: TravelFormBodyProps
       tagIds: [...tagIds],
       startDay: startDay === '' ? null : startDay,
       endDay: endDay === '' ? null : endDay,
+      timeZone,
       defaultAccountId: accountId === '' ? null : accountId,
       budgetTotalCents: budget,
       stops,
@@ -320,6 +324,12 @@ function TravelFormBody({ detail, onOpenChange, onCreated }: TravelFormBodyProps
             />
           </Field>
         </div>
+        <TimezoneSelect
+          value={timeZone}
+          onChange={setTimeZone}
+          systemTimeZone={TIME_ZONE}
+          label={t('travel.form.timeZone')}
+        />
       </section>
 
       <section className="grid gap-3" aria-labelledby={stopsLabelId}>

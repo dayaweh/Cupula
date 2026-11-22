@@ -23,7 +23,7 @@ import {
   useToast,
 } from '@cupula/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, MoreHorizontal, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
+import { BadgeCheck, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
@@ -32,7 +32,9 @@ import {
   travelKeys,
   useRemoveTravelReservation,
   useSetTravelReservationPaid,
+  useTravelExpenses,
   useTravelReservations,
+  useUpdateTravelExpense,
 } from '../../api/travel-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ReservationDialog } from './reservation-dialog.tsx';
@@ -86,8 +88,45 @@ function ReservationRow({ trip, reservation, canEdit, onEdit, onPay }: Reservati
   const notifyError = useErrorToast();
   const setPaid = useSetTravelReservationPaid();
   const remove = useRemoveTravelReservation();
+  const expenses = useTravelExpenses(trip.id);
+  const updateExpense = useUpdateTravelExpense();
   const [deleting, setDeleting] = useState(false);
   const Icon = RESERVATION_TYPE_ICON[reservation.type];
+  const linkedExpense =
+    reservation.paidExpenseId === null
+      ? undefined
+      : (expenses.data?.pages ?? [])
+          .flatMap((page) => page.items)
+          .find((item) => item.id === reservation.paidExpenseId);
+  const updatable =
+    linkedExpense !== undefined &&
+    reservation.amountMinor !== null &&
+    reservation.currency !== null &&
+    (linkedExpense.amountMinor !== reservation.amountMinor ||
+      linkedExpense.currency !== reservation.currency);
+
+  const updateFromReservation = () => {
+    if (linkedExpense === undefined || reservation.amountMinor === null) return;
+    updateExpense.mutate(
+      {
+        tripId: trip.id,
+        expenseId: linkedExpense.id,
+        input: {
+          baseRevision: linkedExpense.revision,
+          amountMinor: reservation.amountMinor,
+          currency: reservation.currency ?? linkedExpense.currency,
+        },
+      },
+      {
+        onSuccess: () => {
+          toast({ tone: 'success', title: t('travel.reservation.expenseUpdated') });
+        },
+        onError: (error) => {
+          notifyError(error, t('travel.reservation.updateExpenseFailed'));
+        },
+      },
+    );
+  };
 
   const unmark = () => {
     setPaid.mutate(
@@ -215,6 +254,15 @@ function ReservationRow({ trip, reservation, canEdit, onEdit, onPay }: Reservati
                     ? t('travel.reservation.unmarkPaid')
                     : t('travel.reservation.markPaid')}
                 </DropdownMenuItem>
+                {updatable ? (
+                  <DropdownMenuItem
+                    disabled={updateExpense.isPending}
+                    onSelect={updateFromReservation}
+                  >
+                    <RefreshCw aria-hidden="true" />
+                    {t('travel.reservation.updateExpense')}
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   tone="danger"

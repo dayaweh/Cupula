@@ -5,7 +5,10 @@ import {
   formatTravelAmount,
   formatZonedClock,
   reservationTypeLabel,
+  travelAmountMinorFromText,
+  travelAmountText,
   travelStatusLabel,
+  travelYears,
   tripDestination,
 } from './travel-format.ts';
 
@@ -62,5 +65,19 @@ describe('formato de viagens', () => {
     const instant = Date.UTC(2027, 2, 3, 22, 40);
     expect(formatZonedClock(instant, 'Europe/Lisbon')).toBe('22:40');
     expect(formatZonedClock(instant, 'America/Sao_Paulo')).toBe('19:40');
+  });
+
+  it('lista os anos a partir do ano local, não do UTC', () => {
+    const lastNight = new Date(2026, 11, 31, 23, 30);
+    expect(travelYears(lastNight)[0]).toBe(2029);
+    expect(travelYears(lastNight)).toHaveLength(8);
+  });
+
+  it('converte o valor digitado com as casas da moeda', () => {
+    expect(travelAmountText(4500, 'EUR')).toBe('45,00');
+    expect(travelAmountText(1200, 'JPY')).toBe('1.200');
+    expect(travelAmountMinorFromText('45,00', 'EUR')).toBe(4500);
+    expect(travelAmountMinorFromText('1.200', 'JPY')).toBe(1200);
+    expect(travelAmountMinorFromText('1,5', 'JPY')).toBeNull();
   });
 });

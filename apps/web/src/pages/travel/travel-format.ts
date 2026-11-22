@@ -6,6 +6,7 @@ import type {
 } from '@cupula/contracts';
 import { travelCurrencyInfo, TRAVEL_CURRENCIES } from '@cupula/contracts';
 import type { MessageKey, Translate } from '@cupula/i18n';
+import { parseBrl } from '../finance/money-input.ts';
 
 export type TravelStatusTone = 'neutral' | 'area' | 'info' | 'success' | 'warning' | 'danger';
 
@@ -147,12 +148,28 @@ export function tripDestination(stops: readonly TravelStop[]): TripDestination |
 export function formatTravelAmount(amountMinor: number, currency: string): string {
   const info = travelCurrencyInfo(currency);
   if (info === undefined) return `${amountMinor} ${currency}`;
-  const value = amountMinor / 10 ** info.minorUnits;
-  const number = new Intl.NumberFormat('pt-BR', {
-    minimumFractionDigits: info.minorUnits,
-    maximumFractionDigits: info.minorUnits,
-  }).format(value);
-  return `${info.symbol} ${number}`;
+  return `${info.symbol} ${travelAmountText(amountMinor, currency)}`;
+}
+
+export function travelAmountText(amountMinor: number, currency: string): string {
+  const minorUnits = travelCurrencyInfo(currency)?.minorUnits ?? 2;
+  return new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: minorUnits,
+    maximumFractionDigits: minorUnits,
+  }).format(amountMinor / 10 ** minorUnits);
+}
+
+export function travelAmountMinorFromText(text: string, currency: string): number | null {
+  const cents = parseBrl(text);
+  if (cents === null) return null;
+  const minorUnits = travelCurrencyInfo(currency)?.minorUnits ?? 2;
+  if (minorUnits === 0) return cents % 100 === 0 ? cents / 100 : null;
+  return cents;
+}
+
+export function travelYears(today = new Date()): number[] {
+  const current = today.getFullYear();
+  return Array.from({ length: 8 }, (_, index) => current + 3 - index);
 }
 
 export function formatRate(rateScaled: number): string {

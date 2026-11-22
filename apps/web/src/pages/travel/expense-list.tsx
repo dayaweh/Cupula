@@ -75,6 +75,7 @@ export function ExpenseList({ trip }: ExpenseListProps) {
     (accounts.data?.items ?? []).map((account) => [account.id, account.name]),
   );
   const items = (expenses.data?.pages ?? []).flatMap((page) => page.items);
+  const canEdit = trip.myRole === null || trip.myRole !== 'viewer';
 
   const confirmDelete = () => {
     if (deleting === null) return;
@@ -129,17 +130,19 @@ export function ExpenseList({ trip }: ExpenseListProps) {
         <h3 className="font-display text-lg font-medium text-ink">
           {t('travel.money.expenses.title')}
         </h3>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="max-sm:min-h-11"
-          iconStart={<Plus aria-hidden="true" />}
-          onClick={() => {
-            setEditor({ expense: null });
-          }}
-        >
-          {t('travel.money.expenses.new')}
-        </Button>
+        {canEdit ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="max-sm:min-h-11"
+            iconStart={<Plus aria-hidden="true" />}
+            onClick={() => {
+              setEditor({ expense: null });
+            }}
+          >
+            {t('travel.money.expenses.new')}
+          </Button>
+        ) : null}
       </div>
 
       {expenses.isPending ? (
@@ -169,6 +172,7 @@ export function ExpenseList({ trip }: ExpenseListProps) {
               expense={expense}
               tripId={trip.id}
               accountName={accountNames.get(expense.accountId) ?? null}
+              canEdit={canEdit}
               onEdit={() => {
                 setEditor({ expense });
               }}
@@ -250,12 +254,21 @@ interface ExpenseRowProps {
   readonly expense: TravelExpense;
   readonly tripId: string;
   readonly accountName: string | null;
+  readonly canEdit: boolean;
   readonly onEdit: () => void;
   readonly onRate: () => void;
   readonly onDelete: () => void;
 }
 
-function ExpenseRow({ expense, tripId, accountName, onEdit, onRate, onDelete }: ExpenseRowProps) {
+function ExpenseRow({
+  expense,
+  tripId,
+  accountName,
+  canEdit,
+  onEdit,
+  onRate,
+  onDelete,
+}: ExpenseRowProps) {
   const t = useT();
   const original = `${formatTravelAmount(expense.amountMinor, expense.currency)} a R$ ${formatRate(expense.rateScaled)}`;
   const payer =
@@ -328,31 +341,35 @@ function ExpenseRow({ expense, tripId, accountName, onEdit, onRate, onDelete }: 
             {t('travel.money.expenses.financeLink')}
           </Link>
         )}
-        <Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={onEdit}>
-          {t('travel.money.expenses.edit', { description: expense.description })}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="max-sm:min-h-11"
-          aria-label={t('travel.money.expenses.correctRate', {
-            description: expense.description,
-          })}
-          onClick={onRate}
-        >
-          <Percent aria-hidden="true" />
-          {t('travel.money.expenses.rateFix')}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-danger-ink max-sm:min-h-11"
-          aria-label={t('travel.money.expenses.delete', { description: expense.description })}
-          onClick={onDelete}
-        >
-          <Trash2 aria-hidden="true" />
-          {t('common.delete')}
-        </Button>
+        {canEdit ? (
+          <>
+            <Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={onEdit}>
+              {t('travel.money.expenses.edit', { description: expense.description })}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="max-sm:min-h-11"
+              aria-label={t('travel.money.expenses.correctRate', {
+                description: expense.description,
+              })}
+              onClick={onRate}
+            >
+              <Percent aria-hidden="true" />
+              {t('travel.money.expenses.rateFix')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-danger-ink max-sm:min-h-11"
+              aria-label={t('travel.money.expenses.delete', { description: expense.description })}
+              onClick={onDelete}
+            >
+              <Trash2 aria-hidden="true" />
+              {t('common.delete')}
+            </Button>
+          </>
+        ) : null}
       </div>
     </li>
   );

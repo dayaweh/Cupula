@@ -52,6 +52,7 @@ export function TravelNav({ active }: TravelNavProps) {
 }
 
 function statusParam(value: string | null): TravelStatus | '' {
+  if (value === 'sonho') return 'dream';
   return value !== null && (TRAVEL_STATUSES as readonly string[]).includes(value)
     ? (value as TravelStatus)
     : '';
@@ -97,7 +98,7 @@ export function TravelPage() {
           else next.set(key, value);
         };
         put('q', search);
-        put('status', status);
+        put('status', status === 'dream' ? 'sonho' : status);
         put('cupula', cupolaId);
         put('area', areaId);
         put('tag', tagId);
@@ -253,6 +254,21 @@ export function TravelPage() {
                 <TravelList items={listed} label={t('travel.list.label')} />
               </section>
             )}
+
+            {list.hasNextPage ? (
+              <div className="justify-self-center">
+                <Button
+                  variant="secondary"
+                  className="max-sm:min-h-11"
+                  loading={list.isFetchingNextPage}
+                  onClick={() => {
+                    void list.fetchNextPage();
+                  }}
+                >
+                  {t('travel.list.loadMore')}
+                </Button>
+              </div>
+            ) : null}
           </>
         )}
       </div>

@@ -6,7 +6,6 @@ import { FakeApi } from '../test/fake-api.ts';
 import { agendaKeys } from './agenda-hooks.ts';
 import { createTravelPlace as createTravelPlaceRequest } from './travel.ts';
 import {
-  travelPlaceSearchKey,
   useCreateTravelPlace,
   useCreateTripFromTravelPlace,
   useTravelTimeline,
@@ -63,7 +62,6 @@ describe('hooks de Viagens: lugares', () => {
       expect(timeline.result.current.isSuccess).toBe(true);
     });
     expect(timeline.result.current.data).toMatchObject({ countryCount: 1, cityCount: 1 });
-    expect(travelPlaceSearchKey('sintra')).toEqual(['travel', 'places', 'search', 'sintra']);
   });
 
   it('criar lugar refaz lugares, linha do tempo e busca sem mexer na agenda', async () => {

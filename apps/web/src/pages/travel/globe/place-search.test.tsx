@@ -111,9 +111,18 @@ describe('cartão do lugar', () => {
     expect(String(body['visitedDay'])).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('cria a viagem sonho para o lugar', async () => {
+  it('cria a viagem sonho para o lugar com área e tags', async () => {
     const user = userEvent.setup();
     const api = new FakeApi().install();
+    const lazer = api.addLifeArea('Lazer');
+    const tag = {
+      id: api.id(),
+      name: 'Prado',
+      color: null,
+      createdAt: api.now,
+      updatedAt: api.now,
+    };
+    api.tags.push(tag);
     renderCard(api, {
       name: 'Sintra',
       city: 'Sintra',
@@ -124,6 +133,11 @@ describe('cartão do lugar', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'Criar viagem para cá' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Viagem sonho' });
+    await user.selectOptions(within(dialog).getByLabelText('Área da vida'), lazer.id);
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Prado' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Criar viagem sonho' }));
+
     await waitFor(() => {
       expect(
         api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/trip')),
@@ -131,11 +145,13 @@ describe('cartão do lugar', () => {
     });
     const place = api.travelPlaces.find((entry) => entry.name === 'Sintra');
     expect(place).toBeDefined();
-    expect(
-      api.calls.some(
-        (call) => call.method === 'POST' && call.path === `/travel/places/${place?.id}/trip`,
-      ),
-    ).toBe(true);
+    const call = api.calls.find(
+      (item) => item.method === 'POST' && item.path === `/travel/places/${place?.id}/trip`,
+    );
+    expect(call?.body).toEqual({ lifeAreaId: lazer.id, tagIds: [tag.id] });
+    expect(api.travelTrips.find((entry) => entry.wishPlaceId === place?.id)?.lifeAreaId).toBe(
+      lazer.id,
+    );
   });
 
   it('liga o lugar ao mapa externo com segurança', () => {

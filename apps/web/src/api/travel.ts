@@ -36,7 +36,7 @@ import {
   travelPlaceVisitInputSchema,
   travelReservationCreateInputSchema,
   travelReservationListSchema,
-  travelReservationPaidInputSchema,
+  travelReservationPaidAccountInputSchema,
   travelReservationSchema,
   travelReservationUpdateInputSchema,
   travelTripAccountInputSchema,
@@ -86,7 +86,7 @@ import {
   type TravelReservation,
   type TravelReservationCreateInput,
   type TravelReservationList,
-  type TravelReservationPaidInput,
+  type TravelReservationPaidAccountInput,
   type TravelReservationStatus,
   type TravelReservationType,
   type TravelReservationUpdateInput,
@@ -428,12 +428,12 @@ export const removeTravelReservation = (tripId: string, id: string): Promise<{ o
 export const setTravelReservationPaid = (
   tripId: string,
   id: string,
-  input: TravelReservationPaidInput,
+  input: TravelReservationPaidAccountInput,
 ): Promise<TravelReservation> =>
   apiRequest({
     method: 'PUT',
     path: `/travel/trips/${encode(tripId)}/reservations/${encode(id)}/paid`,
-    body: travelReservationPaidInputSchema.parse(input),
+    body: travelReservationPaidAccountInputSchema.parse(input),
     schema: travelReservationSchema,
   });
 

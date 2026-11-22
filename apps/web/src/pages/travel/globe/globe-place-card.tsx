@@ -1,10 +1,25 @@
 import type { TravelCountryCode } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
-import { Button, Input, useToast } from '@cupula/ui';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  Input,
+  Select,
+  useToast,
+} from '@cupula/ui';
 import { ExternalLink, MapPin, Plane, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useCupolas } from '../../../api/cupolas-hooks.ts';
 import { useErrorToast } from '../../../api/feedback.ts';
+import { useLifeAreas, useTags } from '../../../api/hooks.ts';
 import { travelMapOpenUrl } from '../../../api/map.ts';
 import {
   useCreateTravelPlace,
@@ -40,7 +55,14 @@ export function GlobePlaceCard({ place, onClose }: GlobePlaceCardProps) {
   const notifyError = useErrorToast();
   const createPlace = useCreateTravelPlace();
   const createTrip = useCreateTripFromTravelPlace();
+  const areas = useLifeAreas();
+  const tags = useTags();
+  const cupolas = useCupolas();
   const [done, setDone] = useState<'wish' | 'visited' | 'trip' | null>(null);
+  const [tripOpen, setTripOpen] = useState(false);
+  const [areaId, setAreaId] = useState('');
+  const [cupolaId, setCupolaId] = useState('');
+  const [tagIds, setTagIds] = useState<readonly string[]>([]);
   const [createdId, setCreatedId] = useState<string | null>(place.placeId ?? null);
   const [form, setForm] = useState({
     name: place.name,
@@ -109,11 +131,24 @@ export function GlobePlaceCard({ place, onClose }: GlobePlaceCardProps) {
   };
 
   const createTripHere = () => {
+    if (values() === null) return;
+    setTripOpen(true);
+  };
+
+  const confirmTrip = () => {
     void (async () => {
       try {
         const placeId = await addPlace('wish');
         if (placeId === null) return;
-        const trip = await createTrip.mutateAsync({ id: placeId, input: {} });
+        const trip = await createTrip.mutateAsync({
+          id: placeId,
+          input: {
+            ...(areaId === '' ? {} : { lifeAreaId: areaId }),
+            ...(cupolaId === '' ? {} : { cupolaId }),
+            ...(tagIds.length === 0 ? {} : { tagIds: [...tagIds] }),
+          },
+        });
+        setTripOpen(false);
         setDone('trip');
         toast({ tone: 'success', title: t('travel.globe.card.tripCreated') });
         void navigate(`/viagens/${trip.id}`);
@@ -247,6 +282,91 @@ export function GlobePlaceCard({ place, onClose }: GlobePlaceCardProps) {
       ) : (
         <p className="text-sm text-ink-3">{t('travel.globe.card.noLocation')}</p>
       )}
+
+      <Dialog open={tripOpen} onOpenChange={setTripOpen}>
+        <DialogContent closeLabel={t('common.close')} size="sm">
+          <DialogHeader>
+            <DialogTitle>{t('travel.globe.card.tripTitle')}</DialogTitle>
+            <DialogDescription>{t('travel.globe.card.tripDescription')}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Field label={t('travel.globe.card.tripArea')}>
+              <Select
+                value={areaId}
+                onChange={(event) => {
+                  setAreaId(event.target.value);
+                }}
+              >
+                <option value="">{t('travel.globe.card.tripNoArea')}</option>
+                {(areas.data?.items ?? []).map((area) => (
+                  <option key={area.id} value={area.id}>
+                    {area.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={t('travel.globe.card.tripCupola')}>
+              <Select
+                value={cupolaId}
+                onChange={(event) => {
+                  setCupolaId(event.target.value);
+                }}
+              >
+                <option value="">{t('travel.globe.card.tripPersonal')}</option>
+                {(cupolas.data?.items ?? [])
+                  .filter((cupola) => !cupola.isPersonal)
+                  .map((cupola) => (
+                    <option key={cupola.id} value={cupola.id}>
+                      {cupola.name}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+            <fieldset className="grid gap-2">
+              <legend className="text-md font-medium text-ink">
+                {t('travel.globe.card.tripTags')}
+              </legend>
+              {(tags.data?.items ?? []).length === 0 ? (
+                <p className="text-sm text-ink-3">{t('travel.globe.card.tripNoTags')}</p>
+              ) : (
+                <ul className="grid gap-1.5">
+                  {(tags.data?.items ?? []).map((tag) => (
+                    <li key={tag.id}>
+                      <label className="inline-flex items-center gap-2 text-sm text-ink-2">
+                        <Checkbox
+                          checked={tagIds.includes(tag.id)}
+                          onCheckedChange={() => {
+                            setTagIds((current) =>
+                              current.includes(tag.id)
+                                ? current.filter((item) => item !== tag.id)
+                                : [...current, tag.id],
+                            );
+                          }}
+                        />
+                        <bdi>{tag.name}</bdi>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </fieldset>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setTripOpen(false);
+              }}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button type="button" loading={busy} onClick={confirmTrip}>
+              {t('travel.globe.card.tripConfirm')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

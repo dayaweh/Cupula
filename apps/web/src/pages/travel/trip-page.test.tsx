@@ -181,6 +181,213 @@ describe('detalhe da viagem', () => {
     expect(await within(companheiros).findByRole('link', { name: 'Tomás Alves' })).toBeVisible();
   });
 
+  it('mostra a área e as tags na visão', async () => {
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    const lazer = api.addLifeArea('Lazer');
+    const tag = {
+      id: api.id(),
+      name: 'Prado',
+      color: null,
+      createdAt: api.now,
+      updatedAt: api.now,
+    };
+    api.tags.push(tag);
+    const trip = api.addTravelTrip('Lisboa', {
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+      lifeAreaId: lazer.id,
+      tagIds: [tag.id],
+    });
+    renderTrip(api, `/viagens/${trip.id}`);
+
+    const resumo = await screen.findByRole('region', { name: 'Resumo' });
+    expect(await within(resumo).findByText('Lazer')).toBeVisible();
+    expect(await within(resumo).findByText('Prado')).toBeVisible();
+  });
+
+  it('liga e desliga o sino da viagem', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seed = seedTrip(api);
+    renderTrip(api, `/viagens/${seed.tripId}`);
+
+    const sino = await screen.findByRole('region', { name: 'Sino' });
+    const toggle = within(sino).getByRole('switch', { name: 'Sino desta viagem' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+
+    await waitFor(() => {
+      expect(api.travelTrips.find((item) => item.id === seed.tripId)?.remindEnabled).toBe(false);
+    });
+    expect(api.callsTo('PATCH', `/travel/trips/${seed.tripId}`)[0]?.body).toMatchObject({
+      remindEnabled: false,
+    });
+    expect(await screen.findByText('Sino desligado')).toBeVisible();
+  });
+
+  it('cria e desvincula a nota do diário', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    const trip = api.addTravelTrip('Lisboa', {
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    renderTrip(api, `/viagens/${trip.id}`);
+
+    const diario = await screen.findByRole('region', { name: 'Diário' });
+    await user.click(within(diario).getByRole('button', { name: 'Criar nota' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/pages')[0]?.body).toEqual({
+        title: 'Lisboa',
+        templateRef: 'b.trip',
+      });
+    });
+    const page = api.pages.find((item) => item.title === 'Lisboa');
+    expect(page).toBeDefined();
+    await waitFor(() => {
+      expect(api.travelTrips.find((item) => item.id === trip.id)?.pageId).toBe(page?.id);
+    });
+    expect(await within(diario).findByRole('link', { name: 'Abrir o diário' })).toHaveAttribute(
+      'href',
+      `/anotacoes/${page?.id ?? ''}`,
+    );
+
+    await user.click(within(diario).getByRole('button', { name: 'Desvincular' }));
+    await waitFor(() => {
+      expect(api.travelTrips.find((item) => item.id === trip.id)?.pageId).toBeNull();
+    });
+    expect(await within(diario).findByText('Sem nota ligada a esta viagem')).toBeVisible();
+  });
+
+  it('cancela e descancela a viagem pelo menu', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seed = seedTrip(api);
+    renderTrip(api, `/viagens/${seed.tripId}`);
+
+    await screen.findByRole('heading', { level: 1, name: 'Lisboa e Porto 2027' });
+    await user.click(screen.getByRole('button', { name: 'Ações da viagem' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Cancelar viagem' }));
+    await waitFor(() => {
+      expect(api.travelTrips.find((item) => item.id === seed.tripId)?.status).toBe('cancelled');
+    });
+    expect(await screen.findByText('Arquivada')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Ações da viagem' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Descancelar viagem' }));
+    await waitFor(() => {
+      expect(api.travelTrips.find((item) => item.id === seed.tripId)?.status).toBe('planning');
+    });
+  });
+
+  it('mostra os membros da cúpula em leitura', async () => {
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    const casa = api.addCupola('Casa');
+    api.cupolaMembers.push({
+      cupolaId: casa.id,
+      userId: api.id(),
+      displayName: 'Helena Prado',
+      role: 'viewer',
+      revision: 1,
+      createdAt: api.now,
+      updatedAt: api.now,
+      deletedAt: null,
+    });
+    const trip = api.addTravelTrip('Lisboa', {
+      cupolaId: casa.id,
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    renderTrip(api, `/viagens/${trip.id}`);
+
+    const membros = await screen.findByRole('region', { name: 'Cúpula' });
+    expect(await within(membros).findByText('Helena Prado')).toBeVisible();
+    expect(within(membros).getByText('Leitor')).toBeVisible();
+    expect(within(membros).getByText('Dono')).toBeVisible();
+  });
+
+  it('esconde as ações que o papel proíbe', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    const casa = api.addCupola('Casa');
+    const conta = api.addFinanceAccount('Conta corrente', 'checking');
+    const trip = api.addTravelTrip('Lisboa', {
+      cupolaId: casa.id,
+      myRole: 'viewer',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+      defaultAccountId: conta.id,
+    });
+    api.addTravelExpense(trip.id, { category: 'food', description: 'Jantar', amountMinor: 5000 });
+    renderTrip(api, `/viagens/${trip.id}?aba=orcamento`);
+
+    await screen.findByRole('heading', { level: 1, name: 'Lisboa' });
+    expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ações da viagem' }));
+    await screen.findByRole('menu');
+    expect(screen.queryByRole('menuitem', { name: 'Excluir viagem' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Cancelar viagem' })).toBeNull();
+
+    const gastos = await screen.findByRole('region', { name: 'Gastos' });
+    expect(within(gastos).queryByRole('button', { name: 'Novo gasto' })).toBeNull();
+    await waitFor(() => {
+      expect(within(gastos).getByText('Jantar')).toBeVisible();
+    });
+    expect(within(gastos).queryByRole('button', { name: 'Apagar Jantar' })).toBeNull();
+  });
+
+  it('liga e desliga a meta no orçamento', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seed = seedTrip(api);
+    const meta = api.addGoal('Europa 2027');
+    renderTrip(api, `/viagens/${seed.tripId}?aba=orcamento`);
+
+    const metaSection = await screen.findByRole('region', { name: 'Meta financeira' });
+    await within(metaSection).findByRole('option', { name: 'Europa 2027' });
+    await user.selectOptions(within(metaSection).getByLabelText('Meta'), meta.id);
+    await user.click(within(metaSection).getByRole('button', { name: 'Ligar meta' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('PUT', `/travel/trips/${seed.tripId}/goal`)[0]?.body).toEqual({
+        goalId: meta.id,
+      });
+    });
+    expect(api.travelTrips.find((item) => item.id === seed.tripId)?.goalId).toBe(meta.id);
+
+    const ligada = await screen.findByRole('region', { name: 'Meta financeira' });
+    await user.click(await within(ligada).findByRole('button', { name: 'Desligar meta' }));
+    await waitFor(() => {
+      expect(api.travelTrips.find((item) => item.id === seed.tripId)?.goalId).toBeNull();
+    });
+  });
+
+  it('esconde a ação de apagar foto do editor', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    const casa = api.addCupola('Casa');
+    const trip = api.addTravelTrip('Lisboa', {
+      cupolaId: casa.id,
+      myRole: 'editor',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    api.addTravelPhoto(trip.id);
+    renderTrip(api, `/viagens/${trip.id}?aba=fotos`);
+
+    await screen.findByRole('heading', { level: 1, name: 'Lisboa' });
+    const menu = await screen.findByRole('button', { name: /Ações de Foto 1/ });
+    await user.click(menu);
+    expect(await screen.findByRole('menuitem', { name: /Editar Foto 1/ })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: /Apagar Foto 1/ })).toBeNull();
+  });
+
   it('exclui com o diálogo de impacto e oferece desfazer', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
@@ -214,5 +421,18 @@ describe('detalhe da viagem', () => {
     expect(
       api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/undo')).length,
     ).toBe(1);
+    expect(api.travelTrips.find((item) => item.id === seed.tripId)?.deletedAt).toBeNull();
+    expect(
+      api.travelStops.some((item) => item.tripId === seed.tripId && item.deletedAt === null),
+    ).toBe(true);
+    expect(
+      api.travelReservations.some((item) => item.tripId === seed.tripId && item.deletedAt === null),
+    ).toBe(true);
+    expect(
+      api.travelExpenses.some((item) => item.tripId === seed.tripId && item.deletedAt === null),
+    ).toBe(true);
+    expect(
+      api.travelPhotos.some((item) => item.tripId === seed.tripId && item.deletedAt === null),
+    ).toBe(true);
   });
 });

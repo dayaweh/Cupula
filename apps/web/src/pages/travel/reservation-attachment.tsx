@@ -1,4 +1,5 @@
 import type { TravelReservation } from '@cupula/contracts';
+import { isPdfMime } from '@cupula/editor';
 import { useT } from '@cupula/i18n/react';
 import { IconButton, Input, useToast } from '@cupula/ui';
 import { useQueryClient } from '@tanstack/react-query';
@@ -122,37 +123,56 @@ export function ReservationAttachment({
         <p className="text-sm text-ink-3">{t('travel.reservation.noAttachments')}</p>
       ) : (
         <ul className="grid gap-1.5">
-          {reservation.files.map((file) => (
-            <li
-              key={file.id}
-              className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2"
-            >
-              <Paperclip aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
-              <a
-                href={`${API_PREFIX}/files/${encodeURIComponent(file.id)}`}
-                target="_blank"
-                rel="noreferrer noopener"
-                aria-label={t('travel.reservation.openFile', { name: file.name })}
-                className="min-w-0 flex-1 truncate text-md text-action-ink underline decoration-line-strong underline-offset-4 hover:decoration-action"
+          {reservation.files.map((file) => {
+            const href = `${API_PREFIX}/files/${encodeURIComponent(file.id)}`;
+            const pdf = isPdfMime(file.mime);
+            return (
+              <li
+                key={file.id}
+                className="grid min-w-0 gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2"
               >
-                <bdi>{file.name}</bdi>
-              </a>
-              <span className="text-sm text-ink-3 tabular-nums">{formatSize(file.size)}</span>
-              {canEdit ? (
-                <IconButton
-                  size="sm"
-                  label={t('travel.reservation.removeFile', { name: file.name })}
-                  className="text-danger-ink max-sm:min-h-11 max-sm:min-w-11"
-                  disabled={remove.isPending}
-                  onClick={() => {
-                    removeFile(file.id, file.name);
-                  }}
-                >
-                  <Trash2 aria-hidden="true" />
-                </IconButton>
-              ) : null}
-            </li>
-          ))}
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Paperclip aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    aria-label={
+                      pdf
+                        ? t('travel.reservation.downloadFile', { name: file.name })
+                        : t('travel.reservation.openFile', { name: file.name })
+                    }
+                    className="min-w-0 flex-1 truncate text-md text-action-ink underline decoration-line-strong underline-offset-4 hover:decoration-action"
+                  >
+                    <bdi>{file.name}</bdi>
+                  </a>
+                  <span className="text-sm text-ink-3 tabular-nums">{formatSize(file.size)}</span>
+                  {canEdit ? (
+                    <IconButton
+                      size="sm"
+                      label={t('travel.reservation.removeFile', { name: file.name })}
+                      className="text-danger-ink max-sm:min-h-11 max-sm:min-w-11"
+                      disabled={remove.isPending}
+                      onClick={() => {
+                        removeFile(file.id, file.name);
+                      }}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </IconButton>
+                  ) : null}
+                </div>
+                {pdf ? (
+                  <iframe
+                    title={t('travel.reservation.pdfPreview', { name: file.name })}
+                    src={href}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="h-96 w-full rounded-md border border-line bg-surface-3"
+                  />
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
 

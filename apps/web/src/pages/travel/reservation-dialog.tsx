@@ -1,7 +1,6 @@
 import {
   TRAVEL_CURRENCIES,
   convertToBrlCents,
-  travelCurrencyInfo,
   travelReservationCreateInputSchema,
   travelReservationUpdateInputSchema,
   TRAVEL_RESERVATION_STATUSES,
@@ -46,6 +45,8 @@ import {
   formatRate,
   formatZonedDay,
   reservationTypeLabel,
+  travelAmountMinorFromText,
+  travelAmountText,
 } from './travel-format.ts';
 
 type FormErrors = Readonly<Record<string, string>>;
@@ -67,20 +68,14 @@ function issuesToErrors(issues: readonly { path: PropertyKey[]; message: string 
 
 function amountText(amountMinor: number | null, currency: string): string {
   if (amountMinor === null) return '';
-  const info = travelCurrencyInfo(currency);
-  const minorUnits = info?.minorUnits ?? 2;
-  return (amountMinor / 10 ** minorUnits).toFixed(minorUnits).replace('.', ',');
+  return travelAmountText(amountMinor, currency);
 }
 
 function parseAmount(text: string, currency: string): number | null {
   const trimmed = text.trim();
   if (trimmed === '') return null;
-  const normalized = trimmed.includes(',') ? trimmed.replace(/\./g, '').replace(',', '.') : trimmed;
-  const value = Number(normalized);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  const info = travelCurrencyInfo(currency);
-  const minorUnits = info?.minorUnits ?? 2;
-  return Math.round(value * 10 ** minorUnits);
+  const minor = travelAmountMinorFromText(trimmed, currency);
+  return minor === null || minor <= 0 ? null : minor;
 }
 
 function initialStartAt(trip: TravelTripDetail, reservation?: TravelReservation): number {
