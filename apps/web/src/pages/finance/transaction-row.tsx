@@ -10,11 +10,14 @@ import {
   FileText,
   Paperclip,
   Pencil,
+  Plane,
   Scale,
   Trash2,
 } from 'lucide-react';
+import { Link } from 'react-router';
 import { dayInstant, monthShortLabel } from './finance-format.ts';
 import { paymentMethodLabel, signedAmountCents, transactionKindLabel } from './finance-labels.ts';
+import { formatRate, formatTravelAmount } from '../travel/travel-format.ts';
 
 export interface TransactionRowProps {
   readonly transaction: FinanceTransaction;
@@ -87,6 +90,21 @@ export function TransactionRow({
                 {t('finance.transactions.list.noteBadge')}
               </Badge>
             )}
+            {transaction.travel === undefined || transaction.travel === null ? null : (
+              <Link
+                to={`/viagens/${transaction.travel.tripId}?aba=orcamento&gasto=${transaction.travel.expenseId}`}
+                aria-label={t('finance.transactions.list.travelBadge', {
+                  trip: transaction.travel.tripName,
+                })}
+              >
+                <Badge tone="area" size="sm">
+                  <Plane aria-hidden="true" />
+                  {t('finance.transactions.list.travelBadge', {
+                    trip: transaction.travel.tripName,
+                  })}
+                </Badge>
+              </Link>
+            )}
             {transaction.attachmentCount === 0 ? null : (
               <Badge
                 tone="outline"
@@ -134,6 +152,15 @@ export function TransactionRow({
               </>
             )}
           </p>
+
+          {transaction.travel === undefined || transaction.travel === null ? null : (
+            <p className="text-sm text-ink-3 tabular-nums">
+              <bdi>
+                {formatTravelAmount(transaction.travel.amountMinor, transaction.travel.currency)} a
+                R$ {formatRate(transaction.travel.rateScaled)}
+              </bdi>
+            </p>
+          )}
 
           {tagNames.length === 0 ? null : (
             <p
@@ -192,15 +219,17 @@ export function TransactionRow({
         >
           <Pencil aria-hidden="true" />
         </IconButton>
-        <IconButton
-          label={t('finance.transactions.list.deleteLabel', {
-            description: transaction.description,
-          })}
-          className="text-danger-ink max-sm:min-h-11 max-sm:min-w-11"
-          onClick={onDelete}
-        >
-          <Trash2 aria-hidden="true" />
-        </IconButton>
+        {transaction.travel === undefined || transaction.travel === null ? (
+          <IconButton
+            label={t('finance.transactions.list.deleteLabel', {
+              description: transaction.description,
+            })}
+            className="text-danger-ink max-sm:min-h-11 max-sm:min-w-11"
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" />
+          </IconButton>
+        ) : null}
       </div>
     </Card>
   );

@@ -1,4 +1,5 @@
 import type { FinanceStatus, FinanceTransaction, FinanceTransactionKind } from '@cupula/contracts';
+import { financeTransactionListSchema } from '@cupula/contracts';
 import { formatCurrency } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
@@ -20,10 +21,13 @@ import {
 } from '@cupula/ui';
 import { ArrowDownRight, ArrowUpRight, Plus, Scale } from 'lucide-react';
 import { useEffect, useState, type SyntheticEvent } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
+import { apiRequest } from '../../api/client.ts';
+import { FINANCE_TRANSACTION_PAGE_SIZE } from '../../api/finance.ts';
 import {
+  financeKeys,
   useClearFinanceTransaction,
   useDeleteFinanceTransaction,
   useFinanceAccounts,
@@ -55,6 +59,7 @@ interface FiltersState {
   readonly status: FinanceStatus | '';
   readonly kind: FinanceTransactionKind | '';
   readonly q: string;
+  readonly travel: boolean;
 }
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -72,6 +77,7 @@ function initialFilters(today: string): FiltersState {
     status: '',
     kind: '',
     q: '',
+    travel: false,
   };
 }
 
@@ -97,6 +103,7 @@ function filtersFromSearch(search: URLSearchParams, today: string): FiltersState
     status: status !== null && isStatus(status) ? status : '',
     kind: kind !== null && isKind(kind) ? kind : '',
     q,
+    travel: search.get('travel') === '1',
   };
 }
 
@@ -122,6 +129,46 @@ function toQuery(filters: FiltersState): FinanceTransactionFilters {
     ...(filters.kind === '' ? {} : { kind: filters.kind }),
     ...(q === '' ? {} : { q }),
   };
+}
+
+function useTravelTransactions(filters: FiltersState, enabled: boolean) {
+  const query = toQuery(filters);
+  return useInfiniteQuery({
+    queryKey: [
+      ...financeKeys.transactionsAll,
+      'travel',
+      query.from,
+      query.to,
+      query.accountId ?? null,
+      query.categoryId ?? null,
+      query.tagId ?? null,
+      query.status ?? null,
+      query.kind ?? null,
+      query.q ?? null,
+    ],
+    queryFn: ({ pageParam, signal }) =>
+      apiRequest({
+        path: '/finance/transactions',
+        query: {
+          from: query.from,
+          to: query.to,
+          accountId: query.accountId,
+          categoryId: query.categoryId,
+          tagId: query.tagId,
+          status: query.status,
+          kind: query.kind,
+          q: query.q,
+          travel: '1',
+          cursor: pageParam,
+          limit: FINANCE_TRANSACTION_PAGE_SIZE,
+        },
+        schema: financeTransactionListSchema,
+        signal,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled,
+  });
 }
 
 export function FinanceTransactionsPage() {
@@ -163,7 +210,9 @@ function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransac
   const accounts = useFinanceAccounts(true);
   const categories = useFinanceCategories();
   const tags = useTags();
-  const transactions = useFinanceTransactions(toQuery(filters));
+  const allTransactions = useFinanceTransactions(toQuery(filters), !filters.travel);
+  const travelTransactions = useTravelTransactions(filters, filters.travel);
+  const transactions = filters.travel ? travelTransactions : allTransactions;
   const focus = useFinanceTransaction(focusedId ?? '', focusedId !== null);
   const clear = useClearFinanceTransaction();
   const remove = useDeleteFinanceTransaction();
@@ -449,6 +498,17 @@ function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransac
                   {transactionKindLabel(kind, t)}
                 </option>
               ))}
+            </Select>
+          </Field>
+          <Field label={t('finance.transactions.filters.travel')}>
+            <Select
+              value={filters.travel ? '1' : ''}
+              onChange={(event) => {
+                patchFilters({ travel: event.target.value === '1' });
+              }}
+            >
+              <option value="">{t('finance.transactions.filters.allTravel')}</option>
+              <option value="1">{t('finance.transactions.filters.travelOnly')}</option>
             </Select>
           </Field>
           <Field label={t('finance.transactions.filters.search')}>

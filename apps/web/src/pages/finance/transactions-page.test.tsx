@@ -436,4 +436,96 @@ describe('lista de lançamentos', () => {
     expect(within(totals).getByText('R$ 55,00')).toBeVisible();
     expect(within(totals).getByText(/55 lançamentos carregados até aqui/)).toBeVisible();
   });
+
+  it('mostra o selo da viagem e o valor original no extrato', async () => {
+    const { api, checking } = baseFixture();
+    const trip = api.addTravelTrip('Lisboa e Porto 2027');
+    const expense = api.addTravelExpense(trip.id, {
+      category: 'food',
+      description: 'Jantar em Alfama',
+      day: dayInMonth(10),
+      amountMinor: 4_500,
+      currency: 'EUR',
+      rateScaled: 612_000_000,
+      rateSource: 'manual',
+      accountId: checking.id,
+    });
+    renderPage(api);
+
+    const list = await findRows();
+    const badge = await within(list).findByRole('link', { name: '✈ Lisboa e Porto 2027' });
+    expect(badge).toHaveAttribute('href', `/viagens/${trip.id}?aba=orcamento&gasto=${expense.id}`);
+    expect(within(list).getByText('Jantar em Alfama')).toBeVisible();
+    expect(within(list).getByText('€ 45,00 a R$ 6,12')).toBeVisible();
+  });
+
+  it('filtra só os lançamentos de viagem, com os totais do filtro', async () => {
+    const user = userEvent.setup();
+    const { api, checking, market } = baseFixture();
+    api.addFinanceTransaction('Mercado', {
+      accountId: checking.id,
+      categoryId: market.id,
+      day: dayInMonth(8),
+      amountCents: 4_590,
+    });
+    const trip = api.addTravelTrip('Lisboa e Porto 2027');
+    api.addTravelExpense(trip.id, {
+      category: 'food',
+      description: 'Jantar em Alfama',
+      day: dayInMonth(10),
+      amountMinor: 4_500,
+      currency: 'EUR',
+      rateScaled: 612_000_000,
+      rateSource: 'manual',
+      accountId: checking.id,
+    });
+    renderPage(api);
+
+    const list = await findRows();
+    expect(await within(list).findByText('Jantar em Alfama')).toBeVisible();
+    expect(within(list).getByText('Mercado')).toBeVisible();
+
+    await user.selectOptions(screen.getByLabelText('Viagens'), '1');
+    await waitFor(() => {
+      expect(screen.queryByText('Mercado')).toBeNull();
+    });
+    const filtered = screen.getByRole('list', { name: 'Lançamentos do filtro' });
+    expect(within(filtered).getByText('Jantar em Alfama')).toBeVisible();
+
+    const totals = screen.getByRole('region', { name: 'Totais do filtro' });
+    expect(within(totals).getByText('R$ 275,40')).toBeVisible();
+    expect(within(totals).queryByText('R$ 45,90')).toBeNull();
+  });
+
+  it('abre o lançamento de viagem em leitura, com editar na viagem', async () => {
+    const user = userEvent.setup();
+    const { api, checking } = baseFixture();
+    const trip = api.addTravelTrip('Lisboa e Porto 2027');
+    const expense = api.addTravelExpense(trip.id, {
+      category: 'food',
+      description: 'Jantar em Alfama',
+      day: dayInMonth(10),
+      amountMinor: 4_500,
+      currency: 'EUR',
+      rateScaled: 612_000_000,
+      rateSource: 'manual',
+      accountId: checking.id,
+    });
+    renderPage(api);
+
+    const list = await findRows();
+    await user.click(await within(list).findByRole('button', { name: 'Editar Jantar em Alfama' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Lançamento de viagem' });
+    expect(within(dialog).getByRole('link', { name: 'Editar na viagem' })).toHaveAttribute(
+      'href',
+      `/viagens/${trip.id}?aba=orcamento&gasto=${expense.id}`,
+    );
+    expect(within(dialog).getByText('€ 45,00 a R$ 6,12')).toBeVisible();
+    expect(within(dialog).queryByLabelText('Valor')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Salvar' })).toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

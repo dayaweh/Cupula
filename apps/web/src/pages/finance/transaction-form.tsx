@@ -9,8 +9,10 @@ import {
   type FinanceTransactionUpdateInput,
 } from '@cupula/contracts';
 import { t as translate } from '@cupula/i18n';
+import { formatCurrency, formatDate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
+  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -32,10 +34,12 @@ import {
   ChevronDown,
   ChevronUp,
   Paperclip,
+  Plane,
   Plus,
   X,
 } from 'lucide-react';
 import { useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { Link } from 'react-router';
 import { API_PREFIX, ApiError, REQUEST_HEADER } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
@@ -48,7 +52,7 @@ import {
 import { usePage } from '../../api/notes-hooks.ts';
 import { NotePickerDialog, type NoteTarget } from '../calendar/note-picker.tsx';
 import { categoryLabels, categoryOptions, type CategoryOption } from './finance-categories.ts';
-import { isFinanceDay, useTodayKey } from './finance-format.ts';
+import { isFinanceDay, dayInstant, useTodayKey } from './finance-format.ts';
 import {
   QUICK_TRANSACTION_KINDS,
   paymentMethodLabel,
@@ -61,6 +65,7 @@ import {
   rememberedCategoryKey,
 } from './finance-remember.ts';
 import { formatBrlInput, parseBrl } from './money-input.ts';
+import { formatRate, formatTravelAmount } from '../travel/travel-format.ts';
 import { TransactionScopeDialog } from './transaction-scope-dialog.tsx';
 import { TransactionTags } from './transaction-tags.tsx';
 
@@ -193,13 +198,114 @@ export function TransactionForm({ open, transaction, onOpenChange }: Transaction
         size="lg"
         className="max-sm:mt-auto max-sm:max-h-[92vh] max-sm:max-w-none max-sm:rounded-b-none max-lg:[&_button]:min-h-11"
       >
-        <TransactionFormBody
-          key={transaction === null ? 'novo' : `${transaction.id}:${transaction.revision}`}
-          transaction={transaction}
-          onOpenChange={onOpenChange}
-        />
+        {transaction !== null && transaction.travel !== undefined && transaction.travel !== null ? (
+          <TravelTransactionBody
+            transaction={transaction}
+            travel={transaction.travel}
+            onOpenChange={onOpenChange}
+          />
+        ) : (
+          <TransactionFormBody
+            key={transaction === null ? 'novo' : `${transaction.id}:${transaction.revision}`}
+            transaction={transaction}
+            onOpenChange={onOpenChange}
+          />
+        )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+interface TravelTransactionBodyProps {
+  readonly transaction: FinanceTransaction;
+  readonly travel: NonNullable<FinanceTransaction['travel']>;
+  readonly onOpenChange: (open: boolean) => void;
+}
+
+function TravelTransactionBody({ transaction, travel, onOpenChange }: TravelTransactionBodyProps) {
+  const t = useT();
+  const tripHref = `/viagens/${travel.tripId}?aba=orcamento&gasto=${travel.expenseId}`;
+  const badge = t('finance.transactions.list.travelBadge', { trip: travel.tripName });
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t('finance.transactions.form.travelTitle')}</DialogTitle>
+        <DialogDescription>{t('finance.transactions.form.travelDescription')}</DialogDescription>
+      </DialogHeader>
+
+      <div className="grid gap-4">
+        <p>
+          <Link to={tripHref} aria-label={badge}>
+            <Badge tone="area" shape="pill">
+              <Plane aria-hidden="true" />
+              {badge}
+            </Badge>
+          </Link>
+        </p>
+
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-0.5">
+            <dt className="text-xs text-ink-3 uppercase">
+              {t('finance.transactions.form.travelDate')}
+            </dt>
+            <dd className="text-md text-ink">{formatDate(dayInstant(transaction.day))}</dd>
+          </div>
+          <div className="grid gap-0.5">
+            <dt className="text-xs text-ink-3 uppercase">
+              {t('finance.transactions.form.travelAmount')}
+            </dt>
+            <dd className="text-md text-ink tabular-nums">
+              {formatCurrency(transaction.amountCents)}
+            </dd>
+          </div>
+          <div className="grid gap-0.5">
+            <dt className="text-xs text-ink-3 uppercase">
+              {t('finance.transactions.form.travelDescriptionField')}
+            </dt>
+            <dd className="text-md text-ink">
+              <bdi>{transaction.description}</bdi>
+            </dd>
+          </div>
+          <div className="grid gap-0.5">
+            <dt className="text-xs text-ink-3 uppercase">
+              {t('finance.transactions.form.travelOriginal')}
+            </dt>
+            <dd className="text-md text-ink tabular-nums">
+              <bdi>
+                {formatTravelAmount(travel.amountMinor, travel.currency)} a R${' '}
+                {formatRate(travel.rateScaled)}
+              </bdi>
+            </dd>
+          </div>
+        </dl>
+
+        {transaction.note === null || transaction.note.length === 0 ? null : (
+          <div className="grid gap-0.5">
+            <p className="text-xs text-ink-3 uppercase">
+              {t('finance.transactions.form.travelNote')}
+            </p>
+            <p className="text-md text-ink-2">
+              <bdi>{transaction.note}</bdi>
+            </p>
+          </div>
+        )}
+      </div>
+
+      <DialogFooter>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            onOpenChange(false);
+          }}
+        >
+          {t('common.cancel')}
+        </Button>
+        <Button asChild>
+          <Link to={tripHref}>{t('finance.transactions.form.travelEdit')}</Link>
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
 
