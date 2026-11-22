@@ -1974,6 +1974,12 @@ export function createFinanceTransactionsService(
           })
           .run();
         assertAccountSumsSafe(db, input.userId, [account]);
+        notifyExpense(
+          { ...ctx, userId: input.userId },
+          state.categoryId,
+          state.day,
+          state.statementMonth,
+        );
         return id;
       });
     },
@@ -2002,18 +2008,25 @@ export function createFinanceTransactionsService(
           )
           .run();
         assertAccountSumsSafe(db, input.userId, [account]);
+        notifyExpense(
+          { ...ctx, userId: input.userId },
+          state.categoryId,
+          state.day,
+          state.statementMonth,
+        );
       });
     },
 
     deleteTravelTransaction(ctx, userId, transactionId) {
       core.transaction(() => {
-        travelTransaction(userId, transactionId);
+        const row = travelTransaction(userId, transactionId);
         db.update(financeTransactions)
           .set(softDelete(ctx.now()))
           .where(
             and(scoped(financeTransactions, userId), eq(financeTransactions.id, transactionId)),
           )
           .run();
+        notifyExpense({ ...ctx, userId }, row.categoryId, row.day, row.statementMonth);
       });
     },
   };

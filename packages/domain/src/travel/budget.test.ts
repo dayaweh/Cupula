@@ -113,4 +113,24 @@ describe('orçamento: predictedFromReservations', () => {
     );
     expect(predicted[0]).toEqual({ category: 'transport', cents: 27_000 });
   });
+
+  it('reserva em reais entra no previsto sem depender de cotação guardada', () => {
+    const predicted = predictedFromReservations(
+      [
+        {
+          type: 'stay',
+          status: 'pending',
+          paid: false,
+          amountMinor: 80_000,
+          currency: 'BRL',
+          startAt: Date.UTC(2026, 2, 3, 12),
+          timeZone: 'America/Sao_Paulo',
+        },
+      ],
+      [],
+      '2026-11-22',
+    );
+    expect(predicted.find((line) => line.category === 'stay')?.cents).toBe(80_000);
+    expect(predicted.find((line) => line.category === 'transport')?.cents).toBe(0);
+  });
 });

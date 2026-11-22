@@ -16,6 +16,7 @@ import {
   financeTransactions,
   newId,
   scoped,
+  settings,
   softDelete,
   touch,
 } from '@cupula/db';
@@ -39,6 +40,7 @@ const MOVE_KIND_MESSAGE = 'A categoria de destino precisa ser do mesmo tipo dest
 const KIND_CHANGE_MESSAGE =
   'Não dá para trocar o tipo de uma categoria que tem lançamentos ou subcategorias.';
 export const TRAVEL_CATEGORY_PARENT_NAME = 'Viagem';
+export const TRAVEL_CATEGORY_MAP_KEY = 'travel.categoryMap';
 export const TRAVEL_CATEGORY_NAMES: Readonly<Record<TravelBudgetCategory, string>> = Object.freeze({
   transport: 'Transporte',
   stay: 'Hospedagem',
@@ -147,7 +149,107 @@ function liveCategories(db: CupulaDatabase, userId: string): FinanceCategoryRow[
     .all();
 }
 
+interface TravelCategoryMap {
+  readonly parentId: string | null;
+  readonly children: ReadonlyMap<TravelBudgetCategory, string>;
+}
+
+function readTravelCategoryMap(db: CupulaDatabase, userId: string): TravelCategoryMap {
+  const row = db
+    .select({ value: settings.valueJson })
+    .from(settings)
+    .where(
+      and(
+        eq(settings.userId, userId),
+        eq(settings.key, TRAVEL_CATEGORY_MAP_KEY),
+        isNull(settings.deletedAt),
+      ),
+    )
+    .get();
+  const children = new Map<TravelBudgetCategory, string>();
+  const value = row?.value;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { parentId: null, children };
+  }
+  const parentId = value['parentId'];
+  const stored = value['children'];
+  if (typeof stored === 'object' && stored !== null && !Array.isArray(stored)) {
+    for (const category of TRAVEL_BUDGET_CATEGORIES) {
+      const id = stored[category];
+      if (typeof id === 'string') {
+        children.set(category, id);
+      }
+    }
+  }
+  return { parentId: typeof parentId === 'string' ? parentId : null, children };
+}
+
+function writeTravelCategoryMap(
+  db: CupulaDatabase,
+  userId: string,
+  map: TravelCategoryMap,
+  now: number,
+): void {
+  const value: JsonObject = {
+    parentId: map.parentId,
+    children: Object.fromEntries(map.children),
+  };
+  const existing = db
+    .select({ id: settings.id })
+    .from(settings)
+    .where(
+      and(
+        eq(settings.userId, userId),
+        eq(settings.key, TRAVEL_CATEGORY_MAP_KEY),
+        isNull(settings.deletedAt),
+      ),
+    )
+    .get();
+  if (existing === undefined) {
+    db.insert(settings)
+      .values({
+        id: newId(),
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        key: TRAVEL_CATEGORY_MAP_KEY,
+        valueJson: value,
+      })
+      .run();
+    return;
+  }
+  db.update(settings)
+    .set({ valueJson: value, ...touch(now) })
+    .where(and(eq(settings.id, existing.id), eq(settings.userId, userId)))
+    .run();
+}
+
 function travelParentOf(db: CupulaDatabase, userId: string): FinanceCategoryRow | undefined {
+  return findTravelParent(db, userId, readTravelCategoryMap(db, userId));
+}
+
+function findTravelParent(
+  db: CupulaDatabase,
+  userId: string,
+  map: TravelCategoryMap,
+): FinanceCategoryRow | undefined {
+  if (map.parentId !== null) {
+    const mapped = db
+      .select()
+      .from(financeCategories)
+      .where(
+        and(
+          scoped(financeCategories, userId),
+          eq(financeCategories.id, map.parentId),
+          eq(financeCategories.kind, 'expense'),
+          isNull(financeCategories.parentId),
+        ),
+      )
+      .get();
+    if (mapped !== undefined) {
+      return mapped;
+    }
+  }
   return db
     .select()
     .from(financeCategories)
@@ -180,7 +282,21 @@ function nextCategoryPosition(db: CupulaDatabase, userId: string, parentId: stri
 }
 
 export function ensureTravelCategories(db: CupulaDatabase, userId: string, now: number): string {
-  let parent = travelParentOf(db, userId);
+  return ensureTravelCategoryMap(db, userId, now).parentId;
+}
+
+interface ResolvedTravelCategoryMap {
+  readonly parentId: string;
+  readonly children: ReadonlyMap<TravelBudgetCategory, string>;
+}
+
+function ensureTravelCategoryMap(
+  db: CupulaDatabase,
+  userId: string,
+  now: number,
+): ResolvedTravelCategoryMap {
+  const stored = readTravelCategoryMap(db, userId);
+  let parent = findTravelParent(db, userId, stored);
   if (parent === undefined) {
     const id = newId();
     db.insert(financeCategories)
@@ -199,29 +315,36 @@ export function ensureTravelCategories(db: CupulaDatabase, userId: string, now: 
       .run();
     parent = findCategory(db, userId, id);
   }
+  const live = db
+    .select({ id: financeCategories.id, name: financeCategories.name })
+    .from(financeCategories)
+    .where(and(scoped(financeCategories, userId), eq(financeCategories.parentId, parent.id)))
+    .all();
+  const liveIds = new Set(live.map((row) => row.id));
+  const liveByName = new Map(live.map((row) => [row.name, row.id]));
+  const children = new Map<TravelBudgetCategory, string>();
+  const taken = new Set<string>();
   for (const category of TRAVEL_BUDGET_CATEGORIES) {
-    const name = TRAVEL_CATEGORY_NAMES[category];
-    const existing = db
-      .select({ id: financeCategories.id })
-      .from(financeCategories)
-      .where(
-        and(
-          scoped(financeCategories, userId),
-          eq(financeCategories.parentId, parent.id),
-          eq(financeCategories.name, name),
-        ),
-      )
-      .get();
-    if (existing !== undefined) {
+    const mapped = stored.children.get(category);
+    if (mapped !== undefined && liveIds.has(mapped) && !taken.has(mapped)) {
+      children.set(category, mapped);
+      taken.add(mapped);
       continue;
     }
+    const byName = liveByName.get(TRAVEL_CATEGORY_NAMES[category]);
+    if (byName !== undefined && !taken.has(byName)) {
+      children.set(category, byName);
+      taken.add(byName);
+      continue;
+    }
+    const id = newId();
     db.insert(financeCategories)
       .values({
-        id: newId(),
+        id,
         userId,
         createdAt: now,
         updatedAt: now,
-        name,
+        name: TRAVEL_CATEGORY_NAMES[category],
         kind: 'expense',
         parentId: parent.id,
         color: parent.color,
@@ -229,8 +352,17 @@ export function ensureTravelCategories(db: CupulaDatabase, userId: string, now: 
         position: nextCategoryPosition(db, userId, parent.id),
       })
       .run();
+    children.set(category, id);
+    taken.add(id);
   }
-  return parent.id;
+  const unchanged =
+    stored.parentId === parent.id &&
+    stored.children.size === children.size &&
+    [...children.entries()].every(([category, id]) => stored.children.get(category) === id);
+  if (!unchanged) {
+    writeTravelCategoryMap(db, userId, { parentId: parent.id, children }, now);
+  }
+  return { parentId: parent.id, children };
 }
 
 export function travelCategoryId(
@@ -239,22 +371,12 @@ export function travelCategoryId(
   category: TravelBudgetCategory,
   now: number,
 ): string {
-  const parentId = ensureTravelCategories(db, userId, now);
-  const row = db
-    .select({ id: financeCategories.id })
-    .from(financeCategories)
-    .where(
-      and(
-        scoped(financeCategories, userId),
-        eq(financeCategories.parentId, parentId),
-        eq(financeCategories.name, TRAVEL_CATEGORY_NAMES[category]),
-      ),
-    )
-    .get();
-  if (row === undefined) {
+  const map = ensureTravelCategoryMap(db, userId, now);
+  const id = map.children.get(category);
+  if (id === undefined) {
     throw new NotFoundError(MISSING_MESSAGE);
   }
-  return row.id;
+  return id;
 }
 
 function findCategory(db: CupulaDatabase, userId: string, id: string): FinanceCategoryRow {

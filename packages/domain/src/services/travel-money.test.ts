@@ -1,7 +1,14 @@
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { financeTransactions, newId, settings, users } from '@cupula/db';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  financeBudgetAlerts,
+  financeTransactions,
+  newId,
+  notifications,
+  settings,
+  users,
+} from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { DEFAULT_TIME_ZONE, addDays, formatDay } from '../calendar-time.ts';
@@ -19,10 +26,14 @@ import { createFinanceAccountsService } from './finance-accounts.ts';
 import type { FinanceAccountsService } from './finance-accounts.ts';
 import { createFinanceCategoriesService } from './finance-categories.ts';
 import type { FinanceCategoriesService } from './finance-categories.ts';
+import { createFinanceBudgetsService } from './finance-budgets.ts';
+import type { FinanceBudgetsService } from './finance-budgets.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 import { createGoalsService } from './goals.ts';
 import type { GoalsService } from './goals.ts';
+import { createCupolasService } from './cupolas.ts';
+import type { CupolasService } from './cupolas.ts';
 import { createTravelMoneyService } from './travel-money.ts';
 import type { TravelMoneyService } from './travel-money.ts';
 import { createTravelReservationsService } from './travel-reservations.ts';
@@ -62,9 +73,11 @@ interface Fixture {
   readonly reservations: TravelReservationsService;
   readonly accounts: FinanceAccountsService;
   readonly categories: FinanceCategoriesService;
+  readonly budgets: FinanceBudgetsService;
   readonly transactions: FinanceTransactionsService;
   readonly goals: GoalsService;
   readonly activity: ActivityService;
+  readonly cupolas: CupolasService;
   readonly rates: FakeRateClient;
 }
 
@@ -96,9 +109,11 @@ async function openFixture(): Promise<Fixture> {
     reservations: createTravelReservationsService(core, { money }),
     accounts: createFinanceAccountsService(core),
     categories: createFinanceCategoriesService(core),
+    budgets: createFinanceBudgetsService(core),
     transactions: createFinanceTransactionsService(core),
     goals,
     activity: createActivityService(core),
+    cupolas: createCupolasService(core),
     rates,
   };
 }
@@ -328,6 +343,86 @@ describe('gasto: conversão, lançamento e taxa manual', () => {
     expect(again?.rateSource).toBe('manual');
   });
 
+  it('trocar a moeda para BRL descarta a taxa estrangeira manual', async () => {
+    const tripId = createTrip();
+    const created = await fixture.money.createExpense(fixture.ctx, tripId, {
+      category: 'food',
+      description: 'Jantar',
+      day: today(),
+      amountMinor: 4_500,
+      currency: 'EUR',
+      rateScaled: 612_000_000,
+      rateSource: 'manual',
+    });
+    expect(created.brlCents).toBe(27_540);
+
+    const changed = await fixture.money.updateExpense(
+      fixture.ctx,
+      tripId,
+      created.id,
+      created.revision,
+      { currency: 'BRL' },
+    );
+    expect(changed.brlCents).toBe(4_500);
+    expect(changed.rateScaled).toBe(100_000_000);
+    expect(changed.rateSource).toBe('api');
+    const transaction = financeList().items.find((item) => item.id === changed.transactionId);
+    expect(transaction?.amountCents).toBe(4_500);
+  });
+
+  it('taxa informada pelo cliente nasce manual e não é sobrescrita ao mudar o dia', async () => {
+    fixture.rates.points = [{ day: today(), rateScaled: 612_000_000, source: 'awesomeapi' }];
+    const tripId = createTrip();
+    const created = await fixture.money.createExpense(fixture.ctx, tripId, {
+      category: 'tours',
+      description: 'Ingresso',
+      day: today(),
+      amountMinor: 10_000,
+      currency: 'EUR',
+      rateScaled: 500_000_000,
+      rateSource: 'api',
+    });
+    expect(created.rateSource).toBe('manual');
+    expect(created.rateScaled).toBe(500_000_000);
+    expect(fixture.rates.dailyCalls).toHaveLength(0);
+
+    const moved = await fixture.money.updateExpense(
+      fixture.ctx,
+      tripId,
+      created.id,
+      created.revision,
+      { day: addDays(today(), -1) },
+    );
+    expect(moved.rateScaled).toBe(500_000_000);
+    expect(moved.rateSource).toBe('manual');
+    expect(fixture.rates.dailyCalls).toHaveLength(0);
+  });
+
+  it('corrigir a taxa de um gasto em reais exige a taxa 1', async () => {
+    const tripId = createTrip();
+    const created = await fixture.money.createExpense(fixture.ctx, tripId, {
+      category: 'other',
+      description: 'Café',
+      day: today(),
+      amountMinor: 1_500,
+      currency: 'BRL',
+    });
+    expect(() =>
+      fixture.money.manualRate(fixture.ctx, tripId, created.id, 500_000_000, created.revision),
+    ).toThrow(ValidationError);
+
+    const corrected = fixture.money.manualRate(
+      fixture.ctx,
+      tripId,
+      created.id,
+      100_000_000,
+      created.revision,
+    );
+    expect(corrected.rateScaled).toBe(100_000_000);
+    expect(corrected.rateSource).toBe('manual');
+    expect(corrected.brlCents).toBe(1_500);
+  });
+
   it('corrigir a taxa recalcula o valor em reais e o lançamento', async () => {
     fixture.rates.points = [{ day: today(), rateScaled: 612_000_000, source: 'awesomeapi' }];
     const tripId = createTrip();
@@ -407,6 +502,117 @@ describe('gasto: conversão, lançamento e taxa manual', () => {
     const live = financeList().items.filter((item) => item.travelExpenseId === created.id);
     expect(live).toHaveLength(1);
     expect(live[0]?.id).toBe(recreated.transactionId);
+  });
+
+  it('a cotação automática é guardada por quem paga, não pelo dono dos dados', async () => {
+    const editor = syntheticUser('Editor');
+    const cupola = fixture.cupolas.create(fixture.ctx, { name: 'Casa' });
+    fixture.cupolas.addMember(fixture.ctx, cupola.id, editor.userId, 'editor');
+    const ownerAccount = createAccount('Conta do dono');
+    const tripId = fixture.trips.create(fixture.ctx, {
+      name: 'Casa',
+      cupolaId: cupola.id,
+      defaultAccountId: ownerAccount,
+    }).id;
+    fixture.accounts.create(editor, {
+      name: 'Conta do editor',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: today(),
+    });
+
+    fixture.rates.points = [{ day: today(), rateScaled: 600_000_000, source: 'awesomeapi' }];
+    await fixture.money.rates(fixture.ctx, { currency: 'EUR' });
+    expect(fixture.rates.dailyCalls).toHaveLength(1);
+
+    fixture.rates.points = [{ day: today(), rateScaled: 700_000_000, source: 'awesomeapi' }];
+    const expense = await fixture.money.createExpense(editor, tripId, {
+      category: 'food',
+      description: 'Jantar',
+      day: today(),
+      amountMinor: 1_000,
+      currency: 'EUR',
+    });
+    expect(expense.rateScaled).toBe(700_000_000);
+    expect(expense.paidByUserId).toBe(editor.userId);
+    expect(fixture.rates.dailyCalls).toHaveLength(2);
+  });
+
+  it('lançamento sumido: editar responde 409 e apagar libera o gasto', async () => {
+    const tripId = createTrip();
+    const created = await fixture.money.createExpense(fixture.ctx, tripId, {
+      category: 'food',
+      description: 'Jantar',
+      day: today(),
+      amountMinor: 2_000,
+      currency: 'BRL',
+    });
+    fixture.handle.db
+      .update(financeTransactions)
+      .set({ deletedAt: fixture.env.clock.now() })
+      .where(eq(financeTransactions.id, created.transactionId ?? ''))
+      .run();
+
+    await expect(
+      fixture.money.updateExpense(fixture.ctx, tripId, created.id, created.revision, {
+        description: 'Jantar 2',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(() =>
+      fixture.money.manualRate(fixture.ctx, tripId, created.id, 100_000_000, created.revision),
+    ).toThrow(ConflictError);
+
+    fixture.money.removeExpense(fixture.ctx, tripId, created.id);
+    expect(fixture.money.listExpenses(fixture.ctx, tripId, { limit: 100 }).items).toHaveLength(0);
+  });
+
+  it('editor gasta com a conta dele quando a padrão da viagem é do dono', async () => {
+    const editor = syntheticUser('Editor');
+    const cupola = fixture.cupolas.create(fixture.ctx, { name: 'Casa' });
+    fixture.cupolas.addMember(fixture.ctx, cupola.id, editor.userId, 'editor');
+    const ownerAccount = createAccount('Conta do dono');
+    const editorAccount = fixture.accounts.create(editor, {
+      name: 'Conta do editor',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: today(),
+    }).id;
+    const tripId = fixture.trips.create(fixture.ctx, {
+      name: 'Casa',
+      cupolaId: cupola.id,
+      defaultAccountId: ownerAccount,
+    }).id;
+
+    const expense = await fixture.money.createExpense(editor, tripId, {
+      category: 'food',
+      description: 'Jantar',
+      day: today(),
+      amountMinor: 5_000,
+      currency: 'BRL',
+    });
+    expect(expense.accountId).toBe(editorAccount);
+    expect(expense.paidByUserId).toBe(editor.userId);
+
+    await expect(
+      fixture.money.createExpense(editor, tripId, {
+        category: 'food',
+        description: 'Jantar',
+        day: today(),
+        amountMinor: 5_000,
+        currency: 'BRL',
+        accountId: ownerAccount,
+      }),
+    ).rejects.toThrow(NotFoundError);
+
+    const chosen = await fixture.money.createExpense(editor, tripId, {
+      category: 'food',
+      description: 'Jantar',
+      day: today(),
+      amountMinor: 5_000,
+      currency: 'BRL',
+      accountId: editorAccount,
+    });
+    expect(chosen.accountId).toBe(editorAccount);
   });
 
   it('gasto de outro dono responde 404', async () => {
@@ -537,5 +743,89 @@ describe('orçamento: planejado, previsto, realizado e meta', () => {
     );
     const budget = fixture.money.setBudget(fixture.ctx, tripId, 'other', 1_000);
     expect(budget.categories.find((line) => line.category === 'other')?.plannedCents).toBe(1_000);
+  });
+});
+
+function preparedSelects(run: () => void): string[] {
+  const spy = vi.spyOn(fixture.handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls
+      .map(([source]) => source)
+      .filter((source) => source.trimStart().toLowerCase().startsWith('select'));
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe('gasto de viagem e o alerta de orçamento do Finanças', () => {
+  it('dispara o alerta da subcategoria Viagem como um lançamento comum', async () => {
+    const tripId = createTrip();
+    await fixture.money.createExpense(fixture.ctx, tripId, {
+      category: 'food',
+      description: 'Café',
+      day: today(),
+      amountMinor: 100,
+      currency: 'BRL',
+    });
+    const travel = fixture.categories
+      .list(fixture.ctx)
+      .items.find((item) => item.name === 'Viagem');
+    const food = travel?.children.find((item) => item.name === 'Alimentação');
+    if (food === undefined) {
+      throw new Error('faltou a subcategoria Viagem > Alimentação');
+    }
+    fixture.budgets.setDefault(fixture.ctx, food.id, 10_000, today().slice(0, 7));
+
+    await fixture.money.createExpense(fixture.ctx, tripId, {
+      category: 'food',
+      description: 'Jantar',
+      day: today(),
+      amountMinor: 9_000,
+      currency: 'BRL',
+    });
+
+    const alerts = fixture.handle.db
+      .select()
+      .from(financeBudgetAlerts)
+      .where(eq(financeBudgetAlerts.userId, fixture.ctx.userId))
+      .all();
+    expect(alerts).toMatchObject([{ categoryId: food.id, threshold: 80 }]);
+    const rows = fixture.handle.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, fixture.ctx.userId))
+      .all();
+    expect(rows).toHaveLength(1);
+  });
+});
+
+describe('orçamento agregado no banco', () => {
+  it('lê o orçamento com um número fixo de consultas, sem crescer com os gastos', async () => {
+    const tripId = createTrip();
+    for (let index = 0; index < 3; index += 1) {
+      await fixture.money.createExpense(fixture.ctx, tripId, {
+        category: 'food',
+        description: 'Café',
+        day: today(),
+        amountMinor: 1_000,
+        currency: 'BRL',
+      });
+    }
+    const few = preparedSelects(() => fixture.money.budget(fixture.ctx, tripId));
+    expect(few.length).toBeLessThanOrEqual(12);
+
+    for (let index = 0; index < 30; index += 1) {
+      await fixture.money.createExpense(fixture.ctx, tripId, {
+        category: 'food',
+        description: 'Café',
+        day: today(),
+        amountMinor: 1_000,
+        currency: 'BRL',
+      });
+    }
+    const many = preparedSelects(() => fixture.money.budget(fixture.ctx, tripId));
+    expect(many.length).toBe(few.length);
+    expect(fixture.money.budget(fixture.ctx, tripId).realizedCents).toBe(33_000);
   });
 });

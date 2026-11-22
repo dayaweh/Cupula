@@ -8,6 +8,7 @@ import {
 } from '@cupula/contracts';
 import type {
   TravelBudgetCategory,
+  TravelBudgetInput,
   TravelBudgetSummary,
   TravelExpense,
   TravelExpenseCreateInput,
@@ -31,6 +32,7 @@ import {
 } from '@cupula/db';
 import type {
   CupulaDatabase,
+  JsonObject,
   TravelExpense as TravelExpenseRow,
   TravelTrip as TravelTripRow,
 } from '@cupula/db';
@@ -38,13 +40,15 @@ import { addDays, formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, InvalidStateError, NotFoundError, ValidationError } from '../errors.ts';
+import type { UndoHandler } from '../registry.ts';
 import type { TravelRateClient, TravelRatePoint } from '../external/types.ts';
 import { budgetSummary, predictedFromReservations } from '../travel/budget.ts';
-import { loadTripForRead, requireTrip } from '../travel/access.ts';
-import { travelExpenseSnapshot } from '../entities.ts';
+import { loadTripForRead, requireTrip, travelRoleOf } from '../travel/access.ts';
+import { travelExpenseSnapshot, UNDO_STALE_MESSAGE } from '../entities.ts';
 import { convertToBrl } from '../travel/money.ts';
 import { pairOf, pickRate, rateDayFor } from '../travel/rates.ts';
 import { ensureTravelCategories, travelCategoryId } from './finance-categories.ts';
+import { createFinanceBudgetsService } from './finance-budgets.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 import { createGoalsService } from './goals.ts';
@@ -82,6 +86,131 @@ export const TRAVEL_RESERVATION_CATEGORIES: Readonly<
   other: 'other',
 });
 
+export const TRAVEL_BUDGET_PLAN_TYPE = 'travel_budget_plan';
+
+function objectField(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : null;
+}
+
+function travelBudgetPlanSnapshot(db: CupulaDatabase, tripId: string): JsonObject | null {
+  const trip = db.select().from(travelTrips).where(eq(travelTrips.id, tripId)).get();
+  if (trip === undefined) {
+    return null;
+  }
+  const rows = db
+    .select({
+      id: travelBudgets.id,
+      category: travelBudgets.category,
+      plannedCents: travelBudgets.plannedCents,
+      revision: travelBudgets.revision,
+      userId: travelBudgets.userId,
+      createdAt: travelBudgets.createdAt,
+    })
+    .from(travelBudgets)
+    .where(and(eq(travelBudgets.tripId, tripId), isNull(travelBudgets.deletedAt)))
+    .orderBy(asc(travelBudgets.category))
+    .all();
+  return {
+    tripId,
+    trip: { budgetTotalCents: trip.budgetTotalCents, revision: trip.revision },
+    budgets: rows.map((row) => ({ ...row })),
+  };
+}
+
+const travelBudgetPlanUndo: UndoHandler = {
+  type: TRAVEL_BUDGET_PLAN_TYPE,
+  snapshot(db, _userId, entityId) {
+    return travelBudgetPlanSnapshot(db, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const tripId = typeof snapshot.tripId === 'string' ? snapshot.tripId : entityId;
+    const trip = db.select().from(travelTrips).where(eq(travelTrips.id, tripId)).get();
+    if (trip === undefined || travelRoleOf(db, userId, trip) === null) {
+      throw new ConflictError(UNDO_STALE_MESSAGE);
+    }
+    const tripState = objectField(snapshot.trip);
+    const total = tripState?.['budgetTotalCents'];
+    const revision = tripState?.['revision'];
+    if (typeof total === 'number' && typeof revision === 'number') {
+      db.update(travelTrips)
+        .set({ budgetTotalCents: total, revision, updatedAt: now })
+        .where(eq(travelTrips.id, tripId))
+        .run();
+    }
+    const rows = Array.isArray(snapshot.budgets) ? snapshot.budgets : [];
+    const state = rows.flatMap((entry) => {
+      const row = objectField(entry);
+      if (
+        row === null ||
+        typeof row.id !== 'string' ||
+        typeof row.category !== 'string' ||
+        typeof row.plannedCents !== 'number' ||
+        typeof row.revision !== 'number'
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: row.id,
+          category: row.category as TravelBudgetCategory,
+          plannedCents: row.plannedCents,
+          revision: row.revision,
+          userId: typeof row.userId === 'string' ? row.userId : trip.userId,
+          createdAt: typeof row.createdAt === 'number' ? row.createdAt : now,
+        },
+      ];
+    });
+    const keep = new Set(state.map((row) => row.id));
+    const live = db
+      .select({ id: travelBudgets.id })
+      .from(travelBudgets)
+      .where(and(eq(travelBudgets.tripId, tripId), isNull(travelBudgets.deletedAt)))
+      .all();
+    for (const row of live) {
+      if (keep.has(row.id)) {
+        continue;
+      }
+      db.update(travelBudgets)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(eq(travelBudgets.id, row.id))
+        .run();
+    }
+    for (const row of state) {
+      const existing = db
+        .select({ id: travelBudgets.id })
+        .from(travelBudgets)
+        .where(eq(travelBudgets.id, row.id))
+        .get();
+      if (existing === undefined) {
+        db.insert(travelBudgets)
+          .values({
+            id: row.id,
+            userId: row.userId,
+            createdAt: row.createdAt,
+            updatedAt: now,
+            tripId,
+            category: row.category,
+            plannedCents: row.plannedCents,
+            revision: row.revision,
+          })
+          .run();
+        continue;
+      }
+      db.update(travelBudgets)
+        .set({
+          plannedCents: row.plannedCents,
+          revision: row.revision,
+          deletedAt: null,
+          updatedAt: now,
+        })
+        .where(eq(travelBudgets.id, row.id))
+        .run();
+    }
+  },
+};
+
 export interface TravelMoneyOptions {
   readonly rates?: TravelRateClient | null;
   readonly goals?: GoalsService;
@@ -106,6 +235,7 @@ export interface ReservationExpenseInput {
   readonly day: string;
   readonly amountMinor: number;
   readonly currency: string;
+  readonly accountId?: string | null;
 }
 
 export interface TravelMoneyService {
@@ -129,6 +259,7 @@ export interface TravelMoneyService {
     category: TravelBudgetCategory,
     plannedCents: number,
   ): TravelBudgetSummary;
+  setPlan(ctx: Ctx, tripId: string, input: TravelBudgetInput): TravelBudgetSummary;
   setTotal(ctx: Ctx, tripId: string, totalCents: number): TravelBudgetSummary;
   listExpenses(ctx: Ctx, tripId: string, query: TravelExpenseListQuery): TravelExpenseList;
   createExpense(ctx: Ctx, tripId: string, input: TravelExpenseCreateInput): Promise<TravelExpense>;
@@ -301,7 +432,18 @@ export function createTravelMoneyService(
   const { db } = core;
   const client = options.rates ?? null;
   const goals = options.goals ?? createGoalsService(core);
-  const finance = options.finance ?? createFinanceTransactionsService(core);
+  const budgets = options.finance === undefined ? createFinanceBudgetsService(core) : null;
+  const finance =
+    options.finance ??
+    createFinanceTransactionsService(core, {
+      onExpenseChanged: (hookCtx, change) => {
+        budgets?.checkBudgetAlerts(hookCtx, change);
+      },
+    });
+
+  if (core.registry.findUndoHandler(TRAVEL_BUDGET_PLAN_TYPE) === undefined) {
+    core.registry.registerUndoHandler(travelBudgetPlanUndo);
+  }
 
   function todayOf(ctx: Ctx): string {
     return formatDay(ctx.now(), userTimeZone(db, ctx.userId));
@@ -514,13 +656,58 @@ export function createTravelMoneyService(
     }
   }
 
+  function liveAccountOf(
+    accountId: string,
+    userId: string,
+  ): { readonly id: string; readonly archivedAt: number | null } | undefined {
+    return db
+      .select({ id: financeAccounts.id, archivedAt: financeAccounts.archivedAt })
+      .from(financeAccounts)
+      .where(
+        and(
+          eq(financeAccounts.id, accountId),
+          eq(financeAccounts.userId, userId),
+          isNull(financeAccounts.deletedAt),
+        ),
+      )
+      .get();
+  }
+
+  function firstLiveAccount(userId: string): string | null {
+    const row = db
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(
+        and(
+          eq(financeAccounts.userId, userId),
+          isNull(financeAccounts.deletedAt),
+          isNull(financeAccounts.archivedAt),
+        ),
+      )
+      .orderBy(asc(financeAccounts.position), asc(financeAccounts.id))
+      .get();
+    return row?.id ?? null;
+  }
+
   function accountForPayer(trip: TravelTripRow, payerId: string, requested: string | null): string {
-    const candidate = requested ?? trip.defaultAccountId;
-    if (candidate === null) {
+    if (requested !== null) {
+      assertAccount(trip, requested, payerId);
+      return requested;
+    }
+    if (trip.defaultAccountId !== null) {
+      const own = liveAccountOf(trip.defaultAccountId, payerId);
+      if (own !== undefined) {
+        if (own.archivedAt !== null) {
+          throw new ConflictError(TRAVEL_ACCOUNT_ARCHIVED_MESSAGE);
+        }
+        return own.id;
+      }
+    }
+    const fallback = firstLiveAccount(payerId);
+    if (fallback === null) {
       throw new ConflictError(TRAVEL_ACCOUNT_MESSAGE);
     }
-    assertAccount(trip, candidate, payerId);
-    return candidate;
+    return fallback;
   }
 
   function assertExpenseLimits(trip: TravelTripRow): void {
@@ -568,7 +755,7 @@ export function createTravelMoneyService(
     if (input.rateScaled !== undefined) {
       return {
         rateScaled: input.rateScaled,
-        rateSource: input.rateSource ?? 'manual',
+        rateSource: 'manual',
         rateDay: input.day,
         brlCents: convertToBrl({
           amountMinor: input.amountMinor,
@@ -606,14 +793,6 @@ export function createTravelMoneyService(
       )
       .get();
     return row !== undefined;
-  }
-
-  function expensesBudgetCategories(trip: TravelTripRow) {
-    return db
-      .select({ category: travelBudgets.category, plannedCents: travelBudgets.plannedCents })
-      .from(travelBudgets)
-      .where(and(eq(travelBudgets.tripId, trip.id), isNull(travelBudgets.deletedAt)))
-      .all();
   }
 
   function rateRows(userId: string) {
@@ -722,24 +901,37 @@ export function createTravelMoneyService(
     },
     options: { readonly money?: MoneyTravel; readonly recordActivity?: boolean } = {},
   ): Promise<TravelExpense> {
-    const money = options.money ?? (await moneyFor(ctx, trip.userId, input));
+    const money = options.money ?? (await moneyFor(ctx, ctx.userId, input));
     return writeExpense(ctx, trip, input, money, options);
   }
 
   function budgetOf(ctx: Ctx, trip: TravelTripRow): TravelBudgetSummary {
     const today = todayOf(ctx);
-    const categories = core.transaction(() => {
+    core.transaction(() => {
       ensureTravelCategories(db, trip.userId, ctx.now());
-      return expensesBudgetCategories(trip);
     });
-    const expenses = db
+    const planned = db
+      .select({ category: travelBudgets.category, plannedCents: travelBudgets.plannedCents })
+      .from(travelBudgets)
+      .where(and(eq(travelBudgets.tripId, trip.id), isNull(travelBudgets.deletedAt)))
+      .all();
+    const realizedRows = db
       .select({
         category: travelExpenses.category,
-        brlCents: travelExpenses.brlCents,
-        paidByUserId: travelExpenses.paidByUserId,
+        cents: sql<number>`coalesce(sum(${travelExpenses.brlCents}), 0)`,
       })
       .from(travelExpenses)
       .where(and(eq(travelExpenses.tripId, trip.id), isNull(travelExpenses.deletedAt)))
+      .groupBy(travelExpenses.category)
+      .all();
+    const payerTotals = db
+      .select({
+        paidByUserId: travelExpenses.paidByUserId,
+        cents: sql<number>`coalesce(sum(${travelExpenses.brlCents}), 0)`,
+      })
+      .from(travelExpenses)
+      .where(and(eq(travelExpenses.tripId, trip.id), isNull(travelExpenses.deletedAt)))
+      .groupBy(travelExpenses.paidByUserId)
       .all();
     const reservations = db
       .select({
@@ -754,15 +946,9 @@ export function createTravelMoneyService(
       .from(travelReservations)
       .where(and(eq(travelReservations.tripId, trip.id), isNull(travelReservations.deletedAt)))
       .all();
-    const realizedByCategory = new Map<TravelBudgetCategory, number>();
-    const payers = new Map<string, number>();
-    for (const expense of expenses) {
-      realizedByCategory.set(
-        expense.category,
-        (realizedByCategory.get(expense.category) ?? 0) + expense.brlCents,
-      );
-      payers.set(expense.paidByUserId, (payers.get(expense.paidByUserId) ?? 0) + expense.brlCents);
-    }
+    const realizedByCategory = new Map<TravelBudgetCategory, number>(
+      realizedRows.map((row) => [row.category, row.cents]),
+    );
     const predicted = predictedFromReservations(
       reservations.filter((row) => row.status !== 'cancelled'),
       rateRows(trip.userId),
@@ -770,15 +956,16 @@ export function createTravelMoneyService(
     );
     const summary = budgetSummary({
       total: trip.budgetTotalCents,
-      planned: categories.map((row) => ({ category: row.category, cents: row.plannedCents })),
+      planned: planned.map((row) => ({ category: row.category, cents: row.plannedCents })),
       predicted,
       realized: TRAVEL_BUDGET_CATEGORIES.map((category) => ({
         category,
         cents: realizedByCategory.get(category) ?? 0,
       })),
     });
-    const names = payerNames([...payers.keys()]);
-    const payerRows = [...payers.entries()]
+    const totals = new Map(payerTotals.map((row) => [row.paidByUserId, row.cents]));
+    const names = payerNames([...totals.keys()]);
+    const payerRows = [...totals.entries()]
       .map(([userId, brlCents]) => ({ userId, name: names.get(userId) ?? '', brlCents }))
       .sort((left, right) => right.brlCents - left.brlCents);
     const goalLines = goals.readMany(ctx, trip.goalId === null ? [] : [trip.goalId]);
@@ -789,6 +976,76 @@ export function createTravelMoneyService(
       payers: payerRows,
       goal,
     };
+  }
+
+  function assertPlanned(value: number): void {
+    if (!Number.isSafeInteger(value) || value < 0 || value > MONEY_MAX_CENTS) {
+      throw new ValidationError('Valor do orçamento inválido.');
+    }
+  }
+
+  function writePlan(
+    ctx: Ctx,
+    trip: TravelTripRow,
+    totalCents: number,
+    changes: readonly { readonly category: TravelBudgetCategory; readonly plannedCents: number }[],
+    summary: string,
+  ): TravelBudgetSummary {
+    assertPlanned(totalCents);
+    for (const change of changes) {
+      assertPlanned(change.plannedCents);
+    }
+    core.mutate(
+      ctx,
+      {
+        action: 'update',
+        entityType: TRAVEL_BUDGET_PLAN_TYPE,
+        entityId: trip.id,
+        summary,
+        snapshot: () => travelBudgetPlanSnapshot(db, trip.id),
+      },
+      () => {
+        const now = ctx.now();
+        if (totalCents !== trip.budgetTotalCents) {
+          db.update(travelTrips)
+            .set({ budgetTotalCents: totalCents, revision: trip.revision + 1, updatedAt: now })
+            .where(eq(travelTrips.id, trip.id))
+            .run();
+        }
+        const existing = db
+          .select()
+          .from(travelBudgets)
+          .where(and(eq(travelBudgets.tripId, trip.id), isNull(travelBudgets.deletedAt)))
+          .all();
+        const byCategory = new Map(existing.map((row) => [row.category, row]));
+        for (const change of changes) {
+          const row = byCategory.get(change.category);
+          if (row === undefined) {
+            db.insert(travelBudgets)
+              .values({
+                id: newId(),
+                userId: trip.userId,
+                createdAt: now,
+                updatedAt: now,
+                tripId: trip.id,
+                category: change.category,
+                plannedCents: change.plannedCents,
+                revision: 1,
+              })
+              .run();
+            continue;
+          }
+          if (row.plannedCents === change.plannedCents) {
+            continue;
+          }
+          db.update(travelBudgets)
+            .set({ plannedCents: change.plannedCents, revision: row.revision + 1, updatedAt: now })
+            .where(eq(travelBudgets.id, row.id))
+            .run();
+        }
+      },
+    );
+    return budgetOf(ctx, requireTrip(db, ctx, trip.id, 'viewer').row);
   }
 
   return {
@@ -847,8 +1104,8 @@ export function createTravelMoneyService(
       })();
     },
 
-    resolveMoney(ctx, trip, input) {
-      return moneyFor(ctx, trip.userId, input);
+    resolveMoney(ctx, _trip, input) {
+      return moneyFor(ctx, ctx.userId, input);
     },
 
     budget(ctx, tripId) {
@@ -858,84 +1115,32 @@ export function createTravelMoneyService(
 
     setBudget(ctx, tripId, category, plannedCents) {
       const trip = requireTrip(db, ctx, tripId, 'editor').row;
-      if (
-        !Number.isSafeInteger(plannedCents) ||
-        plannedCents < 0 ||
-        plannedCents > MONEY_MAX_CENTS
-      ) {
-        throw new ValidationError('Valor do orçamento inválido.');
-      }
-      const existing = db
-        .select()
-        .from(travelBudgets)
-        .where(
-          and(
-            eq(travelBudgets.tripId, tripId),
-            eq(travelBudgets.category, category),
-            isNull(travelBudgets.deletedAt),
-          ),
-        )
-        .get();
-      const id = existing?.id ?? newId();
-      core.mutate(
+      return writePlan(
         ctx,
-        {
-          action: existing === undefined ? 'create' : 'update',
-          entityType: 'travel_budget',
-          entityId: id,
-          summary: 'Orçamento da viagem alterado',
-        },
-        () => {
-          const now = ctx.now();
-          if (existing === undefined) {
-            db.insert(travelBudgets)
-              .values({
-                id,
-                userId: trip.userId,
-                createdAt: now,
-                updatedAt: now,
-                tripId,
-                category,
-                plannedCents,
-                revision: 1,
-              })
-              .run();
-          } else {
-            db.update(travelBudgets)
-              .set({ plannedCents, revision: existing.revision + 1, updatedAt: now })
-              .where(eq(travelBudgets.id, id))
-              .run();
-          }
-        },
+        trip,
+        trip.budgetTotalCents,
+        [{ category, plannedCents }],
+        'Orçamento da viagem alterado',
       );
-      return budgetOf(ctx, trip);
+    },
+
+    setPlan(ctx, tripId, input) {
+      const trip = requireTrip(db, ctx, tripId, 'editor').row;
+      return writePlan(
+        ctx,
+        trip,
+        input.totalCents,
+        input.categories.map((item) => ({
+          category: item.category,
+          plannedCents: item.plannedCents,
+        })),
+        'Orçamento da viagem alterado',
+      );
     },
 
     setTotal(ctx, tripId, totalCents) {
       const trip = requireTrip(db, ctx, tripId, 'editor').row;
-      if (!Number.isSafeInteger(totalCents) || totalCents < 0 || totalCents > MONEY_MAX_CENTS) {
-        throw new ValidationError('Valor do orçamento inválido.');
-      }
-      core.mutate(
-        ctx,
-        {
-          action: 'update',
-          entityType: 'travel_trip',
-          entityId: tripId,
-          summary: 'Orçamento total da viagem alterado',
-        },
-        () => {
-          db.update(travelTrips)
-            .set({
-              budgetTotalCents: totalCents,
-              revision: trip.revision + 1,
-              updatedAt: ctx.now(),
-            })
-            .where(eq(travelTrips.id, tripId))
-            .run();
-        },
-      );
-      return budgetOf(ctx, requireTrip(db, ctx, tripId, 'viewer').row);
+      return writePlan(ctx, trip, totalCents, [], 'Orçamento total da viagem alterado');
     },
 
     listExpenses(ctx, tripId, query) {
@@ -991,7 +1196,7 @@ export function createTravelMoneyService(
 
     async createReservationExpense(ctx, tripId, input, options = {}) {
       const trip = requireTrip(db, ctx, tripId, 'editor').row;
-      const accountId = accountForPayer(trip, ctx.userId, null);
+      const accountId = accountForPayer(trip, ctx.userId, input.accountId ?? null);
       const reservation = db
         .select({ id: travelReservations.id })
         .from(travelReservations)
@@ -1023,7 +1228,7 @@ export function createTravelMoneyService(
     },
 
     createReservationExpenseSync(ctx, trip, input, money) {
-      const accountId = accountForPayer(trip, ctx.userId, null);
+      const accountId = accountForPayer(trip, ctx.userId, input.accountId ?? null);
       const reservation = db
         .select({ id: travelReservations.id })
         .from(travelReservations)
@@ -1064,7 +1269,7 @@ export function createTravelMoneyService(
           updatedAt: row.updatedAt,
         });
       }
-      if (row.transactionId === null) {
+      if (!transactionLive(row.transactionId, row.paidByUserId)) {
         throw new ConflictError(TRANSACTION_MISSING_MESSAGE);
       }
       const day = patch.day ?? row.day;
@@ -1081,7 +1286,7 @@ export function createTravelMoneyService(
       assertAccount(trip, accountId, row.paidByUserId);
       const money: MoneyTravel = await (async () => {
         if (patch.rateScaled !== undefined) {
-          return moneyFor(ctx, trip.userId, {
+          return moneyFor(ctx, row.paidByUserId, {
             day,
             amountMinor,
             currency,
@@ -1089,7 +1294,11 @@ export function createTravelMoneyService(
             rateSource: patch.rateSource ?? 'manual',
           });
         }
-        if (row.rateSource === 'manual' && patch.rateSource !== 'api') {
+        if (
+          row.rateSource === 'manual' &&
+          patch.rateSource !== 'api' &&
+          currency === row.currency
+        ) {
           return {
             rateScaled: row.rateScaled,
             rateSource: 'manual',
@@ -1109,7 +1318,7 @@ export function createTravelMoneyService(
             brlCents: row.brlCents,
           };
         }
-        return moneyFor(ctx, trip.userId, { day, amountMinor, currency });
+        return moneyFor(ctx, row.paidByUserId, { day, amountMinor, currency });
       })();
       const category = patch.category ?? row.category;
       const updated = core.mutate(
@@ -1164,7 +1373,7 @@ export function createTravelMoneyService(
       const row = findExpense(tripId, id);
       const write = () => {
         const now = ctx.now();
-        if (row.transactionId !== null) {
+        if (row.transactionId !== null && transactionLive(row.transactionId, row.paidByUserId)) {
           finance.deleteTravelTransaction(ctx, row.paidByUserId, row.transactionId);
         }
         db.update(travelExpenses)
@@ -1198,7 +1407,10 @@ export function createTravelMoneyService(
           updatedAt: row.updatedAt,
         });
       }
-      if (row.transactionId === null) {
+      if (row.currency === 'BRL' && rateScaled !== RATE_SCALE) {
+        throw new ValidationError('O gasto em reais usa a taxa 1.');
+      }
+      if (!transactionLive(row.transactionId, row.paidByUserId)) {
         throw new ConflictError(TRANSACTION_MISSING_MESSAGE);
       }
       const brlCents = convertToBrl({

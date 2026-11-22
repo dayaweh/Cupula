@@ -155,17 +155,8 @@ export function registerTravelMoneyRoutes(app: App, { vault }: RouteDeps): void 
   app.openapi(budgetPut, (c) => {
     const ctx = ctxOf(c, vault);
     const { id } = c.req.valid('param');
-    const { totalCents, categories } = c.req.valid('json');
-    let summary = vault.services.travelMoney.setTotal(ctx, id, totalCents);
-    for (const category of categories) {
-      summary = vault.services.travelMoney.setBudget(
-        ctx,
-        id,
-        category.category,
-        category.plannedCents,
-      );
-    }
-    return c.json(summary, 200);
+    const input = c.req.valid('json');
+    return c.json(vault.services.travelMoney.setPlan(ctx, id, input), 200);
   });
 
   app.openapi(expenseList, (c) =>

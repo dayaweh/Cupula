@@ -16,10 +16,41 @@ import {
   travelExpenseUpdateInputSchema,
   travelRateQuerySchema,
   travelRateSchema,
+  travelReservationPaidAccountInputSchema,
 } from './index.ts';
 
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
 const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
+
+describe('reserva paga — entrada com conta (2.3, 7.6)', () => {
+  it('aceita a conta escolhida e recusa campo extra', () => {
+    expect(
+      travelReservationPaidAccountInputSchema.safeParse({ paid: true, baseRevision: 2 }).success,
+    ).toBe(true);
+    expect(
+      travelReservationPaidAccountInputSchema.safeParse({
+        paid: true,
+        baseRevision: 2,
+        accountId: OTHER_ID,
+      }).success,
+    ).toBe(true);
+    expect(
+      travelReservationPaidAccountInputSchema.safeParse({
+        paid: true,
+        baseRevision: 2,
+        accountId: 'conta',
+      }).success,
+    ).toBe(false);
+    expect(
+      travelReservationPaidAccountInputSchema.safeParse({
+        paid: true,
+        baseRevision: 2,
+        accountId: OTHER_ID,
+        extra: 1,
+      }).success,
+    ).toBe(false);
+  });
+});
 
 describe('gasto — entrada (2.6, 9.2)', () => {
   const expense = {

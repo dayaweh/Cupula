@@ -6,7 +6,7 @@ import {
   travelReservationCreateInputSchema,
   travelReservationListQuerySchema,
   travelReservationListSchema,
-  travelReservationPaidInputSchema,
+  travelReservationPaidAccountInputSchema,
   travelReservationParamsSchema,
   travelReservationSchema,
   travelReservationUpdateInputSchema,
@@ -82,7 +82,7 @@ const reservationPaid = createRoute({
   summary: 'Marca como paga (cria o gasto e o lançamento) ou desmarca',
   request: {
     params: travelReservationParamsSchema,
-    body: jsonBody(travelReservationPaidInputSchema),
+    body: jsonBody(travelReservationPaidAccountInputSchema),
   },
   responses: { 200: jsonContent(travelReservationSchema, 'Reserva paga.'), default: errorResponse },
 });
@@ -171,7 +171,7 @@ export function registerTravelReservationRoutes(app: App, { vault }: RouteDeps):
   });
   app.openapi(reservationPaid, async (c) => {
     const { id, reservationId } = c.req.valid('param');
-    const { paid, baseRevision } = c.req.valid('json');
+    const { paid, baseRevision, accountId } = c.req.valid('json');
     return c.json(
       await vault.services.travelReservations.setPaid(
         ctxOf(c, vault),
@@ -179,6 +179,7 @@ export function registerTravelReservationRoutes(app: App, { vault }: RouteDeps):
         reservationId,
         paid,
         baseRevision,
+        accountId ?? null,
       ),
       200,
     );

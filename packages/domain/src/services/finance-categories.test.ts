@@ -10,7 +10,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
-import { ensureTravelCategories } from './finance-categories.ts';
+import { ensureTravelCategories, travelCategoryId } from './finance-categories.ts';
 
 let env: OpenVault;
 let ctx: Ctx;
@@ -363,6 +363,111 @@ describe('categoria "Viagem"', () => {
       'Compras',
       'Outros',
     ]);
+  });
+
+  it('renomear a filha não duplica e renomear a mãe mantém a árvore', async () => {
+    const handle = await rawHandle(env.dataDir);
+    try {
+      ensureTravelCategories(handle.db, ctx.userId, env.clock.now());
+      const travel = tree().find((item) => item.name === 'Viagem');
+      const transport = travel?.children.find((item) => item.name === 'Transporte');
+      if (travel === undefined || transport === undefined) {
+        throw new Error('faltaram as categorias de viagem');
+      }
+      services.financeCategories.update(ctx, transport.id, { name: 'Voos' });
+      const again = travelCategoryId(handle.db, ctx.userId, 'transport', env.clock.now());
+      expect(again).toBe(transport.id);
+
+      services.financeCategories.update(ctx, travel.id, { name: 'Viagens' });
+      const stay = travelCategoryId(handle.db, ctx.userId, 'stay', env.clock.now());
+      expect(stay).toBe(travel.children.find((item) => item.name === 'Hospedagem')?.id);
+    } finally {
+      handle.close();
+    }
+
+    const roots = tree().filter((item) => item.kind === 'expense' && item.name === 'Viagens');
+    expect(roots).toHaveLength(1);
+    expect(roots[0]?.children.map((item) => item.name)).toEqual([
+      'Voos',
+      'Hospedagem',
+      'Alimentação',
+      'Passeios',
+      'Compras',
+      'Outros',
+    ]);
+  });
+
+  it('mover lançamento de viagem para uma filha continua valendo com a mãe renomeada', async () => {
+    const handle = await rawHandle(env.dataDir);
+    ensureTravelCategories(handle.db, ctx.userId, env.clock.now());
+    const travel = tree().find((item) => item.name === 'Viagem');
+    const transport = travel?.children.find((item) => item.name === 'Transporte');
+    const shopping = travel?.children.find((item) => item.name === 'Compras');
+    if (travel === undefined || transport === undefined || shopping === undefined) {
+      handle.close();
+      throw new Error('faltaram as categorias de viagem');
+    }
+    services.financeCategories.update(ctx, travel.id, { name: 'Viagens' });
+    const wallet = account();
+    const now = env.clock.now();
+    const tripId = newId();
+    handle.db
+      .insert(travelTrips)
+      .values({
+        id: tripId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        name: 'Lisboa e Porto 2027',
+        status: 'planning',
+        timeZone: TIME_ZONE,
+        defaultAccountId: wallet.id,
+        position: 0,
+        revision: 1,
+      })
+      .run();
+    const expenseId = newId();
+    handle.db
+      .insert(travelExpenses)
+      .values({
+        id: expenseId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        tripId,
+        category: 'transport',
+        description: 'Voo Lisboa',
+        day: today(),
+        amountMinor: 42_000,
+        currency: 'EUR',
+        rateScaled: 612_000_000,
+        rateSource: 'api',
+        rateDay: today(),
+        brlCents: 257_040,
+        accountId: wallet.id,
+        paidByUserId: ctx.userId,
+        revision: 1,
+      })
+      .run();
+    const transactionId = services.financeTransactions.createTravelTransaction(ctx, {
+      userId: ctx.userId,
+      travelExpenseId: expenseId,
+      day: today(),
+      amountCents: 257_040,
+      accountId: wallet.id,
+      categoryId: transport.id,
+      description: 'Voo Lisboa',
+      note: 'Viagem: Lisboa e Porto 2027',
+    });
+    handle.db
+      .update(travelExpenses)
+      .set({ transactionId })
+      .where(eq(travelExpenses.id, expenseId))
+      .run();
+    handle.close();
+
+    services.financeCategories.remove(ctx, transport.id, shopping.id);
+    expect(services.financeTransactions.get(ctx, transactionId).categoryId).toBe(shopping.id);
   });
 
   it('recusa mover lançamento de viagem para fora de "Viagem"', async () => {

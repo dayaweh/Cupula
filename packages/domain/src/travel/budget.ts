@@ -1,4 +1,4 @@
-import { TRAVEL_BUDGET_CATEGORIES } from '@cupula/contracts';
+import { RATE_SCALE, TRAVEL_BUDGET_CATEGORIES } from '@cupula/contracts';
 import type {
   TravelBudgetCategory,
   TravelReservationStatus,
@@ -105,6 +105,38 @@ export interface PredictedReservationSource {
   readonly timeZone: string;
 }
 
+export interface ReservationCharge {
+  readonly amountMinor: number | null;
+  readonly currency: string | null;
+  readonly startAt: number;
+  readonly timeZone: string;
+}
+
+export function reservationBrlCents(
+  charge: ReservationCharge,
+  rateFor: (currency: string, rateDay: string) => number | null,
+  today: string,
+): number | null {
+  if (charge.amountMinor === null || charge.currency === null) {
+    return null;
+  }
+  const day = formatDay(charge.startAt, charge.timeZone);
+  const rateDay = rateDayFor(day, today);
+  const rateScaled = charge.currency === 'BRL' ? RATE_SCALE : rateFor(charge.currency, rateDay);
+  if (rateScaled === null) {
+    return null;
+  }
+  try {
+    return convertToBrl({
+      amountMinor: charge.amountMinor,
+      currency: charge.currency,
+      rateScaled,
+    });
+  } catch {
+    return null;
+  }
+}
+
 export function predictedFromReservations(
   reservations: readonly PredictedReservationSource[],
   rates: readonly {
@@ -116,28 +148,21 @@ export function predictedFromReservations(
 ): readonly CategoryAmount[] {
   const byCategory = new Map<TravelBudgetCategory, number>();
   for (const reservation of reservations) {
-    if (
-      reservation.status === 'cancelled' ||
-      reservation.paid ||
-      reservation.amountMinor === null ||
-      reservation.currency === null
-    ) {
+    if (reservation.status === 'cancelled' || reservation.paid) {
       continue;
     }
-    const day = formatDay(reservation.startAt, reservation.timeZone);
-    const rateDay = rateDayFor(day, today);
-    const row = pickRate(
-      rates.filter((rate) => rate.currency === reservation.currency),
-      rateDay,
+    const brlCents = reservationBrlCents(
+      reservation,
+      (currency, rateDay) =>
+        pickRate(
+          rates.filter((rate) => rate.currency === currency),
+          rateDay,
+        )?.rateScaled ?? null,
+      today,
     );
-    if (row === null) {
+    if (brlCents === null) {
       continue;
     }
-    const brlCents = convertToBrl({
-      amountMinor: reservation.amountMinor,
-      currency: reservation.currency,
-      rateScaled: row.rateScaled,
-    });
     const category = RESERVATION_CATEGORIES[reservation.type];
     byCategory.set(category, addCents(byCategory.get(category) ?? 0, brlCents));
   }

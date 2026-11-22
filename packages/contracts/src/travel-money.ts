@@ -207,6 +207,15 @@ export const travelExpenseRateInputSchema = z.strictObject({
 });
 export type TravelExpenseRateInput = z.infer<typeof travelExpenseRateInputSchema>;
 
+export const travelReservationPaidAccountInputSchema = z.strictObject({
+  paid: z.boolean(),
+  baseRevision: revisionSchema,
+  accountId: idSchema.optional(),
+});
+export type TravelReservationPaidAccountInput = z.infer<
+  typeof travelReservationPaidAccountInputSchema
+>;
+
 export const travelExpenseFutureDayIssue = (day: string, today: string): string | null =>
   day > today ? 'O dia do gasto não pode estar no futuro.' : null;
 

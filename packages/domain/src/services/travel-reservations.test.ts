@@ -20,6 +20,8 @@ import { createFinanceCategoriesService } from './finance-categories.ts';
 import type { FinanceCategoriesService } from './finance-categories.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
+import { createCupolasService } from './cupolas.ts';
+import type { CupolasService } from './cupolas.ts';
 import { createGoalsService } from './goals.ts';
 import { createTravelMoneyService } from './travel-money.ts';
 import type { TravelMoneyService } from './travel-money.ts';
@@ -69,6 +71,7 @@ interface Fixture {
   readonly categories: FinanceCategoriesService;
   readonly transactions: FinanceTransactionsService;
   readonly activity: ActivityService;
+  readonly cupolas: CupolasService;
   readonly rates: FakeRateClient;
   readonly cleared: { entityType: string; entityId: string }[];
 }
@@ -132,6 +135,7 @@ async function openFixture(): Promise<Fixture> {
     categories: createFinanceCategoriesService(core),
     transactions: createFinanceTransactionsService(core),
     activity: createActivityService(core),
+    cupolas: createCupolasService(core),
     rates,
     cleared,
   };
@@ -166,6 +170,15 @@ function createAccount(name = 'Conta'): string {
   }).id;
 }
 
+function createAccountFor(ctx: Ctx, name: string): string {
+  return fixture.accounts.create(ctx, {
+    name,
+    kind: 'checking',
+    openingBalanceCents: 0,
+    openingDay: today(),
+  }).id;
+}
+
 function createTrip(accountId = createAccount()): string {
   const trip = fixture.trips.create(fixture.ctx, {
     name: 'Lisboa e Porto 2027',
@@ -175,7 +188,11 @@ function createTrip(accountId = createAccount()): string {
 }
 
 function activityOf(entityType: string, entityId: string): string {
-  const page = fixture.activity.list(fixture.ctx, { limit: 50, entityType, entityId });
+  return activityOfFor(fixture.ctx, entityType, entityId);
+}
+
+function activityOfFor(ctx: Ctx, entityType: string, entityId: string): string {
+  const page = fixture.activity.list(ctx, { limit: 50, entityType, entityId });
   const entry = page.items.find((item) => item.undoable);
   if (entry === undefined) {
     throw new Error('faltou a atividade');
@@ -449,7 +466,7 @@ describe('reserva: pago idempotente', () => {
     expect(expense).toMatchObject({
       category: 'transport',
       description: 'Voo Lisboa',
-      day: '2027-03-03',
+      day: today(),
       amountMinor: 42_000,
       currency: 'EUR',
       rateScaled: 612_000_000,
@@ -466,6 +483,7 @@ describe('reserva: pago idempotente', () => {
     const transaction = list.items.find((item) => item.travelExpenseId === expense.id);
     expect(transaction).toBeDefined();
     expect(transaction?.amountCents).toBe(257_040);
+    expect(transaction?.day).toBe(today());
     expect(transaction?.kind).toBe('expense');
     expect(transaction?.accountId).toBe(accountId);
     expect(transaction?.status).toBe('cleared');
@@ -522,6 +540,71 @@ describe('reserva: pago idempotente', () => {
         fixture.reservations.get(fixture.ctx, tripId, reservationId).revision,
       ),
     ).rejects.toThrow(/apague o gasto na viagem/);
+  });
+
+  it('editor paga com a conta dele, aceita a conta pedida e recusa a do dono', async () => {
+    const editor = syntheticUser('Editor');
+    const cupola = fixture.cupolas.create(fixture.ctx, { name: 'Casa' });
+    fixture.cupolas.addMember(fixture.ctx, cupola.id, editor.userId, 'editor');
+    const ownerAccount = createAccount('Conta do dono');
+    const editorAccount = createAccountFor(editor, 'Conta do editor');
+    const secondEditorAccount = createAccountFor(editor, 'Conta do editor 2');
+    const tripId = fixture.trips.create(fixture.ctx, {
+      name: 'Casa',
+      cupolaId: cupola.id,
+      defaultAccountId: ownerAccount,
+    }).id;
+    const startAt = instant('2027-03-03', '22:40', 'Europe/Lisbon');
+
+    const reservation = fixture.reservations.create(fixture.ctx, tripId, {
+      type: 'other',
+      title: 'Ingresso',
+      startAt,
+      endAt: startAt + 60 * 60_000,
+      timeZone: 'Europe/Lisbon',
+      amountMinor: 1_000,
+      currency: 'BRL',
+    });
+    const paid = await fixture.reservations.setPaid(editor, tripId, reservation.id, true, 1);
+    expect(paid.paidExpenseId).not.toBeNull();
+    expect(
+      fixture.money.listExpenses(fixture.ctx, tripId, { limit: 100 }).items[0]?.accountId,
+    ).toBe(editorAccount);
+
+    const chosenReservation = fixture.reservations.create(fixture.ctx, tripId, {
+      type: 'other',
+      title: 'Jantar',
+      startAt: startAt + 60 * 60_000,
+      endAt: startAt + 2 * 60 * 60_000,
+      timeZone: 'Europe/Lisbon',
+      amountMinor: 2_000,
+      currency: 'BRL',
+    });
+    await fixture.reservations.setPaid(
+      editor,
+      tripId,
+      chosenReservation.id,
+      true,
+      1,
+      secondEditorAccount,
+    );
+    const expenses = fixture.money.listExpenses(fixture.ctx, tripId, { limit: 100 }).items;
+    expect(expenses.find((item) => item.reservationId === chosenReservation.id)?.accountId).toBe(
+      secondEditorAccount,
+    );
+
+    const rejected = fixture.reservations.create(fixture.ctx, tripId, {
+      type: 'other',
+      title: 'Passeio',
+      startAt: startAt + 2 * 60 * 60_000,
+      endAt: startAt + 3 * 60 * 60_000,
+      timeZone: 'Europe/Lisbon',
+      amountMinor: 3_000,
+      currency: 'BRL',
+    });
+    await expect(
+      fixture.reservations.setPaid(editor, tripId, rejected.id, true, 1, ownerAccount),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it('desfazer o pagamento devolve reserva, gasto e lançamento juntos', async () => {
@@ -631,6 +714,45 @@ describe('reserva: anexos cifrados', () => {
     const activityId = activityOf('travel_reservation_file', file.id);
     fixture.activity.undo(fixture.ctx, activityId);
     expect(fixture.reservations.get(fixture.ctx, tripId, reservationId).files).toEqual([file]);
+  });
+
+  it('desfazer a exclusão de reserva feita por editor devolve os anexos do dono', async () => {
+    const editor = syntheticUser('Editor');
+    const cupola = fixture.cupolas.create(fixture.ctx, { name: 'Casa' });
+    fixture.cupolas.addMember(fixture.ctx, cupola.id, editor.userId, 'editor');
+    const tripId = fixture.trips.create(fixture.ctx, {
+      name: 'Casa',
+      cupolaId: cupola.id,
+      defaultAccountId: createAccount('Conta do dono'),
+    }).id;
+    const startAt = instant('2027-03-03', '22:40', 'Europe/Lisbon');
+    const reservationId = fixture.reservations.create(fixture.ctx, tripId, {
+      type: 'flight',
+      title: 'Voo com bilhete',
+      startAt,
+      endAt: startAt + 60 * 60_000,
+      timeZone: 'Europe/Lisbon',
+    }).id;
+    await fixture.reservations.addFile(
+      fixture.ctx,
+      tripId,
+      reservationId,
+      PDF_BYTES,
+      'bilhete.pdf',
+    );
+
+    fixture.reservations.remove(editor, tripId, reservationId);
+    expect(() => fixture.reservations.get(fixture.ctx, tripId, reservationId)).toThrow(
+      NotFoundError,
+    );
+
+    fixture.activity.undo(
+      editor,
+      activityOfFor(editor, 'travel_reservation_delete', reservationId),
+    );
+    const restored = fixture.reservations.get(fixture.ctx, tripId, reservationId);
+    expect(restored.files).toHaveLength(1);
+    expect(restored.files[0]?.name).toBe('bilhete.pdf');
   });
 
   it('recusa anexo acima de 50 MiB', async () => {

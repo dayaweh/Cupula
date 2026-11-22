@@ -176,6 +176,14 @@ describe('reserva paga vira gasto e lançamento', () => {
       travelExpenseId: paidBody.paidExpenseId,
       travel: { tripId: id, tripName: 'Lisboa e Porto 2027' },
     });
+    expect(items[0]?.day).toBe(new Date(current().env.clock.now()).toISOString().slice(0, 10));
+
+    const expenses = await readItems(
+      await call(current().app, `${API}/travel/trips/${id}/expenses`, {
+        cookie: current().cookie,
+      }),
+    );
+    expect(expenses[0]?.day).toBe(new Date(current().env.clock.now()).toISOString().slice(0, 10));
 
     const edit = await call(current().app, `${API}/finance/transactions/${text(items[0]?.id)}`, {
       cookie: current().cookie,

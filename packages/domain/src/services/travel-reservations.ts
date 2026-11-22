@@ -31,8 +31,7 @@ import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, PayloadTooLargeError, ValidationError } from '../errors.ts';
 import { requireTrip, travelRoleOf } from '../travel/access.ts';
-import { convertToBrl } from '../travel/money.ts';
-import { rateDayFor } from '../travel/rates.ts';
+import { reservationBrlCents } from '../travel/budget.ts';
 import { detectMime, imageDimensions, sanitizeFileName } from './file-type.ts';
 import { userTimeZone } from './settings.ts';
 import { createTravelMoneyService, TRAVEL_RESERVATION_CATEGORIES } from './travel-money.ts';
@@ -96,6 +95,7 @@ export interface TravelReservationsService {
     id: string,
     paid: boolean,
     baseRevision: number,
+    accountId?: string | null,
   ): Promise<TravelReservation>;
   defaultReminder(type: TravelReservationType): number;
 }
@@ -192,7 +192,7 @@ function liveAttachments(db: CupulaDatabase, reservationId: string): AttachmentR
     .all();
 }
 
-function deleteSnapshot(db: CupulaDatabase, userId: string, reservationId: string) {
+function deleteSnapshot(db: CupulaDatabase, reservationId: string) {
   const reservation = db
     .select()
     .from(travelReservations)
@@ -203,7 +203,6 @@ function deleteSnapshot(db: CupulaDatabase, userId: string, reservationId: strin
     .from(attachments)
     .where(
       and(
-        eq(attachments.userId, userId),
         eq(attachments.entityType, 'travel_reservation'),
         eq(attachments.entityId, reservationId),
       ),
@@ -439,8 +438,8 @@ export function createTravelReservationsService(
   if (core.registry.findUndoHandler(TRAVEL_RESERVATION_DELETE_TYPE) === undefined) {
     core.registry.registerUndoHandler({
       type: TRAVEL_RESERVATION_DELETE_TYPE,
-      snapshot(database, userId, entityId) {
-        return deleteSnapshot(database, userId, entityId) as never;
+      snapshot(database, _userId, entityId) {
+        return deleteSnapshot(database, entityId) as never;
       },
       restore(database, userId, entityId, snapshot, now) {
         const reservation = snapshot.reservation;
@@ -630,23 +629,11 @@ export function createTravelReservationsService(
   }
 
   function brlOf(row: TravelReservationRow, ownerId: string, today: string): number | null {
-    if (row.amountMinor === null || row.currency === null) {
-      return null;
-    }
-    const day = formatDay(row.startAt, row.timeZone);
-    const rate = cachedTravelRate(db, ownerId, row.currency, rateDayFor(day, today));
-    if (rate === null) {
-      return null;
-    }
-    try {
-      return convertToBrl({
-        amountMinor: row.amountMinor,
-        currency: row.currency,
-        rateScaled: rate.rateScaled,
-      });
-    } catch {
-      return null;
-    }
+    return reservationBrlCents(
+      row,
+      (currency, rateDay) => cachedTravelRate(db, ownerId, currency, rateDay)?.rateScaled ?? null,
+      today,
+    );
   }
 
   function toReservation(
@@ -959,7 +946,7 @@ export function createTravelReservationsService(
       );
     },
 
-    async setPaid(ctx, tripId, id, paid, baseRevision) {
+    async setPaid(ctx, tripId, id, paid, baseRevision, accountId = null) {
       const trip = requireTrip(db, ctx, tripId, 'editor').row;
       const row = liveReservation(db, tripId, id);
       if (row.revision !== baseRevision) {
@@ -983,9 +970,10 @@ export function createTravelReservationsService(
         if (row.amountMinor === null || row.currency === null) {
           throw new ValidationError(PAID_WITHOUT_VALUE_MESSAGE);
         }
-        const day = formatDay(row.startAt, row.timeZone);
+        const rateDay = formatDay(row.startAt, row.timeZone);
+        const day = todayOf(ctx);
         const prepared = await money.resolveMoney(ctx, trip, {
-          day,
+          day: rateDay,
           amountMinor: row.amountMinor,
           currency: row.currency,
         });
@@ -1009,6 +997,7 @@ export function createTravelReservationsService(
                 day,
                 amountMinor: row.amountMinor ?? 1,
                 currency: row.currency ?? 'BRL',
+                accountId,
               },
               prepared,
             );
@@ -1066,7 +1055,7 @@ export function createTravelReservationsService(
           entityType: TRAVEL_RESERVATION_DELETE_TYPE,
           entityId: id,
           summary: 'Reserva excluída',
-          snapshot: () => deleteSnapshot(db, ctx.userId, id) as never,
+          snapshot: () => deleteSnapshot(db, id) as never,
         },
         () => {
           const now = ctx.now();

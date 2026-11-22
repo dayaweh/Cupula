@@ -34,6 +34,12 @@ describe('dinheiro: convertToBrl', () => {
     );
   });
 
+  it('estouro do teto de centavos responde conflito antes do banco', () => {
+    expect(() =>
+      convertToBrl({ amountMinor: 2_000_000_000, currency: 'EUR', rateScaled: 9_000_000_000 }),
+    ).toThrow(ConflictError);
+  });
+
   it('estouro responde conflito com a mensagem do ADR 0013', () => {
     const raised = (() => {
       try {

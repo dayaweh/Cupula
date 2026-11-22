@@ -1,4 +1,9 @@
-import { convertToBrlCents, RATE_SCALE, travelCurrencyInfo } from '@cupula/contracts';
+import {
+  convertToBrlCents,
+  MONEY_MAX_CENTS,
+  RATE_SCALE,
+  travelCurrencyInfo,
+} from '@cupula/contracts';
 import { ConflictError, ValidationError } from '../errors.ts';
 import { SUM_OVERFLOW_MESSAGE } from '../finance/money.ts';
 
@@ -11,6 +16,9 @@ export interface TravelMoneyInput {
 export function convertToBrl(money: TravelMoneyInput): number {
   const result = convertToBrlCents(money);
   if (result.ok) {
+    if (result.brlCents > MONEY_MAX_CENTS) {
+      throw new ConflictError(SUM_OVERFLOW_MESSAGE);
+    }
     return result.brlCents;
   }
   switch (result.reason) {
