@@ -2460,6 +2460,177 @@ describe('registro de entidades da fase 8 (contrato, seção 3.4)', () => {
     handle.close();
   });
 
+  it('desfazer a exclusão da viagem devolve o anexo enviado à reserva', async () => {
+    const env = await openVault();
+    const ctx = env.ctx;
+    const trip = env.vault.services.travelTrips.create(ctx, {
+      name: 'Lisboa e Porto 2027',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const reservation = env.vault.services.travelReservations.create(ctx, trip.id, {
+      type: 'flight',
+      title: 'Voo de ida',
+      startAt: Date.UTC(2027, 2, 3, 22, 40),
+      endAt: Date.UTC(2027, 2, 4, 6, 0),
+      timeZone: 'Europe/Lisbon',
+    });
+    const bytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'latin1');
+    const attachment = await env.vault.services.travelReservations.addFile(
+      ctx,
+      trip.id,
+      reservation.id,
+      bytes,
+      'bilhete.pdf',
+    );
+
+    env.vault.services.travelTrips.remove(ctx, trip.id);
+    const entry = env.vault.services.activity.list(ctx, {
+      limit: 10,
+      entityType: 'travel_trip_delete',
+      entityId: trip.id,
+    }).items[0];
+    env.vault.services.activity.undo(ctx, entry?.id ?? '');
+
+    const restored = env.vault.services.travelReservations.get(ctx, trip.id, reservation.id);
+    expect(restored.files.map((file) => file.id)).toEqual([attachment.id]);
+    const content = await env.vault.services.files.getContent(ctx, attachment.id);
+    expect(content.bytes.equals(bytes)).toBe(true);
+    expect(content.mime).toBe('application/pdf');
+  });
+
+  it('desfazer a exclusão da viagem religa o lugar visitado ao item do roteiro', async () => {
+    const env = await openVault();
+    const ctx = env.ctx;
+    const trip = env.vault.services.travelTrips.create(ctx, {
+      name: 'Lisboa e Porto 2027',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const item = env.vault.services.travelItinerary.create(ctx, trip.id, {
+      day: '2027-03-04',
+      title: 'Alfama a pé',
+    });
+    const place = env.vault.services.travelPlaces.create(ctx, {
+      name: 'Miradouro da Graça',
+      city: 'Lisboa',
+      country: 'Portugal',
+      kind: 'visited',
+      visitedDay: '2027-03-04',
+      itineraryItemId: item.id,
+    });
+
+    env.vault.services.travelTrips.remove(ctx, trip.id);
+    const unlinked = env.vault.services.travelPlaces
+      .visited(ctx)
+      .items.find((entry) => entry.id === place.id);
+    expect(unlinked?.tripId).toBeNull();
+    expect(unlinked?.itineraryItemId).toBeNull();
+    const activity = env.vault.services.activity.list(ctx, {
+      limit: 10,
+      entityType: 'travel_trip_delete',
+      entityId: trip.id,
+    }).items[0];
+    env.vault.services.activity.undo(ctx, activity?.id ?? '');
+
+    const restored = env.vault.services.travelPlaces
+      .visited(ctx)
+      .items.find((entry) => entry.id === place.id);
+    expect(restored?.tripId).toBe(trip.id);
+    expect(restored?.itineraryItemId).toBe(item.id);
+  });
+
+  it('desfazer a exclusão responde 409 quando o lugar já foi ligado a outra viagem', async () => {
+    const env = await openVault();
+    const ctx = env.ctx;
+    const first = env.vault.services.travelTrips.create(ctx, {
+      name: 'Lisboa e Porto 2027',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const item = env.vault.services.travelItinerary.create(ctx, first.id, {
+      day: '2027-03-04',
+      title: 'Alfama a pé',
+    });
+    const place = env.vault.services.travelPlaces.create(ctx, {
+      name: 'Miradouro da Graça',
+      city: 'Lisboa',
+      country: 'Portugal',
+      kind: 'visited',
+      visitedDay: '2027-03-04',
+      itineraryItemId: item.id,
+    });
+    const second = env.vault.services.travelTrips.create(ctx, {
+      name: 'Porto 2028',
+      startDay: '2028-04-01',
+      endDay: '2028-04-05',
+    });
+
+    env.vault.services.travelTrips.remove(ctx, first.id);
+    env.vault.services.travelPlaces.visit(ctx, place.id, {
+      day: '2028-04-02',
+      tripId: second.id,
+    });
+    const activity = env.vault.services.activity.list(ctx, {
+      limit: 10,
+      entityType: 'travel_trip_delete',
+      entityId: first.id,
+    }).items[0];
+
+    expect(() => env.vault.services.activity.undo(ctx, activity?.id ?? '')).toThrow(ConflictError);
+    const linked = env.vault.services.travelPlaces
+      .visited(ctx)
+      .items.find((entry) => entry.id === place.id);
+    expect(linked?.tripId).toBe(second.id);
+    expect(() => env.vault.services.travelTrips.get(ctx, first.id)).toThrow(NotFoundError);
+  });
+
+  it('desfazer a exclusão devolve o anexo enviado por outro membro da cúpula', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const ctx = env.ctx;
+    const cupola = env.vault.services.cupolas.create(ctx, { name: 'Casa' });
+    const memberId = otherUser(handle.db, 'Helena Prado', env.clock.now());
+    env.vault.services.cupolas.addMember(ctx, cupola.id, memberId, 'editor');
+    const member = env.vault.ctx({ userId: memberId }, 'req-member');
+    const trip = env.vault.services.travelTrips.create(ctx, {
+      name: 'Lisboa e Porto 2027',
+      cupolaId: cupola.id,
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const reservation = env.vault.services.travelReservations.create(member, trip.id, {
+      type: 'stay',
+      title: 'Hotel em Lisboa',
+      startAt: Date.UTC(2027, 2, 3, 15, 0),
+      endAt: Date.UTC(2027, 2, 6, 11, 0),
+      timeZone: 'Europe/Lisbon',
+    });
+    const bytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'latin1');
+    const attachment = await env.vault.services.travelReservations.addFile(
+      member,
+      trip.id,
+      reservation.id,
+      bytes,
+      'voucher.pdf',
+    );
+
+    env.vault.services.travelTrips.remove(ctx, trip.id);
+    const activity = env.vault.services.activity.list(ctx, {
+      limit: 10,
+      entityType: 'travel_trip_delete',
+      entityId: trip.id,
+    }).items[0];
+    env.vault.services.activity.undo(ctx, activity?.id ?? '');
+
+    const restored = env.vault.services.travelReservations.get(member, trip.id, reservation.id);
+    expect(restored.files.map((file) => file.id)).toEqual([attachment.id]);
+    const content = await env.vault.services.files.getContent(ctx, attachment.id);
+    expect(content.bytes.equals(bytes)).toBe(true);
+
+    handle.close();
+  });
+
   it('o desfazer genérico ignora o ator e confere o papel atual na cúpula', async () => {
     const env = await openVault();
     const handle = await rawHandle(env.dataDir);

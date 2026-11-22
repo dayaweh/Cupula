@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { LIMITS, NOTE_LIMITS } from '@cupula/contracts';
 import type { CupolaRole } from '@cupula/contracts';
@@ -1163,6 +1163,45 @@ export function travelTripDeleteSnapshot(
     const row = db.select().from(files).where(eq(files.id, fileId)).get();
     return row === undefined ? [] : [toJsonObject(row)];
   });
+  const reservationIds = reservations.flatMap((reservation) => {
+    const id = readNullableString(reservation.id);
+    return id === null ? [] : [id];
+  });
+  const reservationAttachments =
+    reservationIds.length === 0
+      ? []
+      : db
+          .select()
+          .from(attachments)
+          .where(
+            and(
+              eq(attachments.entityType, 'travel_reservation'),
+              inArray(attachments.entityId, reservationIds),
+              isNull(attachments.deletedAt),
+            ),
+          )
+          .orderBy(asc(attachments.createdAt), asc(attachments.id))
+          .all()
+          .map(toJsonObject);
+  const attachmentFiles = reservationAttachments.flatMap((attachment) => {
+    const fileId = readNullableString(attachment.fileId);
+    if (fileId === null) {
+      return [];
+    }
+    const row = db.select().from(files).where(eq(files.id, fileId)).get();
+    return row === undefined ? [] : [toJsonObject(row)];
+  });
+  const places = db
+    .select({
+      id: travelPlaces.id,
+      tripId: travelPlaces.tripId,
+      itineraryItemId: travelPlaces.itineraryItemId,
+    })
+    .from(travelPlaces)
+    .where(eq(travelPlaces.tripId, tripId))
+    .orderBy(asc(travelPlaces.id))
+    .all()
+    .map(toJsonObject);
   const budgets = childRows(db, travelBudgets, eq(travelBudgets.tripId, tripId));
   const checklists = childRows(db, travelChecklists, eq(travelChecklists.tripId, tripId));
   const checklistItems = checklists.flatMap((checklist) =>
@@ -1200,6 +1239,9 @@ export function travelTripDeleteSnapshot(
     transactions,
     photos,
     files: photoFiles,
+    attachments: reservationAttachments,
+    attachmentFiles,
+    places,
     budgets,
     checklists,
     checklistItems,
@@ -1218,6 +1260,9 @@ function readTravelTripDeleteState(snapshot: JsonObject): {
   readonly transactions: readonly JsonObject[];
   readonly photos: readonly JsonObject[];
   readonly files: readonly JsonObject[];
+  readonly attachments: readonly JsonObject[];
+  readonly attachmentFiles: readonly JsonObject[];
+  readonly places: readonly JsonObject[];
   readonly budgets: readonly JsonObject[];
   readonly checklists: readonly JsonObject[];
   readonly checklistItems: readonly JsonObject[];
@@ -1236,6 +1281,9 @@ function readTravelTripDeleteState(snapshot: JsonObject): {
     transactions: readObjects(state.transactions, message),
     photos: readObjects(state.photos, message),
     files: readObjects(state.files, message),
+    attachments: readObjectsIfPresent(state.attachments, message),
+    attachmentFiles: readObjectsIfPresent(state.attachmentFiles, message),
+    places: readObjectsIfPresent(state.places, message),
     budgets: readObjects(state.budgets, message),
     checklists: readObjects(state.checklists, message),
     checklistItems: readObjects(state.checklistItems, message),
@@ -1272,6 +1320,12 @@ export const travelTripDeleteUndo: UndoHandler = {
     for (const row of state.reservations) {
       writeRow(db, travelReservations, row, now);
     }
+    for (const row of state.attachmentFiles) {
+      writeRow(db, files, row, now);
+    }
+    for (const row of state.attachments) {
+      writeRow(db, attachments, row, now);
+    }
     for (const row of state.transactions) {
       writeRow(db, financeTransactions, row, now);
     }
@@ -1295,6 +1349,9 @@ export const travelTripDeleteUndo: UndoHandler = {
     }
     for (const row of state.companions) {
       writeRow(db, travelCompanions, row, now);
+    }
+    for (const row of state.places) {
+      writeRow(db, travelPlaces, row, now);
     }
     for (const row of state.taggings) {
       writeRow(db, taggings, row, now);
@@ -1344,6 +1401,10 @@ function readObjects(value: unknown, message: string): JsonObject[] {
     throw new ValidationError(message);
   }
   return value.map((item) => readObject(item, message));
+}
+
+function readObjectsIfPresent(value: unknown, message: string): JsonObject[] {
+  return value === undefined || value === null ? [] : readObjects(value, message);
 }
 
 function readRowId(row: JsonObject, message: string): string {
@@ -2866,6 +2927,17 @@ export function assertUndoDestination(
           readRowId(photo, message),
           readNullableString(photo.fileId),
         );
+      }
+      for (const place of state.places) {
+        const placeId = readRowId(place, message);
+        const live = db
+          .select({ tripId: travelPlaces.tripId })
+          .from(travelPlaces)
+          .where(eq(travelPlaces.id, placeId))
+          .get();
+        if (live !== undefined && live.tripId !== null && live.tripId !== tripId) {
+          conflict();
+        }
       }
       for (const row of [
         ...state.stops,
