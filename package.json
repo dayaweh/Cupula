@@ -28,6 +28,7 @@
     "bench:finance": "node scripts/bench-finance.ts",
     "bench:projects": "node scripts/bench-projects.ts",
     "bench:people": "node scripts/bench-people.ts",
+    "bench:travel": "node scripts/bench-travel.ts",
     "db:generate": "npm run generate -w @cupula/db",
     "check": "npm run typecheck && npm run lint && npm run test",
     "prepare": "git config core.hooksPath .githooks",
