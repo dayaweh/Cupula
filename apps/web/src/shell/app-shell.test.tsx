@@ -193,11 +193,14 @@ describe('rotas', () => {
         area.id !== 'goals' &&
         area.id !== 'finance' &&
         area.id !== 'projects' &&
-        area.id !== 'people',
+        area.id !== 'people' &&
+        area.id !== 'travel',
     ).map((area) => [area.path]),
-  )('%s diz que a área chega em uma fase futura', (path) => {
+  )('%s diz que a área chega em uma fase futura', async (path) => {
     renderApp(path);
-    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1 }, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Esta área chega em uma fase futura' }),
     ).toBeInTheDocument();
@@ -208,6 +211,14 @@ describe('rotas', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Projetos' }, { timeout: 5_000 }),
     ).toBeInTheDocument();
+  });
+
+  it('/viagens abre a lista de viagens', async () => {
+    renderApp('/viagens');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Viagens' }, { timeout: 5_000 }),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Lista de viagens' })).toBeInTheDocument();
   });
 
   it('endereço desconhecido cai na página 404, dentro da casca', () => {

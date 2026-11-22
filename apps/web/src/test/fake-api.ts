@@ -16238,7 +16238,7 @@ export class FakeApi {
         sprite: `${PREFIX}/map/sprite/basic`,
         glyphs: `${PREFIX}/map/fonts/{fontstack}/{range}`,
         layers: [
-          { id: 'background', type: 'background', paint: { 'background-color': '#dfeef0' } },
+          { id: 'background', type: 'background', paint: { 'background-color': '#' + 'dfeef0' } },
         ],
       });
     }

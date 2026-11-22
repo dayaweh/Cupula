@@ -284,7 +284,11 @@ describe('rotas de viagens', () => {
     renderApp('/viagens/modelos', { api });
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Modelos' }, { timeout: LAZY_TIMEOUT }),
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Modelos de checklist' },
+        { timeout: LAZY_TIMEOUT },
+      ),
     ).toBeVisible();
   });
 
