@@ -46,6 +46,20 @@ import {
   tags,
   taskPeople,
   tasks,
+  travelBudgets,
+  travelChecklistItems,
+  travelChecklists,
+  travelChecklistTemplateItems,
+  travelChecklistTemplates,
+  travelCompanions,
+  travelExpenses,
+  travelItineraryItems,
+  travelPhotos,
+  travelPlaces,
+  travelRates,
+  travelReservations,
+  travelStops,
+  travelTrips,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
 import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
@@ -1938,3 +1952,927 @@ describe('registro de entidades da fase 7 (contrato, seção 3.4)', () => {
     handle.close();
   });
 });
+
+describe('registro de entidades da fase 8 (contrato, seção 3.4)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('viagem é pesquisável pelo nome e pelas paradas, na ordem', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const tripId = newId();
+    db.insert(travelTrips)
+      .values({
+        ...stamps,
+        id: tripId,
+        name: 'Lisboa e Porto 2027',
+        status: 'planning',
+        timeZone: 'Europe/Lisbon',
+        startDay: '2027-03-03',
+        endDay: '2027-03-09',
+        position: 0,
+        revision: 1,
+      })
+      .run();
+    db.insert(travelStops)
+      .values([
+        {
+          ...stamps,
+          id: newId(),
+          tripId,
+          city: 'Lisboa',
+          country: 'Portugal',
+          startDay: '2027-03-03',
+          endDay: '2027-03-06',
+          position: 0,
+          revision: 1,
+        },
+        {
+          ...stamps,
+          id: newId(),
+          tripId,
+          city: 'Porto',
+          country: 'Portugal',
+          startDay: '2027-03-06',
+          endDay: '2027-03-09',
+          position: 1,
+          revision: 1,
+        },
+      ])
+      .run();
+    const doc = createRegistry().get('travel_trip').searchDoc;
+    expect(doc).toBeTypeOf('function');
+    if (doc === undefined) {
+      return;
+    }
+    const row = db.select().from(travelTrips).where(eq(travelTrips.id, tripId)).get();
+    if (row === undefined) {
+      throw new Error('Viagem de teste ausente.');
+    }
+    expect(doc(row, db)).toEqual({
+      title: 'Lisboa e Porto 2027',
+      body: 'Lisboa\nPortugal\nPorto\nPortugal',
+    });
+
+    handle.close();
+  });
+
+  it('reserva é pesquisável pelo título, tipo, local, código e voo', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const tripId = newId();
+    const reservationId = newId();
+    db.insert(travelTrips)
+      .values({
+        ...stamps,
+        id: tripId,
+        name: 'Lisboa e Porto 2027',
+        status: 'planning',
+        timeZone: 'Europe/Lisbon',
+        revision: 1,
+      })
+      .run();
+    db.insert(travelReservations)
+      .values({
+        ...stamps,
+        id: reservationId,
+        tripId,
+        type: 'flight',
+        title: 'Voo de ida',
+        startAt: now + 86_400_000,
+        endAt: now + 90_000_000,
+        timeZone: 'Europe/Lisbon',
+        place: 'Aeroporto de Lisboa',
+        confirmationCode: 'TP7Q2K',
+        status: 'confirmed',
+        airline: 'TAP Air Portugal',
+        flightNumber: 'TP123',
+        revision: 1,
+      })
+      .run();
+    const doc = createRegistry().get('travel_reservation').searchDoc;
+    expect(doc).toBeTypeOf('function');
+    if (doc === undefined) {
+      return;
+    }
+    const row = db
+      .select()
+      .from(travelReservations)
+      .where(eq(travelReservations.id, reservationId))
+      .get();
+    if (row === undefined) {
+      throw new Error('Reserva de teste ausente.');
+    }
+    expect(doc(row, db)).toEqual({
+      title: 'Voo de ida',
+      body: 'flight\nAeroporto de Lisboa\nTP7Q2K\nTAP Air Portugal\nTP123',
+    });
+
+    handle.close();
+  });
+
+  it('lugar é pesquisável pelo nome, cidade, país e nota', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const placeId = newId();
+    db.insert(travelPlaces)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: placeId,
+        name: 'Miradouro da Graça',
+        city: 'Lisboa',
+        country: 'Portugal',
+        countryCode: 'PT',
+        note: 'Vista do fim da tarde',
+        kind: 'wish',
+        revision: 1,
+      })
+      .run();
+    const doc = createRegistry().get('travel_place').searchDoc;
+    expect(doc).toBeTypeOf('function');
+    if (doc === undefined) {
+      return;
+    }
+    const row = db.select().from(travelPlaces).where(eq(travelPlaces.id, placeId)).get();
+    if (row === undefined) {
+      throw new Error('Lugar de teste ausente.');
+    }
+    expect(doc(row, db)).toEqual({
+      title: 'Miradouro da Graça',
+      body: 'Lisboa\nPortugal\nVista do fim da tarde',
+    });
+
+    handle.close();
+  });
+
+  it('declara os tipos de viagem sem repetição, com o vínculo e a busca da tabela 3.4', async () => {
+    const registry = createRegistry();
+    const expected = [
+      ['travel_trip', travelTrips, true],
+      ['travel_stop', travelStops, false],
+      ['travel_itinerary_item', travelItineraryItems, false],
+      ['travel_reservation', travelReservations, true],
+      ['travel_budget', travelBudgets, false],
+      ['travel_rate', travelRates, false],
+      ['travel_checklist', travelChecklists, false],
+      ['travel_checklist_item', travelChecklistItems, false],
+      ['travel_checklist_template', travelChecklistTemplates, false],
+      ['travel_checklist_template_item', travelChecklistTemplateItems, false],
+      ['travel_place', travelPlaces, true],
+      ['travel_companion', travelCompanions, false],
+    ] as const;
+    for (const [type, table, linkable] of expected) {
+      const definition = registry.get(type);
+      expect(definition.table).toBe(table);
+      expect(definition.linkable).toBe(linkable);
+      expect(definition.undoable).toBe(true);
+    }
+    expect(registry.findUndoHandler('travel_expense')).toBeDefined();
+    expect(registry.findUndoHandler('travel_photo')).toBeDefined();
+    expect(new Set(registry.types()).size).toBe(registry.types().length);
+    expect(registry.searchableTypes()).toEqual(
+      expect.arrayContaining(['travel_trip', 'travel_reservation', 'travel_place']),
+    );
+    for (const type of [
+      'travel_stop',
+      'travel_itinerary_item',
+      'travel_budget',
+      'travel_rate',
+      'travel_checklist',
+      'travel_checklist_item',
+      'travel_checklist_template',
+      'travel_checklist_template_item',
+      'travel_companion',
+    ]) {
+      expect(registry.get(type).searchDoc).toBeUndefined();
+    }
+    expect(() => {
+      registry.register(registry.get('travel_trip'));
+    }).toThrow(/registrado duas vezes/);
+
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    expect(() => {
+      registry.assertLinkable(handle.db, env.grant.userId, 'travel_place', newId());
+    }).toThrow(NotFoundError);
+    expect(() => {
+      registry.assertLinkable(handle.db, env.grant.userId, 'travel_stop', newId());
+    }).toThrow(ValidationError);
+    handle.close();
+  });
+
+  it('`travel_trip_delete` tem retrato e restaura viagem, filhos, gasto, lançamento, foto e nota', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const handler = handlerFor('travel_trip_delete');
+
+    const before = handler.snapshot(db, userId, graph.tripId);
+    expect(before).toMatchObject({
+      trip: {
+        id: graph.tripId,
+        name: 'Lisboa e Porto 2027',
+        pageId: graph.pageId,
+        coverFileId: graph.photoFileId,
+        deletedAt: null,
+      },
+      stops: [{ id: graph.stopId }],
+      itineraryItems: [{ id: graph.itemId }],
+      reservations: [{ id: graph.reservationId }],
+      expenses: [{ id: graph.expenseId, transactionId: graph.transactionId }],
+      transactions: [{ id: graph.transactionId, deletedAt: null }],
+      photos: [{ id: graph.photoId, fileId: graph.photoFileId }],
+      files: [{ id: graph.photoFileId, deletedAt: null }],
+      budgets: [{ id: graph.budgetId }],
+      checklists: [{ id: graph.checklistId }],
+      checklistItems: [{ id: graph.checklistItemId }],
+      companions: [{ id: graph.companionId }],
+      taggings: [{ id: graph.taggingId }],
+    });
+
+    softDeleteTravelGraph(db, graph, now);
+    const after = handler.snapshot(db, userId, graph.tripId);
+    expect(after).not.toEqual(before);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'travel_trip_delete',
+      entityId: graph.tripId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(travelTrips).where(eq(travelTrips.id, graph.tripId)).get(),
+    ).toMatchObject({
+      deletedAt: null,
+      pageId: graph.pageId,
+      coverFileId: graph.photoFileId,
+      defaultAccountId: graph.accountId,
+    });
+    for (const [table, id] of [
+      [travelStops, graph.stopId],
+      [travelItineraryItems, graph.itemId],
+      [travelReservations, graph.reservationId],
+      [travelExpenses, graph.expenseId],
+      [financeTransactions, graph.transactionId],
+      [travelPhotos, graph.photoId],
+      [files, graph.photoFileId],
+      [travelBudgets, graph.budgetId],
+      [travelChecklists, graph.checklistId],
+      [travelChecklistItems, graph.checklistItemId],
+      [travelCompanions, graph.companionId],
+      [taggings, graph.taggingId],
+    ] as const) {
+      expect(db.select().from(table).where(eq(table.id, id)).get()).toMatchObject({
+        deletedAt: null,
+      });
+    }
+
+    handle.close();
+  });
+
+  it('desfazer a exclusão da viagem responde 409 quando a nota já foi ligada a outra viagem', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const handler = handlerFor('travel_trip_delete');
+    const before = handler.snapshot(db, userId, graph.tripId);
+    softDeleteTravelGraph(db, graph, now);
+    const after = handler.snapshot(db, userId, graph.tripId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'travel_trip_delete',
+      entityId: graph.tripId,
+      before,
+      after,
+    });
+    db.insert(travelTrips)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: newId(),
+        name: 'Porto 2028',
+        pageId: graph.pageId,
+        status: 'dream',
+        timeZone: 'Europe/Lisbon',
+        revision: 1,
+      })
+      .run();
+    expect(() => env.vault.services.activity.undo(env.ctx, activityId)).toThrow(ConflictError);
+
+    expect(
+      db.select().from(travelTrips).where(eq(travelTrips.id, graph.tripId)).get(),
+    ).toMatchObject({ deletedAt: now, pageId: null });
+    expect(
+      db.select().from(travelStops).where(eq(travelStops.id, graph.stopId)).get(),
+    ).toMatchObject({ deletedAt: now });
+
+    handle.close();
+  });
+
+  it('`travel_expense_undo` devolve o gasto e o lançamento', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const handler = handlerFor('travel_expense_delete');
+
+    const before = handler.snapshot(db, userId, graph.expenseId);
+    expect(before).toMatchObject({
+      expense: { id: graph.expenseId, deletedAt: null, brlCents: 257_040 },
+      transaction: { id: graph.transactionId, deletedAt: null, amountCents: 257_040 },
+    });
+
+    db.update(travelExpenses)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(travelExpenses.id, graph.expenseId))
+      .run();
+    db.update(financeTransactions)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(financeTransactions.id, graph.transactionId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.expenseId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'travel_expense_delete',
+      entityId: graph.expenseId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(travelExpenses).where(eq(travelExpenses.id, graph.expenseId)).get(),
+    ).toMatchObject({ deletedAt: null, brlCents: 257_040, transactionId: graph.transactionId });
+    expect(
+      db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.id, graph.transactionId))
+        .get(),
+    ).toMatchObject({ deletedAt: null, amountCents: 257_040, travelExpenseId: graph.expenseId });
+
+    handle.close();
+  });
+
+  it('`travel_photo` devolve o arquivo, a foto e a capa da viagem', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const handler = handlerFor('travel_photo');
+
+    const before = handler.snapshot(db, userId, graph.photoId);
+    expect(before).toMatchObject({
+      photo: { id: graph.photoId, fileId: graph.photoFileId, deletedAt: null },
+      file: { id: graph.photoFileId, deletedAt: null },
+      cover: { tripId: graph.tripId, coverFileId: graph.photoFileId },
+    });
+
+    db.update(travelPhotos)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(travelPhotos.id, graph.photoId))
+      .run();
+    db.update(files)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(files.id, graph.photoFileId))
+      .run();
+    db.update(travelTrips)
+      .set({ coverFileId: null, updatedAt: now })
+      .where(eq(travelTrips.id, graph.tripId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.photoId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'travel_photo',
+      entityId: graph.photoId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(travelPhotos).where(eq(travelPhotos.id, graph.photoId)).get(),
+    ).toMatchObject({ deletedAt: null, fileId: graph.photoFileId });
+    expect(db.select().from(files).where(eq(files.id, graph.photoFileId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+    expect(
+      db.select().from(travelTrips).where(eq(travelTrips.id, graph.tripId)).get(),
+    ).toMatchObject({ coverFileId: graph.photoFileId });
+
+    handle.close();
+  });
+
+  it('`travel_checklist_apply` desfaz a checklist e os itens copiados do modelo', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const checklistId = newId();
+    const firstItemId = newId();
+    const secondItemId = newId();
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const handler = handlerFor('travel_checklist_apply');
+
+    const before = handler.snapshot(db, userId, checklistId);
+    expect(before).toEqual({ checklist: null, items: [] });
+
+    db.insert(travelChecklists)
+      .values({
+        ...stamps,
+        id: checklistId,
+        tripId: graph.tripId,
+        name: 'Antes de sair',
+        position: 1,
+        checkedCount: 0,
+        itemCount: 2,
+        revision: 1,
+      })
+      .run();
+    db.insert(travelChecklistItems)
+      .values([
+        {
+          ...stamps,
+          id: firstItemId,
+          checklistId,
+          title: 'Reservas conferidas',
+          checked: false,
+          position: 0,
+          revision: 1,
+        },
+        {
+          ...stamps,
+          id: secondItemId,
+          checklistId,
+          title: 'Check-in feito',
+          checked: false,
+          position: 1,
+          revision: 1,
+        },
+      ])
+      .run();
+    const after = handler.snapshot(db, userId, checklistId);
+    expect(after).toMatchObject({
+      checklist: { id: checklistId, itemCount: 2, deletedAt: null },
+      items: [{ id: firstItemId }, { id: secondItemId }],
+    });
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'create',
+      entityType: 'travel_checklist_apply',
+      entityId: checklistId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(travelChecklists).where(eq(travelChecklists.id, checklistId)).get(),
+    ).toMatchObject({ deletedAt: now });
+    expect(
+      db
+        .select()
+        .from(travelChecklistItems)
+        .where(eq(travelChecklistItems.checklistId, checklistId))
+        .all(),
+    ).toEqual([
+      expect.objectContaining({ id: firstItemId, deletedAt: now }),
+      expect.objectContaining({ id: secondItemId, deletedAt: now }),
+    ]);
+    expect(
+      db.select().from(travelChecklists).where(eq(travelChecklists.id, graph.checklistId)).get(),
+    ).toMatchObject({ deletedAt: null });
+
+    handle.close();
+  });
+
+  it('`travel_itinerary_move` guarda as ordens antiga e nova e restaura o dia e a posição', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const secondItemId = newId();
+    const thirdItemId = newId();
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    db.insert(travelItineraryItems)
+      .values([
+        {
+          ...stamps,
+          id: secondItemId,
+          tripId: graph.tripId,
+          day: '2027-03-04',
+          position: 1,
+          title: 'Almoço no Mercado',
+          revision: 1,
+        },
+        {
+          ...stamps,
+          id: thirdItemId,
+          tripId: graph.tripId,
+          day: '2027-03-05',
+          position: 0,
+          title: 'Livraria Lello',
+          revision: 1,
+        },
+      ])
+      .run();
+    const handler = handlerFor('travel_itinerary_move');
+
+    const before = handler.snapshot(db, userId, thirdItemId);
+    expect(before).toEqual({
+      itemId: thirdItemId,
+      tripId: graph.tripId,
+      items: [
+        { id: graph.itemId, day: '2027-03-04', position: 0 },
+        { id: secondItemId, day: '2027-03-04', position: 1 },
+        { id: thirdItemId, day: '2027-03-05', position: 0 },
+      ],
+    });
+
+    db.update(travelItineraryItems)
+      .set({ day: '2027-03-04', position: 1, revision: 2, updatedAt: now })
+      .where(eq(travelItineraryItems.id, thirdItemId))
+      .run();
+    db.update(travelItineraryItems)
+      .set({ position: 2, revision: 2, updatedAt: now })
+      .where(eq(travelItineraryItems.id, secondItemId))
+      .run();
+    const after = handler.snapshot(db, userId, thirdItemId);
+    expect(after).toEqual({
+      itemId: thirdItemId,
+      tripId: graph.tripId,
+      items: [
+        { id: graph.itemId, day: '2027-03-04', position: 0 },
+        { id: thirdItemId, day: '2027-03-04', position: 1 },
+        { id: secondItemId, day: '2027-03-04', position: 2 },
+      ],
+    });
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'travel_itinerary_move',
+      entityId: thirdItemId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(travelItineraryItems).where(eq(travelItineraryItems.id, thirdItemId)).get(),
+    ).toMatchObject({ day: '2027-03-05', position: 0 });
+    expect(
+      db.select().from(travelItineraryItems).where(eq(travelItineraryItems.id, secondItemId)).get(),
+    ).toMatchObject({ day: '2027-03-04', position: 1 });
+
+    handle.close();
+  });
+});
+
+interface TravelGraph {
+  readonly accountId: string;
+  readonly categoryId: string;
+  readonly pageId: string;
+  readonly photoFileId: string;
+  readonly personId: string;
+  readonly tagId: string;
+  readonly tripId: string;
+  readonly stopId: string;
+  readonly itemId: string;
+  readonly reservationId: string;
+  readonly expenseId: string;
+  readonly transactionId: string;
+  readonly photoId: string;
+  readonly budgetId: string;
+  readonly checklistId: string;
+  readonly checklistItemId: string;
+  readonly companionId: string;
+  readonly taggingId: string;
+}
+
+function seedTravelGraph(
+  db: CupulaDatabase,
+  options: { userId: string; now: number },
+): TravelGraph {
+  const { userId, now } = options;
+  const graph = {
+    accountId: newId(),
+    categoryId: newId(),
+    pageId: newId(),
+    photoFileId: newId(),
+    personId: newId(),
+    tagId: newId(),
+    tripId: newId(),
+    stopId: newId(),
+    itemId: newId(),
+    reservationId: newId(),
+    expenseId: newId(),
+    transactionId: newId(),
+    photoId: newId(),
+    budgetId: newId(),
+    checklistId: newId(),
+    checklistItemId: newId(),
+    companionId: newId(),
+    taggingId: newId(),
+  };
+  const stamps = { userId, createdAt: now, updatedAt: now };
+  db.insert(financeAccounts)
+    .values({
+      ...stamps,
+      id: graph.accountId,
+      name: 'Conta viagem',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2026-01-01',
+      color: 'teal',
+      position: 0,
+      revision: 1,
+    })
+    .run();
+  db.insert(financeCategories)
+    .values({
+      ...stamps,
+      id: graph.categoryId,
+      name: 'Viagem',
+      kind: 'expense',
+      color: 'teal',
+      position: 0,
+    })
+    .run();
+  db.insert(pages)
+    .values({ ...stamps, id: graph.pageId, title: 'Lisboa e Porto 2027', titleKey: 'lisboa' })
+    .run();
+  db.insert(files)
+    .values({
+      ...stamps,
+      id: graph.photoFileId,
+      storageKey: `photos/${graph.photoFileId}`,
+      sha256: 'c'.repeat(64),
+      mime: 'image/webp',
+      size: 4_096,
+      originalName: 'lisboa.webp',
+    })
+    .run();
+  db.insert(people)
+    .values({
+      ...stamps,
+      id: graph.personId,
+      name: 'Helena Prado',
+      nameKey: 'helena prado',
+      revision: 1,
+    })
+    .run();
+  db.insert(tags)
+    .values({ ...stamps, id: graph.tagId, name: 'Lazer', nameKey: 'lazer' })
+    .run();
+  db.insert(travelTrips)
+    .values({
+      ...stamps,
+      id: graph.tripId,
+      name: 'Lisboa e Porto 2027',
+      coverFileId: graph.photoFileId,
+      pageId: graph.pageId,
+      status: 'planning',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+      timeZone: 'Europe/Lisbon',
+      defaultAccountId: graph.accountId,
+      budgetTotalCents: 120_000,
+      position: 0,
+      revision: 1,
+    })
+    .run();
+  db.insert(travelStops)
+    .values({
+      ...stamps,
+      id: graph.stopId,
+      tripId: graph.tripId,
+      city: 'Lisboa',
+      country: 'Portugal',
+      countryCode: 'PT',
+      startDay: '2027-03-03',
+      endDay: '2027-03-06',
+      timeZone: 'Europe/Lisbon',
+      latE6: 38_722_000,
+      lonE6: -9_139_000,
+      position: 0,
+      revision: 1,
+    })
+    .run();
+  db.insert(travelItineraryItems)
+    .values({
+      ...stamps,
+      id: graph.itemId,
+      tripId: graph.tripId,
+      day: '2027-03-04',
+      position: 0,
+      title: 'Alfama a pé',
+      time: '10:00',
+      place: 'Alfama',
+      note: 'Levar água',
+      revision: 1,
+    })
+    .run();
+  db.insert(travelReservations)
+    .values({
+      ...stamps,
+      id: graph.reservationId,
+      tripId: graph.tripId,
+      type: 'flight',
+      title: 'Voo de ida',
+      startAt: 1_801_000_000_000,
+      endAt: 1_801_003_600_000,
+      timeZone: 'Europe/Lisbon',
+      place: 'Aeroporto de Lisboa',
+      confirmationCode: 'TP7Q2K',
+      amountMinor: 42_000,
+      currency: 'EUR',
+      status: 'confirmed',
+      paid: true,
+      airline: 'TAP Air Portugal',
+      flightNumber: 'TP123',
+      origin: 'GRU',
+      destination: 'LIS',
+      revision: 1,
+    })
+    .run();
+  db.insert(travelExpenses)
+    .values({
+      ...stamps,
+      id: graph.expenseId,
+      tripId: graph.tripId,
+      category: 'transport',
+      description: 'Voo de ida',
+      day: '2027-03-03',
+      amountMinor: 42_000,
+      currency: 'EUR',
+      rateScaled: 612_000_000,
+      rateSource: 'api',
+      rateDay: '2027-03-03',
+      brlCents: 257_040,
+      accountId: graph.accountId,
+      paidByUserId: userId,
+      reservationId: graph.reservationId,
+      revision: 1,
+    })
+    .run();
+  db.insert(financeTransactions)
+    .values({
+      ...stamps,
+      id: graph.transactionId,
+      kind: 'expense',
+      day: '2027-03-03',
+      amountCents: 257_040,
+      accountId: graph.accountId,
+      categoryId: graph.categoryId,
+      description: 'Voo de ida',
+      note: 'Viagem: Lisboa e Porto 2027',
+      status: 'cleared',
+      travelExpenseId: graph.expenseId,
+      revision: 1,
+    })
+    .run();
+  db.update(travelExpenses)
+    .set({ transactionId: graph.transactionId })
+    .where(eq(travelExpenses.id, graph.expenseId))
+    .run();
+  db.insert(travelPhotos)
+    .values({
+      ...stamps,
+      id: graph.photoId,
+      tripId: graph.tripId,
+      fileId: graph.photoFileId,
+      position: 0,
+      caption: 'Miradouro',
+      takenDay: '2027-03-04',
+      revision: 1,
+    })
+    .run();
+  db.insert(travelBudgets)
+    .values({
+      ...stamps,
+      id: graph.budgetId,
+      tripId: graph.tripId,
+      category: 'transport',
+      plannedCents: 120_000,
+      revision: 1,
+    })
+    .run();
+  db.insert(travelChecklists)
+    .values({
+      ...stamps,
+      id: graph.checklistId,
+      tripId: graph.tripId,
+      name: 'Mala',
+      position: 0,
+      checkedCount: 1,
+      itemCount: 1,
+      revision: 1,
+    })
+    .run();
+  db.insert(travelChecklistItems)
+    .values({
+      ...stamps,
+      id: graph.checklistItemId,
+      checklistId: graph.checklistId,
+      title: 'Documentos',
+      checked: true,
+      position: 0,
+      revision: 1,
+    })
+    .run();
+  db.insert(travelCompanions)
+    .values({
+      ...stamps,
+      id: graph.companionId,
+      tripId: graph.tripId,
+      personId: graph.personId,
+      revision: 1,
+    })
+    .run();
+  db.insert(taggings)
+    .values({
+      ...stamps,
+      id: graph.taggingId,
+      tagId: graph.tagId,
+      entityType: 'travel_trip',
+      entityId: graph.tripId,
+    })
+    .run();
+  return graph;
+}
+
+function softDeleteTravelGraph(db: CupulaDatabase, graph: TravelGraph, now: number): void {
+  db.update(travelTrips)
+    .set({ deletedAt: now, updatedAt: now, pageId: null, coverFileId: null, revision: 2 })
+    .where(eq(travelTrips.id, graph.tripId))
+    .run();
+  for (const [table, condition] of [
+    [travelStops, eq(travelStops.tripId, graph.tripId)],
+    [travelItineraryItems, eq(travelItineraryItems.tripId, graph.tripId)],
+    [travelReservations, eq(travelReservations.tripId, graph.tripId)],
+    [travelExpenses, eq(travelExpenses.tripId, graph.tripId)],
+    [travelPhotos, eq(travelPhotos.tripId, graph.tripId)],
+    [travelBudgets, eq(travelBudgets.tripId, graph.tripId)],
+    [travelChecklists, eq(travelChecklists.tripId, graph.tripId)],
+    [travelCompanions, eq(travelCompanions.tripId, graph.tripId)],
+  ] as const) {
+    db.update(table).set({ deletedAt: now, updatedAt: now }).where(condition).run();
+  }
+  db.update(financeTransactions)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(financeTransactions.id, graph.transactionId))
+    .run();
+  db.update(travelChecklistItems)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(travelChecklistItems.checklistId, graph.checklistId))
+    .run();
+  db.update(files)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(files.id, graph.photoFileId))
+    .run();
+  db.update(taggings)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(taggings.id, graph.taggingId))
+    .run();
+}
