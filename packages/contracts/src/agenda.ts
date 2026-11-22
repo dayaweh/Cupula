@@ -11,6 +11,7 @@ import {
 } from './common.ts';
 import { financeCategoryKindSchema, positiveCentsSchema } from './finance.ts';
 import { taskPrioritySchema } from './tasks.ts';
+import { travelReservationTypeSchema, travelStatusSchema } from './travel.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -23,6 +24,7 @@ export const AGENDA_SOURCE_IDS = [
   'finance',
   'projects',
   'people',
+  'travel',
 ] as const;
 export const agendaSourceIdSchema = z.enum(AGENDA_SOURCE_IDS);
 export type AgendaSourceId = z.infer<typeof agendaSourceIdSchema>;
@@ -35,6 +37,9 @@ export const AGENDA_ICONS = [
   'wallet',
   'folder-kanban',
   'users-round',
+  'plane',
+  'ticket',
+  'map-pin',
 ] as const;
 export const agendaIconSchema = z.enum(AGENDA_ICONS);
 export type AgendaIconName = z.infer<typeof agendaIconSchema>;
@@ -48,6 +53,9 @@ export const AGENDA_KINDS = [
   'bill',
   'project',
   'person',
+  'trip',
+  'trip_reservation',
+  'trip_item',
 ] as const;
 export const agendaKindSchema = z.enum(AGENDA_KINDS);
 export type AgendaKind = z.infer<typeof agendaKindSchema>;
@@ -134,6 +142,14 @@ export const agendaOccurrenceMetaSchema = z.object({
   age: z.int().min(0).optional(),
   dateId: idSchema.optional(),
   label: z.string().max(LIMITS.personDateLabel).optional(),
+  tripId: idSchema.optional(),
+  tripName: z.string().max(LIMITS.travelTripName).optional(),
+  tripStatus: travelStatusSchema.optional(),
+  reservationId: idSchema.optional(),
+  reservationType: travelReservationTypeSchema.optional(),
+  place: z.string().max(LIMITS.travelReservationPlace).optional(),
+  confirmationCode: z.string().max(LIMITS.travelConfirmationCode).optional(),
+  itemId: idSchema.optional(),
 });
 export type AgendaOccurrenceMeta = z.infer<typeof agendaOccurrenceMetaSchema>;
 

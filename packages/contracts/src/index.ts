@@ -32,3 +32,6 @@ export * from './projects.ts';
 export * from './people.ts';
 export * from './circles.ts';
 export * from './people-import.ts';
+export * from './travel-geo.ts';
+export * from './travel-money.ts';
+export * from './travel.ts';

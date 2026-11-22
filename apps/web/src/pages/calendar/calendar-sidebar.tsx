@@ -42,6 +42,7 @@ import {
   ListChecks,
   Palette,
   Pencil,
+  Plane,
   Plus,
   Sprout,
   SquareCheck,
@@ -86,6 +87,7 @@ export const SOURCE_ICON: Readonly<Record<AgendaSourceId, LucideIcon>> = {
   finance: Wallet,
   projects: FolderKanban,
   people: UsersRound,
+  travel: Plane,
 };
 
 export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
@@ -97,6 +99,7 @@ export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
   finance: 'finance',
   projects: 'projects',
   people: 'people',
+  travel: 'travel',
 };
 
 export const SOURCE_LABEL_KEY = {
@@ -108,6 +111,7 @@ export const SOURCE_LABEL_KEY = {
   finance: 'finance.calendar.source',
   projects: 'projetos.calendar.sourceProjects',
   people: 'people.calendar.source',
+  travel: 'travel.agenda.source',
 } as const satisfies Record<AgendaSourceId, MessageKey>;
 
 const SOURCE_IDS: readonly AgendaSourceId[] = [
@@ -119,6 +123,7 @@ const SOURCE_IDS: readonly AgendaSourceId[] = [
   'finance',
   'projects',
   'people',
+  'travel',
 ];
 
 export interface CalendarGoogleSidebar {

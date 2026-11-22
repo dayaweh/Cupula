@@ -531,6 +531,9 @@ const KIND_SOURCE: Readonly<Record<AgendaKind, AgendaSourceId>> = {
   bill: 'finance',
   project: 'projects',
   person: 'people',
+  trip: 'travel',
+  trip_reservation: 'travel',
+  trip_item: 'travel',
 };
 
 export function CalendarGridSkeleton({ label }: { label: string }) {

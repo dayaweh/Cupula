@@ -54,6 +54,11 @@ const calendarFields = {
 export const calendarSettingsSchema = z.strictObject(calendarFields);
 export type CalendarSettings = z.infer<typeof calendarSettingsSchema>;
 
+export const onlineSettingsSchema = z.strictObject({
+  enabled: z.boolean(),
+});
+export type OnlineSettings = z.infer<typeof onlineSettingsSchema>;
+
 export const settingsSchema = z.strictObject({
   theme: themeSchema,
   density: densitySchema,
@@ -61,6 +66,7 @@ export const settingsSchema = z.strictObject({
   autoLockMinutes: autoLockMinutesSchema,
   backup: backupSettingsSchema,
   calendar: calendarSettingsSchema,
+  online: onlineSettingsSchema.default({ enabled: true }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -86,6 +92,11 @@ export const settingsPatchSchema = z.strictObject({
       habitsInGrid: z.boolean().optional(),
     })
     .optional(),
+  online: z
+    .strictObject({
+      enabled: z.boolean(),
+    })
+    .optional(),
   password: passwordInputSchema.optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
@@ -103,4 +114,5 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
     timeZone: null,
     habitsInGrid: false,
   }),
+  online: Object.freeze({ enabled: true }),
 });

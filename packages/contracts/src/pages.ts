@@ -41,5 +41,9 @@ export const pageAttachedSchema = z.object({
   financeRecurrences: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   project: pageAttachedProjectSchema.nullable().default(null),
   person: pageAttachedPersonSchema.nullable().optional(),
+  travelTrip: z
+    .object({ id: idSchema, name: z.string().max(120) })
+    .nullable()
+    .optional(),
 });
 export type PageAttached = z.infer<typeof pageAttachedSchema>;

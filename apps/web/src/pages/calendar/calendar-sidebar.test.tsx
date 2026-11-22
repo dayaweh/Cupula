@@ -228,6 +228,24 @@ describe('barra lateral: fontes do feed (fase 5, decisão 15)', () => {
 
     expect(screen.getByRole('checkbox', { name: 'Pessoas' })).not.toBeChecked();
   });
+
+  it('a fonte "Viagens" nasce ligada e alterna pela barra lateral (fase 8, I1)', async () => {
+    const user = userEvent.setup();
+    const onToggleSource = vi.fn();
+    renderSidebar({ onToggleSource });
+
+    const travel = screen.getByRole('checkbox', { name: 'Viagens' });
+    expect(travel).toBeChecked();
+
+    await user.click(travel);
+    expect(onToggleSource).toHaveBeenCalledWith('travel');
+  });
+
+  it('fonte "Viagens" desligada nas preferências aparece desmarcada', () => {
+    renderSidebar({ hiddenSources: ['travel'] });
+
+    expect(screen.getByRole('checkbox', { name: 'Viagens' })).not.toBeChecked();
+  });
 });
 
 describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {

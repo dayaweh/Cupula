@@ -125,6 +125,21 @@ const ENTITY_LABELS = {
   person_import: 'people.activity.personImport',
   person_import_undo: 'people.activity.personImportUndo',
   person_import_batch: 'people.activity.personImportBatch',
+  travel_trip: 'travel.activity.trip',
+  travel_trip_delete: 'travel.activity.tripDelete',
+  travel_itinerary_move: 'travel.activity.itineraryMove',
+  travel_reservation_delete: 'travel.activity.reservationDelete',
+  travel_expense: 'travel.activity.expense',
+  travel_expense_delete: 'travel.activity.expenseDelete',
+  travel_budget: 'travel.activity.budget',
+  travel_rate_manual: 'travel.activity.rateManual',
+  travel_checklist: 'travel.activity.checklist',
+  travel_checklist_apply: 'travel.activity.checklistApply',
+  travel_checklist_item_task: 'travel.activity.checklistItemTask',
+  travel_photo: 'travel.activity.photo',
+  travel_cover: 'travel.activity.cover',
+  travel_place: 'travel.activity.place',
+  travel_companion: 'travel.activity.companion',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
 
 function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {

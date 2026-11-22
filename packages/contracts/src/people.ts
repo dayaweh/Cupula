@@ -16,6 +16,7 @@ import {
 } from './common.ts';
 import { eventSummarySchema } from './events.ts';
 import { taskSummarySchema } from './tasks.ts';
+import { travelTripRefSchema } from './travel.ts';
 
 export const PERSON_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -446,6 +447,7 @@ export const personDetailSchema = personSummarySchema.extend({
   updatedAt: timestampSchema,
   recentTasks: z.array(taskSummarySchema).max(PERSON_DETAIL_RECENT),
   recentEvents: z.array(eventSummarySchema).max(PERSON_DETAIL_RECENT),
+  trips: z.array(travelTripRefSchema).max(LIMITS.travelTrips).optional(),
 });
 export type PersonDetail = z.infer<typeof personDetailSchema>;
 

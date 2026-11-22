@@ -15,7 +15,10 @@ import {
   FolderKanban,
   Globe,
   ListChecks,
+  MapPin,
+  Plane,
   SquareCheck,
+  Ticket,
   UsersRound,
   Wallet,
   type LucideIcon,
@@ -45,6 +48,9 @@ const ICON_BY_NAME = {
   wallet: Wallet,
   'folder-kanban': FolderKanban,
   'users-round': UsersRound,
+  plane: Plane,
+  ticket: Ticket,
+  'map-pin': MapPin,
 } as const satisfies Record<AgendaIconName, LucideIcon>;
 
 const KIND_LABEL_KEY = {
@@ -56,6 +62,9 @@ const KIND_LABEL_KEY = {
   bill: 'finance.calendar.kind',
   project: 'projetos.calendar.kindProject',
   person: 'people.calendar.kindPerson',
+  trip: 'travel.agenda.kindTrip',
+  trip_reservation: 'travel.agenda.kindReservation',
+  trip_item: 'travel.agenda.kindItem',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 const COUNT_KEY = {
@@ -67,6 +76,9 @@ const COUNT_KEY = {
   bill: 'finance.calendar.count',
   project: 'projetos.calendar.countProject',
   person: 'people.calendar.count',
+  trip: 'travel.agenda.countTrip',
+  trip_reservation: 'travel.agenda.countReservation',
+  trip_item: 'travel.agenda.countItem',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 function kindLabel(occurrence: AgendaOccurrence, t: Translate): string {

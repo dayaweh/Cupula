@@ -171,6 +171,21 @@ export function occurrenceDestination(occurrence: AgendaOccurrence, day: string)
       const personId = occurrence.meta.personId ?? occurrence.id;
       return `/pessoas/${encodeURIComponent(personId)}?aba=datas`;
     }
+    case 'trip': {
+      const tripId = occurrence.meta.tripId ?? occurrence.id;
+      return `/viagens/${encodeURIComponent(tripId)}`;
+    }
+    case 'trip_reservation': {
+      const tripId = occurrence.meta.tripId;
+      if (tripId === undefined) return null;
+      const reservationId = occurrence.meta.reservationId ?? occurrence.id;
+      return `/viagens/${encodeURIComponent(tripId)}?aba=reservas&reserva=${encodeURIComponent(reservationId)}`;
+    }
+    case 'trip_item': {
+      const tripId = occurrence.meta.tripId;
+      if (tripId === undefined) return null;
+      return `/viagens/${encodeURIComponent(tripId)}?aba=roteiro&dia=${encodeURIComponent(day)}`;
+    }
   }
 }
 

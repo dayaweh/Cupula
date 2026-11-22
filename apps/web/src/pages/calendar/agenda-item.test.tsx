@@ -599,6 +599,74 @@ describe('marcador de pessoa (fase 7, 2.5 e 7.12)', () => {
   });
 });
 
+describe('fonte Viagens (fase 8, I1)', () => {
+  const trip: AgendaOccurrence = {
+    kind: 'trip',
+    id: '0199c0de-0000-7000-8000-0000000000f1',
+    occurrenceAt: Date.UTC(2027, 2, 3),
+    title: 'Lisboa e Porto 2027',
+    start: Date.UTC(2027, 2, 3),
+    end: Date.UTC(2027, 2, 10),
+    allDay: true,
+    timeZone: LISBOA,
+    palette: 'teal',
+    icon: 'plane',
+    sourceId: null,
+    navigable: true,
+    meta: { tripId: '0199c0de-0000-7000-8000-0000000000f1', tripName: 'Lisboa e Porto 2027' },
+  };
+
+  it('a faixa da viagem é dia inteiro, turquesa, com o avião e o tipo viagem', () => {
+    render(<AgendaItem occurrence={trip} displayTimeZone={SP} />);
+
+    const item = screen.getByRole('button', {
+      name: 'dia inteiro, Lisboa e Porto 2027, viagem',
+    });
+    expect(item).toHaveAttribute('data-kind', 'trip');
+    expect(item).toHaveAttribute('data-icon', 'plane');
+    expect(item).toHaveAttribute('data-palette', 'teal');
+    expect(item).toHaveAttribute('data-area', 'travel');
+    expect(within(item).getByText('Lisboa e Porto 2027')).toBeInTheDocument();
+    expect(agendaSummary([trip], t)).toBe('1 viagem');
+  });
+
+  it('a reserva e o item do roteiro têm tipo e contagem próprios', () => {
+    const reservation: AgendaOccurrence = {
+      ...trip,
+      kind: 'trip_reservation',
+      id: '0199c0de-0000-7000-8000-0000000000f2',
+      title: 'Voo TP1234 · Lisboa',
+      start: Date.UTC(2027, 2, 3, 21, 40),
+      end: Date.UTC(2027, 2, 4, 6, 30),
+      allDay: false,
+      icon: 'ticket',
+      meta: {
+        tripId: trip.id,
+        reservationId: '0199c0de-0000-7000-8000-0000000000f2',
+        reservationType: 'flight',
+      },
+    };
+    const item: AgendaOccurrence = {
+      ...trip,
+      kind: 'trip_item',
+      id: '0199c0de-0000-7000-8000-0000000000f3',
+      title: 'Torre de Belém',
+      start: Date.UTC(2027, 2, 4, 9, 30),
+      end: Date.UTC(2027, 2, 4, 10, 30),
+      allDay: false,
+      icon: 'map-pin',
+      meta: { tripId: trip.id, itemId: '0199c0de-0000-7000-8000-0000000000f3' },
+    };
+    expect(agendaItemLabel({ occurrence: reservation, displayTimeZone: SP, t })).toContain(
+      'Voo TP1234 · Lisboa, reserva',
+    );
+    expect(agendaItemLabel({ occurrence: item, displayTimeZone: SP, t })).toContain(
+      'Torre de Belém, item de roteiro',
+    );
+    expect(agendaSummary([reservation, item], t)).toBe('1 reserva, 1 item de roteiro');
+  });
+});
+
 describe('ação do vencimento (fase 5, I1)', () => {
   it('confirma o lançamento previsto pelo clear', async () => {
     const user = userEvent.setup();

@@ -113,6 +113,55 @@ describe('destino do item do feed', () => {
     ).toBe('/pessoas/0199c0de-0000-7000-8000-0000000000e1?aba=datas');
   });
 
+  it('a viagem abre a viagem, a reserva e o roteiro na aba certa (fase 8, I1)', () => {
+    const trip: AgendaOccurrence = {
+      ...REMINDER,
+      kind: 'trip',
+      id: '0199c0de-0000-7000-8000-0000000000f1',
+      title: 'Lisboa e Porto 2027',
+      allDay: true,
+      palette: 'teal',
+      icon: 'plane',
+      meta: { tripId: '0199c0de-0000-7000-8000-0000000000f1' },
+    };
+    expect(occurrenceDestination(trip, '2026-11-15')).toBe(
+      '/viagens/0199c0de-0000-7000-8000-0000000000f1',
+    );
+    expect(
+      occurrenceDestination(
+        {
+          ...trip,
+          kind: 'trip_reservation',
+          icon: 'ticket',
+          allDay: false,
+          meta: {
+            tripId: trip.id,
+            reservationId: '0199c0de-0000-7000-8000-0000000000f2',
+            reservationType: 'flight',
+          },
+        },
+        '2026-11-15',
+      ),
+    ).toBe(
+      '/viagens/0199c0de-0000-7000-8000-0000000000f1?aba=reservas&reserva=0199c0de-0000-7000-8000-0000000000f2',
+    );
+    expect(
+      occurrenceDestination(
+        {
+          ...trip,
+          kind: 'trip_item',
+          icon: 'map-pin',
+          allDay: false,
+          meta: { tripId: trip.id, itemId: '0199c0de-0000-7000-8000-0000000000f3' },
+        },
+        '2026-11-15',
+      ),
+    ).toBe('/viagens/0199c0de-0000-7000-8000-0000000000f1?aba=roteiro&dia=2026-11-15');
+    expect(occurrenceDestination({ ...trip, meta: { tripName: 'Sem origem' } }, '2026-11-15')).toBe(
+      '/viagens/0199c0de-0000-7000-8000-0000000000f1',
+    );
+  });
+
   it('o vencimento leva ao cartão, à recorrência ou à conta (fase 5, I1)', () => {
     const base: AgendaOccurrence = {
       ...REMINDER,

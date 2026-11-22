@@ -32,6 +32,7 @@ describe('feed da agenda — listas fechadas', () => {
       'finance',
       'projects',
       'people',
+      'travel',
     ]);
     expect(AGENDA_ICONS).toEqual([
       'calendar-days',
@@ -41,6 +42,9 @@ describe('feed da agenda — listas fechadas', () => {
       'wallet',
       'folder-kanban',
       'users-round',
+      'plane',
+      'ticket',
+      'map-pin',
     ]);
     expect(AGENDA_KINDS).toEqual([
       'event',
@@ -51,6 +55,9 @@ describe('feed da agenda — listas fechadas', () => {
       'bill',
       'project',
       'person',
+      'trip',
+      'trip_reservation',
+      'trip_item',
     ]);
     expect(AGENDA_LIMITS).toMatchObject({
       windowDays: 62,

@@ -427,6 +427,16 @@ export const financeCategoryOrderInputSchema = z.strictObject({
 });
 export type FinanceCategoryOrderInput = z.infer<typeof financeCategoryOrderInputSchema>;
 
+export const travelTransactionBadgeSchema = z.object({
+  tripId: idSchema,
+  tripName: z.string().max(LIMITS.travelTripName),
+  expenseId: idSchema,
+  amountMinor: z.int().min(1),
+  currency: z.string().length(3),
+  rateScaled: z.int().min(1),
+});
+export type TravelTransactionBadge = z.infer<typeof travelTransactionBadgeSchema>;
+
 export const financeTransactionSchema = z.object({
   id: idSchema,
   kind: financeTransactionKindSchema,
@@ -448,6 +458,8 @@ export const financeTransactionSchema = z.object({
   importBatchId: idSchema.nullable(),
   autoClear: z.boolean(),
   pageId: idSchema.nullable(),
+  travelExpenseId: idSchema.nullable().optional(),
+  travel: travelTransactionBadgeSchema.nullable().optional(),
   revision: z.int(),
   tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity),
   attachmentCount: z.int().min(0).max(LIMITS.financeAttachmentsPerTransaction),
@@ -477,6 +489,11 @@ const transactionFilterFields = {
   status: financeStatusSchema.optional(),
   kind: financeTransactionKindSchema.optional(),
   q: singleLineText(LIMITS.searchQuery).optional(),
+  travel: z
+    .enum(['0', '1'])
+    .transform((value) => value === '1')
+    .optional(),
+  travelTripId: idSchema.optional(),
 };
 
 function transactionWindowIssues(from: string, to: string): string[] {

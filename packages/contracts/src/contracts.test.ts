@@ -280,7 +280,7 @@ describe('settings', () => {
 });
 
 describe('lembretes', () => {
-  it('a fonte do lembrete ganha project, no fim (fase 6, I5)', () => {
+  it('a fonte do lembrete ganha project, no fim (fase 6, I5) e travel_reservation (fase 8)', () => {
     expect(REMINDER_SOURCES).toEqual([
       'standalone',
       'page',
@@ -293,10 +293,12 @@ describe('lembretes', () => {
       'person_birthday',
       'person_date',
       'person_cadence',
+      'travel_reservation',
     ]);
     expect(reminderSourceSchema.safeParse('project').success).toBe(true);
     expect(reminderSourceSchema.safeParse('project_milestone').success).toBe(false);
     expect(reminderListQuerySchema.safeParse({ source: 'project' }).success).toBe(true);
+    expect(reminderSourceSchema.safeParse('travel_reservation').success).toBe(true);
   });
 
   it('as fontes de Pessoas entram no sino (fase 7, 3.2)', () => {
@@ -382,7 +384,7 @@ describe('erros', () => {
 });
 
 describe('tetos da fase 6 e fonte escondível (5.7 e 3.2)', () => {
-  it('LIMITS mantém os tetos de projeto e a agenda sobe para oito fontes e sete ícones', () => {
+  it('LIMITS mantém os tetos de projeto e a agenda sobe para nove fontes, onze tipos e dez ícones', () => {
     expect(LIMITS).toMatchObject({
       cupolaName: 80,
       projectName: 120,
@@ -397,8 +399,9 @@ describe('tetos da fase 6 e fonte escondível (5.7 e 3.2)', () => {
       projectTasks: 1_000,
       projectBlockMinutesMin: 5,
       projectBlockMinutesMax: 480,
-      agendaSources: 8,
-      agendaIcons: 7,
+      agendaSources: 9,
+      agendaKinds: 11,
+      agendaIcons: 10,
     });
   });
 

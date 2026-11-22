@@ -88,6 +88,21 @@ export const ACTIVITY_ENTITY_TYPES = [
   'person_import',
   'person_import_undo',
   'person_import_batch',
+  'travel_trip',
+  'travel_trip_delete',
+  'travel_itinerary_move',
+  'travel_reservation_delete',
+  'travel_expense',
+  'travel_expense_delete',
+  'travel_budget',
+  'travel_rate_manual',
+  'travel_checklist',
+  'travel_checklist_apply',
+  'travel_checklist_item_task',
+  'travel_photo',
+  'travel_cover',
+  'travel_place',
+  'travel_companion',
 ] as const;
 export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 
