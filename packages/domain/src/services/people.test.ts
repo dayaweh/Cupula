@@ -2,10 +2,20 @@ import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { eventPeople, events, newId, people, searchIndex, taskPeople, users } from '@cupula/db';
+import {
+  eventPeople,
+  events,
+  newId,
+  people,
+  personDates,
+  personInteractions,
+  searchIndex,
+  taskPeople,
+  users,
+} from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
-import { PERSON_PHOTO_MAX_BYTES } from '@cupula/contracts';
+import { LIMITS, PERSON_PHOTO_MAX_BYTES } from '@cupula/contracts';
 import { DEFAULT_TIME_ZONE, addDays, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import { silentLogger, userCtx } from '../ctx.ts';
@@ -151,6 +161,81 @@ describe('pessoa: CRUD, revisão e dono', () => {
 
     const updated = fixture.people.update(fixture.ctx, created.id, 1, { name: 'Helena P.' });
     expect(updated).toMatchObject({ name: 'Helena P.', revision: 2 });
+  });
+
+  it('recusa a criação acima do teto de 5 000 pessoas', () => {
+    const now = fixture.env.clock.now();
+    const rows = Array.from({ length: LIMITS.people }, (_, index) => ({
+      id: newId(),
+      userId: fixture.ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name: `Pessoa ${String(index)}`,
+      nameKey: `pessoa ${String(index)}`,
+      revision: 1,
+    }));
+    for (let index = 0; index < rows.length; index += 500) {
+      fixture.handle.db
+        .insert(people)
+        .values(rows.slice(index, index + 500))
+        .run();
+    }
+
+    expect(() => fixture.people.create(fixture.ctx, { name: 'Excedente' })).toThrow(ConflictError);
+  });
+
+  it('recusa a 51ª data e a 1.001ª interação', () => {
+    const created = fixture.people.create(fixture.ctx, { name: 'Helena' });
+    const now = fixture.env.clock.now();
+    fixture.handle.db
+      .insert(personDates)
+      .values(
+        Array.from({ length: LIMITS.personDates }, (_, index) => ({
+          id: newId(),
+          userId: fixture.ctx.userId,
+          createdAt: now,
+          updatedAt: now,
+          personId: created.id,
+          label: `Data ${String(index)}`,
+          month: 1,
+          day: 1,
+          yearly: true,
+          revision: 1,
+        })),
+      )
+      .run();
+    expect(() =>
+      fixture.people.addDate(fixture.ctx, created.id, {
+        label: 'Data demais',
+        month: 1,
+        day: 1,
+        yearly: true,
+      }),
+    ).toThrow(ConflictError);
+
+    fixture.handle.db
+      .insert(personInteractions)
+      .values(
+        Array.from({ length: LIMITS.personInteractions }, (_, index) => ({
+          id: newId(),
+          userId: fixture.ctx.userId,
+          createdAt: now,
+          updatedAt: now,
+          personId: created.id,
+          kind: 'call' as const,
+          occurredOn: '2026-01-02',
+          summary: `Ligação ${String(index)}`,
+          revision: 1,
+        })),
+      )
+      .run();
+    expect(() =>
+      fixture.people.addInteraction(fixture.ctx, created.id, {
+        kind: 'call',
+        occurredOn: '2026-01-02',
+        summary: 'Interação demais',
+      }),
+    ).toThrow(ConflictError);
   });
 
   it('recusa revisão vencida com 409 e detalhes da revisão atual', () => {
@@ -822,6 +907,31 @@ describe('pessoa: cadência e "a contatar"', () => {
     expect(list.items[0]?.nextDueDay).toBe(addDays(today(), -4));
     expect(list.items[1]?.nextDueDay).toBe(addDays(today(), -2));
     expect(list.nextCursor).toBeNull();
+  });
+
+  it('"a contatar" traz círculos, tags e último contato de quem venceu', () => {
+    const circle = fixture.circles.list(fixture.ctx).items[0];
+    const tag = fixture.tags.create(fixture.ctx, { name: 'Bairro' });
+    const created = fixture.people.create(fixture.ctx, {
+      name: 'Ana',
+      contactEveryDays: 3,
+      circleIds: circle === undefined ? [] : [circle.id],
+      tagIds: [tag.id],
+    });
+    fixture.people.addInteraction(fixture.ctx, created.id, {
+      kind: 'call',
+      occurredOn: addDays(today(), -10),
+      summary: 'Ligação',
+    });
+
+    const items = fixture.people.toContact(fixture.ctx).items;
+    expect(items.map((item) => item.id)).toEqual([created.id]);
+    expect(items[0]?.circles.map((item) => item.name)).toEqual(
+      circle === undefined ? [] : [circle.name],
+    );
+    expect(items[0]?.tagIds).toEqual([tag.id]);
+    expect(items[0]?.lastContactDay).toBe(addDays(today(), -10));
+    expect(items[0]?.nextDueDay).toBe(addDays(today(), -7));
   });
 });
 

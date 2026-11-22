@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import {
   LIMITS,
@@ -98,7 +98,7 @@ import type { ContactEvent, DerivedMeeting } from '../people/contact.ts';
 import { ageOn, nextBirthday } from '../people/dates.ts';
 import { nextBirthdays, toContactOrder } from '../people/overview.ts';
 import type { OverviewPerson } from '../people/overview.ts';
-import { toJsonObject } from '../registry.ts';
+import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { replacePersonCircles } from './circles.ts';
 import { detectMime, imageDimensions, sanitizeFileName } from './file-type.ts';
@@ -112,6 +112,7 @@ export const PERSON_DATE_DELETE_TYPE = 'person_date_delete';
 export const CONTACTED_SUMMARY = 'Falei com ela';
 
 const CONFLICT_MESSAGE = 'A pessoa mudou em outra aba. Recarregue antes de salvar.';
+const PEOPLE_LIMIT_MESSAGE = `O limite de ${String(LIMITS.people)} pessoas foi atingido.`;
 const NAME_MESSAGE = 'Nome da pessoa inválido.';
 const NICKNAME_MESSAGE = 'Apelido inválido.';
 const COMPANY_MESSAGE = 'Empresa inválida.';
@@ -154,6 +155,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[+()\-.\s\d]+$/;
 const MONTH_DAYS = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 const DERIVED_MEETING_LIMIT = 1_000;
+const LAST_CONTACT_WIDE = 1_000;
 const DUE_NULL_KEY = '9999-12-31';
 
 type PersonReminderItem = 'person_birthday' | 'person_date' | 'person_cadence';
@@ -433,7 +435,44 @@ function isAfterDescKey(
   return item.id < cursor.id;
 }
 
-function birthdayOf(row: PersonRow): BirthdayValue | null {
+type SummaryPersonRow = Pick<
+  PersonRow,
+  | 'id'
+  | 'name'
+  | 'nameKey'
+  | 'nickname'
+  | 'photoFileId'
+  | 'company'
+  | 'role'
+  | 'lifeAreaId'
+  | 'birthMonth'
+  | 'birthDay'
+  | 'birthYear'
+  | 'contactEveryDays'
+  | 'cadenceStartedDay'
+  | 'contactSnoozedUntil'
+  | 'revision'
+>;
+
+const SUMMARY_COLUMNS = {
+  id: people.id,
+  name: people.name,
+  nameKey: people.nameKey,
+  nickname: people.nickname,
+  photoFileId: people.photoFileId,
+  company: people.company,
+  role: people.role,
+  lifeAreaId: people.lifeAreaId,
+  birthMonth: people.birthMonth,
+  birthDay: people.birthDay,
+  birthYear: people.birthYear,
+  contactEveryDays: people.contactEveryDays,
+  cadenceStartedDay: people.cadenceStartedDay,
+  contactSnoozedUntil: people.contactSnoozedUntil,
+  revision: people.revision,
+} as const;
+
+function birthdayOf(row: SummaryPersonRow): BirthdayValue | null {
   if (row.birthMonth === null || row.birthDay === null) {
     return null;
   }
@@ -571,16 +610,6 @@ function compareListed(sort: PersonSort, left: ListedKey, right: ListedKey): num
   return left.id < right.id ? -1 : 1;
 }
 
-function sortKeyOf(sort: PersonSort, summary: PersonSummary, nameKey: string): string {
-  if (sort === 'lastContact') {
-    return summary.lastContactDay ?? '';
-  }
-  if (sort === 'due') {
-    return summary.nextDueDay ?? DUE_NULL_KEY;
-  }
-  return nameKey;
-}
-
 export function createPeopleService(core: Core): PeopleService {
   const { db, registry } = core;
   if (registry.findUndoHandler(PERSON_INTERACTION_DELETE_TYPE) === undefined) {
@@ -606,9 +635,9 @@ export function createPeopleService(core: Core): PeopleService {
     return row;
   }
 
-  function livePersonRows(ctx: Ctx): PersonRow[] {
+  function livePersonRows(ctx: Ctx): SummaryPersonRow[] {
     return db
-      .select()
+      .select(SUMMARY_COLUMNS)
       .from(people)
       .where(scoped(people, ctx.userId))
       .orderBy(asc(people.nameKey), asc(people.id))
@@ -681,28 +710,32 @@ export function createPeopleService(core: Core): PeopleService {
     const now = ctx.now();
     const timeZone = userTimeZone(db, ctx.userId);
     const today = formatDay(now, timeZone);
+    const wide = personIds.length > LAST_CONTACT_WIDE;
+    const interactionScope = wide
+      ? scoped(personInteractions, ctx.userId)
+      : and(
+          scoped(personInteractions, ctx.userId),
+          inArray(personInteractions.personId, personIds),
+        );
     const interactions = db
       .select({
         personId: personInteractions.personId,
         day: sql<string>`max(${personInteractions.occurredOn})`,
       })
       .from(personInteractions)
-      .where(
-        and(
-          scoped(personInteractions, ctx.userId),
-          inArray(personInteractions.personId, personIds),
-        ),
-      )
+      .where(interactionScope)
       .groupBy(personInteractions.personId)
       .all();
+    const eventScope = wide
+      ? scoped(eventPeople, ctx.userId)
+      : and(scoped(eventPeople, ctx.userId), inArray(eventPeople.personId, personIds));
     const eventDays = db
       .select({ personId: eventPeople.personId, startedAt: sql<number>`max(${events.startAt})` })
       .from(eventPeople)
       .innerJoin(events, and(eq(events.id, eventPeople.eventId), isNull(events.deletedAt)))
       .where(
         and(
-          scoped(eventPeople, ctx.userId),
-          inArray(eventPeople.personId, personIds),
+          eventScope,
           eq(events.origin, 'local'),
           isNull(events.rrule),
           ne(events.status, 'cancelled'),
@@ -738,7 +771,7 @@ export function createPeopleService(core: Core): PeopleService {
     };
   }
 
-  function toSummary(row: PersonRow, extras: SummaryExtras, today: string): PersonSummary {
+  function toSummary(row: SummaryPersonRow, extras: SummaryExtras, today: string): PersonSummary {
     const birthday = birthdayOf(row);
     const lastContact = extras.lastContact.get(row.id) ?? null;
     const cadence = cadenceState(
@@ -836,9 +869,14 @@ export function createPeopleService(core: Core): PeopleService {
     const mentions = db
       .select({ total: sql<number>`count(*)` })
       .from(links)
+      .innerJoin(
+        pages,
+        and(eq(pages.id, links.sourceId), eq(pages.userId, ctx.userId), isNull(pages.cupolaId)),
+      )
       .where(
         and(
           scoped(links, ctx.userId),
+          eq(links.sourceType, 'page'),
           eq(links.targetType, 'person'),
           eq(links.targetId, personId),
           eq(links.relation, 'mentions'),
@@ -848,10 +886,19 @@ export function createPeopleService(core: Core): PeopleService {
     const notes = db
       .select({ total: sql<number>`count(distinct ${links.sourceId})` })
       .from(links)
-      .innerJoin(pages, and(eq(pages.id, links.sourceId), isNull(pages.deletedAt)))
+      .innerJoin(
+        pages,
+        and(
+          eq(pages.id, links.sourceId),
+          eq(pages.userId, ctx.userId),
+          isNull(pages.cupolaId),
+          isNull(pages.deletedAt),
+        ),
+      )
       .where(
         and(
           scoped(links, ctx.userId),
+          eq(links.sourceType, 'page'),
           eq(links.targetType, 'person'),
           eq(links.targetId, personId),
           eq(links.relation, 'mentions'),
@@ -1377,7 +1424,7 @@ export function createPeopleService(core: Core): PeopleService {
     }
   }
 
-  function overviewSource(rows: readonly PersonRow[], summaries: readonly PersonSummary[]) {
+  function overviewSource(rows: readonly SummaryPersonRow[], summaries: readonly PersonSummary[]) {
     const byId = new Map(rows.map((row) => [row.id, row]));
     return summaries.map((summary): OverviewPerson => {
       const row = byId.get(summary.id);
@@ -1409,9 +1456,14 @@ export function createPeopleService(core: Core): PeopleService {
     const mentions = db
       .select({ total: sql<number>`count(*)` })
       .from(links)
+      .innerJoin(
+        pages,
+        and(eq(pages.id, links.sourceId), eq(pages.userId, ctx.userId), isNull(pages.cupolaId)),
+      )
       .where(
         and(
           scoped(links, ctx.userId),
+          eq(links.sourceType, 'page'),
           eq(links.targetType, 'person'),
           eq(links.targetId, id),
           eq(links.relation, 'mentions'),
@@ -1421,10 +1473,19 @@ export function createPeopleService(core: Core): PeopleService {
     const notes = db
       .select({ total: sql<number>`count(distinct ${links.sourceId})` })
       .from(links)
-      .innerJoin(pages, and(eq(pages.id, links.sourceId), isNull(pages.deletedAt)))
+      .innerJoin(
+        pages,
+        and(
+          eq(pages.id, links.sourceId),
+          eq(pages.userId, ctx.userId),
+          isNull(pages.cupolaId),
+          isNull(pages.deletedAt),
+        ),
+      )
       .where(
         and(
           scoped(links, ctx.userId),
+          eq(links.sourceType, 'page'),
           eq(links.targetType, 'person'),
           eq(links.targetId, id),
           eq(links.relation, 'mentions'),
@@ -1543,7 +1604,15 @@ export function createPeopleService(core: Core): PeopleService {
         updatedAt: pages.updatedAt,
       })
       .from(links)
-      .innerJoin(pages, and(eq(pages.id, links.sourceId), isNull(pages.deletedAt)))
+      .innerJoin(
+        pages,
+        and(
+          eq(pages.id, links.sourceId),
+          eq(pages.userId, ctx.userId),
+          isNull(pages.cupolaId),
+          isNull(pages.deletedAt),
+        ),
+      )
       .where(
         and(
           scoped(links, ctx.userId),
@@ -1586,91 +1655,153 @@ export function createPeopleService(core: Core): PeopleService {
     };
   }
 
+  function dueKeyOf(
+    row: SummaryPersonRow,
+    lastContact: ReadonlyMap<string, string | null>,
+    today: string,
+  ): string {
+    const cadence = cadenceState(
+      {
+        everyDays: row.contactEveryDays,
+        lastContactDay: lastContact.get(row.id) ?? null,
+        startedDay: row.cadenceStartedDay,
+        snoozedUntil: row.contactSnoozedUntil,
+      },
+      today,
+    );
+    return cadence.nextDueDay ?? DUE_NULL_KEY;
+  }
+
   return {
     list(ctx, query) {
       const today = todayOf(ctx);
       const rows = livePersonRows(ctx);
-      const ids = rows.map((row) => row.id);
-      const extras = extrasFor(ctx, ids);
       const term = query.q === undefined || query.q.trim() === '' ? null : fold(query.q);
       const digits = query.q === undefined ? '' : phoneDigits(query.q);
-      const emails = new Map<string, string[]>();
-      const phones = new Map<string, string[]>();
-      if (term !== null && ids.length > 0) {
+
+      let candidates = rows.filter((row) => {
+        if (query.areaId !== undefined && row.lifeAreaId !== query.areaId) {
+          return false;
+        }
+        if (query.cadence === 'on' && row.contactEveryDays === null) {
+          return false;
+        }
+        if (query.cadence === 'off' && row.contactEveryDays !== null) {
+          return false;
+        }
+        return true;
+      });
+
+      let circlesByPerson: Map<string, CircleRef[]> | null = null;
+      if (query.circleId !== undefined) {
+        circlesByPerson = loadCircles(
+          ctx,
+          candidates.map((row) => row.id),
+        );
+        const wanted = query.circleId;
+        candidates = candidates.filter((row) =>
+          (circlesByPerson?.get(row.id) ?? []).some((circle) => circle.id === wanted),
+        );
+      }
+
+      let tagsByPerson: Map<string, string[]> | null = null;
+      if (query.tagId !== undefined) {
+        tagsByPerson = loadTagIds(
+          ctx,
+          candidates.map((row) => row.id),
+        );
+        const wanted = query.tagId;
+        candidates = candidates.filter((row) => (tagsByPerson?.get(row.id) ?? []).includes(wanted));
+      }
+
+      const emailHits = new Set<string>();
+      const phoneHits = new Set<string>();
+      if (term !== null && candidates.length > 0) {
         for (const row of db
-          .select({ personId: personEmails.personId, address: personEmails.address })
+          .select({ personId: personEmails.personId })
           .from(personEmails)
-          .where(and(scoped(personEmails, ctx.userId), inArray(personEmails.personId, ids)))
+          .where(
+            and(
+              scoped(personEmails, ctx.userId),
+              sql`instr(lower(${personEmails.address}), ${term}) > 0`,
+            ),
+          )
           .all()) {
-          const list = emails.get(row.personId) ?? [];
-          list.push(row.address);
-          emails.set(row.personId, list);
+          emailHits.add(row.personId);
         }
         for (const row of db
-          .select({
-            personId: personPhones.personId,
-            key: personPhones.numberKey,
-            number: personPhones.number,
-          })
+          .select({ personId: personPhones.personId })
           .from(personPhones)
-          .where(and(scoped(personPhones, ctx.userId), inArray(personPhones.personId, ids)))
+          .where(
+            and(
+              scoped(personPhones, ctx.userId),
+              or(
+                sql`instr(lower(${personPhones.numberKey} || ' ' || ${personPhones.number}), ${term}) > 0`,
+                digits.length === 0
+                  ? undefined
+                  : sql`instr(${personPhones.numberKey}, ${digits}) > 0`,
+              ),
+            ),
+          )
           .all()) {
-          const list = phones.get(row.personId) ?? [];
-          list.push(`${row.key} ${row.number}`);
-          phones.set(row.personId, list);
+          phoneHits.add(row.personId);
         }
       }
-      const filtered = rows
-        .map((row) => {
-          const summary = toSummary(row, extras, today);
-          return {
-            row,
-            summary,
-            key: sortKeyOf(query.sort, summary, fold(row.name)),
-            id: row.id,
-          };
-        })
-        .filter((item) => {
-          const { row, summary } = item;
-          if (
-            query.circleId !== undefined &&
-            !summary.circles.some((circle) => circle.id === query.circleId)
-          ) {
-            return false;
+
+      if (term !== null) {
+        candidates = candidates.filter((row) => {
+          if (row.nameKey.includes(term)) {
+            return true;
           }
-          if (query.tagId !== undefined && !summary.tagIds.includes(query.tagId)) {
-            return false;
-          }
-          if (query.areaId !== undefined && row.lifeAreaId !== query.areaId) {
-            return false;
-          }
-          if (query.cadence === 'on' && summary.contactEveryDays === null) {
-            return false;
-          }
-          if (query.cadence === 'off' && summary.contactEveryDays !== null) {
-            return false;
-          }
-          if (query.cadence === 'due' && !summary.isDue) {
-            return false;
-          }
-          if (term !== null) {
-            const haystack = [
-              fold(row.name),
-              row.nickname === null ? '' : fold(row.nickname),
-              row.company === null ? '' : fold(row.company),
-              row.role === null ? '' : fold(row.role),
-              ...(emails.get(row.id) ?? []).map(fold),
-              ...(phones.get(row.id) ?? []).map(fold),
-            ];
-            const phoneHit =
-              digits.length > 0 &&
-              (phones.get(row.id) ?? []).some((phone) => phone.includes(digits));
-            if (!phoneHit && !haystack.some((value) => value.includes(term))) {
-              return false;
+          for (const value of [row.nickname, row.company, row.role]) {
+            if (value !== null && fold(value).includes(term)) {
+              return true;
             }
           }
-          return true;
+          return emailHits.has(row.id) || phoneHits.has(row.id);
         });
+      }
+
+      const cadenceIds = candidates
+        .filter((row) => row.contactEveryDays !== null)
+        .map((row) => row.id);
+      const needsAllContacts = query.sort === 'lastContact';
+      const needsCadenceContacts = query.sort === 'due' || query.cadence === 'due';
+      let lastContact = new Map<string, string | null>();
+      if (needsAllContacts) {
+        lastContact = loadLastContact(
+          ctx,
+          candidates.map((row) => row.id),
+        );
+      } else if (needsCadenceContacts) {
+        lastContact = loadLastContact(ctx, cadenceIds);
+      }
+
+      if (query.cadence === 'due') {
+        candidates = candidates.filter(
+          (row) =>
+            cadenceState(
+              {
+                everyDays: row.contactEveryDays,
+                lastContactDay: lastContact.get(row.id) ?? null,
+                startedDay: row.cadenceStartedDay,
+                snoozedUntil: row.contactSnoozedUntil,
+              },
+              today,
+            ).isDue,
+        );
+      }
+
+      const filtered = candidates.map((row) => ({
+        row,
+        key:
+          query.sort === 'lastContact'
+            ? (lastContact.get(row.id) ?? '')
+            : query.sort === 'due'
+              ? dueKeyOf(row, lastContact, today)
+              : row.nameKey,
+        id: row.id,
+      }));
       filtered.sort((left, right) => compareListed(query.sort, left, right));
       const position = query.cursor === undefined ? null : decodeKeyCursor(query.cursor);
       const after =
@@ -1679,8 +1810,26 @@ export function createPeopleService(core: Core): PeopleService {
           : filtered.filter((item) => compareListed(query.sort, position, item) < 0);
       const page = after.slice(0, query.limit);
       const last = page.at(-1);
+      const pageIds = page.map((item) => item.id);
+      if (circlesByPerson === null) {
+        circlesByPerson = loadCircles(ctx, pageIds);
+      }
+      if (tagsByPerson === null) {
+        tagsByPerson = loadTagIds(ctx, pageIds);
+      }
+      const missing = pageIds.filter((id) => !lastContact.has(id));
+      if (missing.length > 0) {
+        for (const [id, day] of loadLastContact(ctx, missing)) {
+          lastContact.set(id, day);
+        }
+      }
+      const extras: SummaryExtras = {
+        circles: circlesByPerson,
+        tagIds: tagsByPerson,
+        lastContact,
+      };
       return {
-        items: page.map((item) => item.summary),
+        items: page.map((item) => toSummary(item.row, extras, today)),
         nextCursor:
           after.length > query.limit && last !== undefined
             ? encodeKeyCursor(last.key, last.id)
@@ -1731,6 +1880,7 @@ export function createPeopleService(core: Core): PeopleService {
         ctx,
         { action: 'create', entityType: 'person', entityId: id, summary: 'Pessoa criada' },
         () => {
+          assertBelowLimit(db, people, ctx.userId, LIMITS.people, PEOPLE_LIMIT_MESSAGE);
           db.insert(people)
             .values({
               id,
@@ -2004,14 +2154,35 @@ export function createPeopleService(core: Core): PeopleService {
 
     toContact(ctx) {
       const today = todayOf(ctx);
-      const rows = livePersonRows(ctx).filter((row) => row.contactEveryDays !== null);
-      const extras = extrasFor(
+      const rows = db
+        .select(SUMMARY_COLUMNS)
+        .from(people)
+        .where(and(scoped(people, ctx.userId), isNotNull(people.contactEveryDays)))
+        .all();
+      const lastContact = loadLastContact(
         ctx,
         rows.map((row) => row.id),
       );
-      const items = rows
+      const due = rows.filter(
+        (row) =>
+          cadenceState(
+            {
+              everyDays: row.contactEveryDays,
+              lastContactDay: lastContact.get(row.id) ?? null,
+              startedDay: row.cadenceStartedDay,
+              snoozedUntil: row.contactSnoozedUntil,
+            },
+            today,
+          ).isDue,
+      );
+      const dueIds = due.map((row) => row.id);
+      const extras: SummaryExtras = {
+        circles: loadCircles(ctx, dueIds),
+        tagIds: loadTagIds(ctx, dueIds),
+        lastContact,
+      };
+      const items = due
         .map((row) => toSummary(row, extras, today))
-        .filter((summary) => summary.isDue)
         .sort((left, right) => {
           const leftKey = left.nextDueDay ?? DUE_NULL_KEY;
           const rightKey = right.nextDueDay ?? DUE_NULL_KEY;
@@ -2028,13 +2199,23 @@ export function createPeopleService(core: Core): PeopleService {
         throw new ValidationError(MONTH_MESSAGE);
       }
       const year = Number(todayOf(ctx).slice(0, 4));
-      const items = livePersonRows(ctx)
-        .filter((row) => row.birthMonth === month)
+      const items = db
+        .select({
+          id: people.id,
+          name: people.name,
+          photoFileId: people.photoFileId,
+          month: people.birthMonth,
+          day: people.birthDay,
+          year: people.birthYear,
+        })
+        .from(people)
+        .where(and(scoped(people, ctx.userId), eq(people.birthMonth, month)))
+        .all()
         .map((row) => {
-          const birthday = birthdayOf(row);
-          if (birthday === null) {
+          if (row.month === null || row.day === null) {
             throw new ValidationError(BIRTHDAY_MESSAGE);
           }
+          const birthday: BirthdayValue = { month: row.month, day: row.day, year: row.year };
           const occurrence = birthdayDayInYear(birthday, year);
           return {
             personId: row.id,
