@@ -100,6 +100,30 @@ const PersonDetailPage = lazy(() =>
     default: module.PersonPage,
   })),
 );
+const TravelPage = lazy(() =>
+  import('./pages/travel/travel-page.tsx').then((module) => ({ default: module.TravelPage })),
+);
+const NewTripPage = lazy(() =>
+  import('./pages/travel/travel-form.tsx').then((module) => ({ default: module.NewTripPage })),
+);
+const TripPage = lazy(() =>
+  import('./pages/travel/trip-page.tsx').then((module) => ({ default: module.TripPage })),
+);
+const WishlistPage = lazy(() =>
+  import('./pages/travel/globe/wishlist-page.tsx').then((module) => ({
+    default: module.WishlistPage,
+  })),
+);
+const VisitedPage = lazy(() =>
+  import('./pages/travel/globe/visited-page.tsx').then((module) => ({
+    default: module.VisitedPage,
+  })),
+);
+const ChecklistTemplatesPage = lazy(() =>
+  import('./pages/travel/checklist-templates-page.tsx').then((module) => ({
+    default: module.ChecklistTemplatesPage,
+  })),
+);
 const goalsModule = () => import('./pages/goals/index.ts');
 const GoalsArea = lazy(() => goalsModule().then((m) => ({ default: m.GoalsArea })));
 const GoalsTodayPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalsTodayPage })));
@@ -276,7 +300,12 @@ export const routes: RouteObject[] = [
           { path: 'pessoas/a-contatar', element: defer(<PeopleToContactPage />) },
           { path: 'pessoas/aniversarios', element: defer(<PeopleBirthdaysPage />) },
           { path: 'pessoas/:personId', element: defer(<PersonDetailPage />) },
-          { path: 'viagens', element: defer(<AreaPlaceholderPage area="travel" />) },
+          { path: 'viagens', element: defer(<TravelPage />) },
+          { path: 'viagens/nova', element: defer(<NewTripPage />) },
+          { path: 'viagens/quero-conhecer', element: defer(<WishlistPage />) },
+          { path: 'viagens/por-onde-andei', element: defer(<VisitedPage />) },
+          { path: 'viagens/modelos', element: defer(<ChecklistTemplatesPage />) },
+          { path: 'viagens/:tripId', element: defer(<TripPage />) },
           { path: 'sonhos', element: defer(<AreaPlaceholderPage area="dreams" />) },
           { path: ACTIVITY_PATH.slice(1), element: defer(<ActivityPage />) },
           { path: SETTINGS_PATH.slice(1), element: defer(<SettingsPage />) },

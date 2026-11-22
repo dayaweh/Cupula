@@ -11,6 +11,7 @@ import { PersonDetailNotes } from './person-detail-notes.tsx';
 import { PersonDetailOverview } from './person-detail-overview.tsx';
 import { PersonForm } from './person-form.tsx';
 import { PersonInteractions } from './person-interactions.tsx';
+import { PersonTrips } from './person-trips.tsx';
 
 const TABS = ['visao', 'interacoes', 'notas', 'datas'] as const;
 type PersonTab = (typeof TABS)[number];
@@ -103,6 +104,7 @@ export function PersonPage() {
 
         <TabsContent value="visao">
           <PersonDetailOverview person={person.data} />
+          <PersonTrips personId={person.data.id} />
         </TabsContent>
         <TabsContent value="interacoes">
           <PersonInteractions person={person.data} />

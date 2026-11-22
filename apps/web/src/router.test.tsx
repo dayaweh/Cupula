@@ -228,6 +228,109 @@ describe('rotas de projetos', () => {
   });
 });
 
+describe('rotas de viagens', () => {
+  it('/viagens abre a lista', async () => {
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    api.addTravelTrip('Lisboa e Porto 2027', {
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    renderApp('/viagens', { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Lista de viagens' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+    expect(await screen.findByRole('link', { name: 'Lisboa e Porto 2027' })).toBeVisible();
+  });
+
+  it('/viagens/nova abre a criação', async () => {
+    const api = new FakeApi();
+    renderApp('/viagens/nova', { api });
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Nova viagem' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/viagens/quero-conhecer abre a lista do globo', async () => {
+    const api = new FakeApi();
+    renderApp('/viagens/quero-conhecer', { api });
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Quero conhecer' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeVisible();
+  });
+
+  it('/viagens/por-onde-andei abre o mapa de vida', async () => {
+    const api = new FakeApi();
+    renderApp('/viagens/por-onde-andei', { api });
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Por onde andei' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeVisible();
+  });
+
+  it('/viagens/modelos abre os modelos de checklist', async () => {
+    const api = new FakeApi();
+    renderApp('/viagens/modelos', { api });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Modelos' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/viagens/:tripId abre o detalhe em abas', async () => {
+    const api = new FakeApi();
+    api.now = Date.UTC(2026, 10, 22, 12);
+    const trip = api.addTravelTrip('Lisboa e Porto 2027', {
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    renderApp(`/viagens/${trip.id}`, { api });
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Lisboa e Porto 2027' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Visão geral' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tab', { name: 'Roteiro' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Mapa' })).toBeVisible();
+    expect(screen.queryByText('O Quadro dos Sonhos chega na próxima etapa.')).toBeNull();
+  });
+
+  it('carrega cada tela de viagens num bloco lazy', () => {
+    for (const path of [
+      'viagens',
+      'viagens/nova',
+      'viagens/quero-conhecer',
+      'viagens/por-onde-andei',
+      'viagens/modelos',
+      'viagens/:tripId',
+    ]) {
+      const element = route(path).element;
+      expect(isValidElement(element), path).toBe(true);
+      if (!isValidElement(element)) continue;
+      expect(element.type, path).toBe(Symbol.for('react.suspense'));
+      expect(isLazyElement(childOf(element)), path).toBe(true);
+    }
+  });
+});
+
 describe('rotas de pessoas', () => {
   it('/pessoas abre a lista', async () => {
     const api = new FakeApi();
