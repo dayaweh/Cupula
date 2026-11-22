@@ -7,3 +7,4 @@ packages/db/drizzle
 design/prototipos
 playwright-report
 test-results
+*.geojson

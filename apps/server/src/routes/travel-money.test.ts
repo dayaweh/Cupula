@@ -4,7 +4,7 @@ import { MONEY_MAX_CENTS } from '@cupula/contracts';
 import { cupolaMembers, newId, sessions, users } from '@cupula/db';
 import { API, call, readError, readItems, readJson, text } from '../test-helpers.ts';
 import { SESSION_COOKIE } from '../session.ts';
-import { openTravelHarness, type TravelHarness } from './travel-test-helpers.ts';
+import { openTravelHarness, type TravelHarness } from '../../../../test-support/travel-harness.ts';
 
 let harness: TravelHarness | undefined;
 

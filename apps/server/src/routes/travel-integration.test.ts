@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { JOB_KINDS } from '@cupula/domain';
 import { createReminderHorizonJob } from '../../../../packages/domain/src/services/reminder-horizon.ts';
 import { API, call, readItems, readJson, text } from '../test-helpers.ts';
-import { openTravelHarness, type TravelHarness } from './travel-test-helpers.ts';
+import { openTravelHarness, type TravelHarness } from '../../../../test-support/travel-harness.ts';
 
 let harness: TravelHarness | undefined;
 

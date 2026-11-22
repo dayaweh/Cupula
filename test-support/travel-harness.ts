@@ -5,19 +5,19 @@ import {
   cleanup as cleanupDomain,
   openVault,
   rawHandle,
-} from '../../../../packages/domain/src/test-helpers.ts';
-import type { OpenVault } from '../../../../packages/domain/src/test-helpers.ts';
-import { createServices } from '../../../../packages/domain/src/services/index.ts';
-import { createFakeMapTileClient } from '../../../../packages/domain/src/test-support/travel-fake-maps.ts';
-import type { FakeMapTileClient } from '../../../../packages/domain/src/test-support/travel-fake-maps.ts';
-import { createFakePlaceSearchClient } from '../../../../packages/domain/src/test-support/travel-fake-places.ts';
-import type { FakePlaceSearchClient } from '../../../../packages/domain/src/test-support/travel-fake-places.ts';
-import { createFakeTravelRateClient } from '../../../../packages/domain/src/test-support/travel-fake-rates.ts';
-import type { FakeTravelRateClient } from '../../../../packages/domain/src/test-support/travel-fake-rates.ts';
-import { createApp } from '../app.ts';
-import type { App } from '../env.ts';
-import { PORT } from '../test-helpers.ts';
-import { SESSION_COOKIE } from '../session.ts';
+} from '../packages/domain/src/test-helpers.ts';
+import type { OpenVault } from '../packages/domain/src/test-helpers.ts';
+import { createServices } from '../packages/domain/src/services/index.ts';
+import { createFakeMapTileClient } from '../packages/domain/src/test-support/travel-fake-maps.ts';
+import type { FakeMapTileClient } from '../packages/domain/src/test-support/travel-fake-maps.ts';
+import { createFakePlaceSearchClient } from '../packages/domain/src/test-support/travel-fake-places.ts';
+import type { FakePlaceSearchClient } from '../packages/domain/src/test-support/travel-fake-places.ts';
+import { createFakeTravelRateClient } from '../packages/domain/src/test-support/travel-fake-rates.ts';
+import type { FakeTravelRateClient } from '../packages/domain/src/test-support/travel-fake-rates.ts';
+import { createApp } from '../apps/server/src/app.ts';
+import type { App } from '../apps/server/src/env.ts';
+import { PORT } from '../apps/server/src/test-helpers.ts';
+import { SESSION_COOKIE } from '../apps/server/src/session.ts';
 
 export interface TravelHarness {
   readonly env: OpenVault;

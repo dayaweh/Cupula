@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { API, call, readError, readItems, readJson, text } from '../test-helpers.ts';
-import { openTravelHarness, type TravelHarness } from './travel-test-helpers.ts';
+import { openTravelHarness, type TravelHarness } from '../../../../test-support/travel-harness.ts';
 
 let harness: TravelHarness | undefined;
 

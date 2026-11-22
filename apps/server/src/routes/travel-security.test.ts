@@ -19,7 +19,7 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 import { SESSION_COOKIE } from '../session.ts';
-import { openTravelHarness, type TravelHarness } from './travel-test-helpers.ts';
+import { openTravelHarness, type TravelHarness } from '../../../../test-support/travel-harness.ts';
 
 let harness: TravelHarness | undefined;
 
