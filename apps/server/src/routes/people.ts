@@ -31,6 +31,7 @@ import {
   personSnoozeInputSchema,
   personTaskPageSchema,
   personTasksQuerySchema,
+  travelTripRefSchema,
   personUpdateInputSchema,
   PERSON_PHOTO_MAX_BYTES,
   PERSON_MENTION_TARGETS_LIMIT,
@@ -71,6 +72,10 @@ const personMentionTargetListSchema = z.object({
 });
 
 const personEventListSchema = z.object({ items: z.array(eventSummarySchema) });
+
+const personTripsListSchema = z.object({
+  items: z.array(travelTripRefSchema).max(500),
+});
 
 const peopleList = createRoute({
   method: 'get',
@@ -186,6 +191,18 @@ const personTasks = createRoute({
   request: { params: personIdParamsSchema, query: personTasksQuerySchema },
   responses: {
     200: jsonContent(personTaskPageSchema, 'Tarefas da pessoa.'),
+    default: errorResponse,
+  },
+});
+
+const personTrips = createRoute({
+  method: 'get',
+  path: '/api/v1/people/{id}/trips',
+  tags,
+  summary: 'Viagens do próprio dono em que a pessoa é companheira',
+  request: { params: personIdParamsSchema },
+  responses: {
+    200: jsonContent(personTripsListSchema, 'Viagens da pessoa.'),
     default: errorResponse,
   },
 });
@@ -417,6 +434,9 @@ export function registerPeopleRoutes(app: App, { vault }: RouteDeps): void {
   );
   app.openapi(personImpact, (c) =>
     c.json(vault.services.people.impact(ctxOf(c, vault), c.req.valid('param').id), 200),
+  );
+  app.openapi(personTrips, (c) =>
+    c.json(vault.services.people.trips(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
   app.openapi(personTasks, (c) =>
     c.json(

@@ -5,8 +5,8 @@ import {
   idParamsSchema,
   okSchema,
 } from '@cupula/contracts';
-import { ValidationError } from '@cupula/domain';
-import type { FileContent } from '@cupula/domain';
+import { ValidationError, ForbiddenError, NotFoundError } from '@cupula/domain';
+import type { Ctx, FileContent, Vault } from '@cupula/domain';
 import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { RequestValidationError } from '../errors.ts';
@@ -92,6 +92,54 @@ export function contentDisposition(content: Pick<FileContent, 'disposition' | 's
   return `${content.disposition}; filename="${fallback}"; filename*=UTF-8''${encodeRfc5987(content.safeName)}`;
 }
 
+function filesOfTrip(vault: Vault, ctx: Ctx, tripId: string): Set<string> {
+  const files = new Set<string>();
+  for (const photo of vault.services.travelPhotos.list(ctx, tripId).items) {
+    files.add(photo.fileId);
+  }
+  for (const reservation of vault.services.travelReservations.list(ctx, tripId, {}).items) {
+    for (const file of reservation.files) {
+      files.add(file.id);
+    }
+  }
+  return files;
+}
+
+async function travelFileContent(
+  vault: Vault,
+  ctx: Ctx,
+  requestId: string,
+  fileId: string,
+): Promise<FileContent | null> {
+  const trips = vault.services.travelTrips.list(ctx, { limit: 500, sort: 'date' }).items;
+  for (const trip of trips) {
+    if (trip.cupolaId === null) {
+      continue;
+    }
+    const referenced = trip.coverFileId === fileId || filesOfTrip(vault, ctx, trip.id).has(fileId);
+    if (!referenced) {
+      continue;
+    }
+    const members = vault.services.cupolas.members(ctx, trip.cupolaId).items;
+    for (const member of members) {
+      if (member.userId === ctx.userId) {
+        continue;
+      }
+      try {
+        return await vault.services.files.getContent(
+          vault.ctx({ userId: member.userId }, requestId),
+          fileId,
+        );
+      } catch (error) {
+        if (!(error instanceof NotFoundError) && !(error instanceof ForbiddenError)) {
+          throw error;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(uploadRoute, async (c) => {
     const ctx = ctxOf(c, vault);
@@ -128,7 +176,21 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
   });
 
   app.openapi(contentRoute, async (c) => {
-    const content = await vault.services.files.getContent(ctxOf(c, vault), c.req.valid('param').id);
+    const ctx = ctxOf(c, vault);
+    const id = c.req.valid('param').id;
+    let content: FileContent;
+    try {
+      content = await vault.services.files.getContent(ctx, id);
+    } catch (error) {
+      if (!(error instanceof NotFoundError) && !(error instanceof ForbiddenError)) {
+        throw error;
+      }
+      const shared = await travelFileContent(vault, ctx, c.get('requestId'), id);
+      if (shared === null) {
+        throw error;
+      }
+      content = shared;
+    }
     const contentType = content.mime === 'text/plain' ? 'text/plain; charset=utf-8' : content.mime;
     const isPdf = content.mime === PDF_MIME;
     const headers: Record<string, string> = {

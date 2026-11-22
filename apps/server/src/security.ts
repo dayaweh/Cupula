@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
 import {
   FINANCE_IMPORT_MAX_BYTES,
+  LIMITS,
   MAX_FILE_BYTES,
   PEOPLE_IMPORT_MAX_BYTES,
   PERSON_PHOTO_MAX_BYTES,
@@ -22,6 +23,8 @@ export const MAX_UPLOAD_BODY_BYTES = MAX_FILE_BYTES + 1024 * 1024;
 export const MAX_FINANCE_IMPORT_BODY_BYTES = FINANCE_IMPORT_MAX_BYTES + 1024 * 1024;
 export const MAX_PEOPLE_IMPORT_BODY_BYTES = PEOPLE_IMPORT_MAX_BYTES + 1024 * 1024;
 export const MAX_PERSON_PHOTO_BODY_BYTES = PERSON_PHOTO_MAX_BYTES + 1024 * 1024;
+export const MAX_TRAVEL_PHOTO_BODY_BYTES = LIMITS.travelPhotoUploadMaxBytes + 1024 * 1024;
+export const MAX_TRAVEL_RESERVATION_FILE_BODY_BYTES = MAX_FILE_BYTES + 1024 * 1024;
 
 /** O FullCalendar cria um `<style data-fullcalendar>` vazio e insere as regras por `insertRule`; a CSP confere o texto vazio, então o hash é o da string vazia (conferido no Chrome). */
 export const CALENDAR_STYLE_HASH = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
@@ -29,7 +32,7 @@ export const CALENDAR_STYLE_HASH = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG
 export const CALENDAR_STYLE_HASHES = [CALENDAR_STYLE_HASH] as const;
 
 export const CONTENT_SECURITY_POLICY =
-  "default-src 'self'; script-src 'self'; " +
+  "default-src 'self'; script-src 'self'; worker-src 'self'; " +
   `style-src 'self' ${CALENDAR_STYLE_HASHES.map((hash) => `'${hash}'`).join(' ')}; ` +
   "style-src-attr 'unsafe-inline'; " +
   "img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; " +
@@ -82,12 +85,28 @@ export function isPersonPhotoRequest(method: string, pathname: string): boolean 
   return method === 'PUT' && PERSON_PHOTO_PATH.test(pathname);
 }
 
+const TRAVEL_PHOTO_PATH = new RegExp(`^${API_PREFIX}/travel/trips/[^/]+/photos$`, 'u');
+const TRAVEL_RESERVATION_FILE_PATH = new RegExp(
+  `^${API_PREFIX}/travel/trips/[^/]+/reservations/[^/]+/files$`,
+  'u',
+);
+
+export function isTravelPhotoRequest(method: string, pathname: string): boolean {
+  return method === 'POST' && TRAVEL_PHOTO_PATH.test(pathname);
+}
+
+export function isTravelReservationFileRequest(method: string, pathname: string): boolean {
+  return method === 'POST' && TRAVEL_RESERVATION_FILE_PATH.test(pathname);
+}
+
 function isMultipartRequest(method: string, pathname: string): boolean {
   return (
     isUploadRequest(method, pathname) ||
     isFinanceImportPreviewRequest(method, pathname) ||
     isPeopleImportPreviewRequest(method, pathname) ||
-    isPersonPhotoRequest(method, pathname)
+    isPersonPhotoRequest(method, pathname) ||
+    isTravelPhotoRequest(method, pathname) ||
+    isTravelReservationFileRequest(method, pathname)
   );
 }
 
@@ -256,6 +275,18 @@ export function bodyLimits(): Middleware {
       throw new PayloadTooLargeError('A foto passa do limite de 5 MiB.');
     },
   });
+  const travelPhoto = bodyLimit({
+    maxSize: MAX_TRAVEL_PHOTO_BODY_BYTES,
+    onError: () => {
+      throw new PayloadTooLargeError('A foto passa do limite de 10 MiB.');
+    },
+  });
+  const travelReservationFile = bodyLimit({
+    maxSize: MAX_TRAVEL_RESERVATION_FILE_BODY_BYTES,
+    onError: () => {
+      throw new PayloadTooLargeError('O arquivo passa do limite de 50 MiB.');
+    },
+  });
   return (c, next) => {
     const { method, path } = c.req;
     if (isUploadRequest(method, path)) {
@@ -269,6 +300,12 @@ export function bodyLimits(): Middleware {
     }
     if (isPersonPhotoRequest(method, path)) {
       return personPhoto(c, next);
+    }
+    if (isTravelPhotoRequest(method, path)) {
+      return travelPhoto(c, next);
+    }
+    if (isTravelReservationFileRequest(method, path)) {
+      return travelReservationFile(c, next);
     }
     return json(c, next);
   };

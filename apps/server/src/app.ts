@@ -32,6 +32,11 @@ import { registerRoutineRoutes } from './routes/routines.ts';
 import { registerSystemRoutes } from './routes/system.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerTemplateRoutes } from './routes/templates.ts';
+import { registerTravelRoutes } from './routes/travel.ts';
+import { registerTravelReservationRoutes } from './routes/travel-reservations.ts';
+import { registerTravelMoneyRoutes } from './routes/travel-money.ts';
+import { registerTravelPlaceRoutes } from './routes/travel-places.ts';
+import { registerMapRoutes } from './routes/map.ts';
 import {
   bodyLimits,
   contentTypeGuard,
@@ -117,6 +122,11 @@ export function createApp(options: AppOptions): App {
   registerCircleRoutes(app, deps);
   registerPeopleImportRoutes(app, deps);
   registerPeopleRoutes(app, deps);
+  registerTravelRoutes(app, deps);
+  registerTravelReservationRoutes(app, deps);
+  registerTravelMoneyRoutes(app, deps);
+  registerTravelPlaceRoutes(app, deps);
+  registerMapRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;
