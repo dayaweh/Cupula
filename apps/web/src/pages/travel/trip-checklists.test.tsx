@@ -112,6 +112,36 @@ describe('checklists da viagem', () => {
         api.travelChecklists.find((entry) => entry.name === 'Mala de mão')?.deletedAt,
       ).not.toBeNull();
     });
+    const removed = api.travelChecklists.find((entry) => entry.name === 'Mala de mão');
+    api.activity = api.activity.filter((entry) => entry.entityType !== 'travel_checklist');
+    api.log('delete', 'travel_checklist_apply', String(removed?.id), 'Checklist excluída');
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+    await waitFor(() => {
+      expect(
+        api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/undo')),
+      ).toHaveLength(1);
+    });
+  });
+
+  it('desfaz a exclusão de um item da checklist', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const trip = seed(api);
+    renderChecklists(api, trip);
+
+    const mala = await screen.findByRole('region', { name: 'Mala' });
+    await user.click(within(mala).getByRole('button', { name: 'Ações de Documentos' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Apagar Documentos' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Apagar item?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Apagar Documentos' }));
+    await waitFor(() => {
+      expect(
+        api.travelChecklistItems.find((entry) => entry.title === 'Documentos')?.deletedAt,
+      ).not.toBeNull();
+    });
+    const checklist = api.travelChecklists.find((entry) => entry.name === 'Mala');
+    api.activity = api.activity.filter((entry) => entry.entityType !== 'travel_checklist');
+    api.log('update', 'travel_checklist_apply', String(checklist?.id), 'Item excluído');
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
     await waitFor(() => {
       expect(

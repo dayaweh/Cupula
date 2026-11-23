@@ -4,11 +4,14 @@ import { useT } from '@cupula/i18n/react';
 import { Button, Progress, Switch, useToast } from '@cupula/ui';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCupolaMembers } from '../../api/cupolas-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useLifeAreas, useTags } from '../../api/hooks.ts';
 import { useCreatePage } from '../../api/notes-hooks.ts';
+import { listActivity, undoActivity } from '../../api/resources.ts';
 import {
+  travelKeys,
   useAddTravelCompanion,
   useRemoveTravelCompanion,
   useTravelItinerary,
@@ -24,6 +27,17 @@ import {
   reservationTypeLabel,
   travelStatusLabel,
 } from './travel-format.ts';
+
+async function undoDiaryUnlink(tripId: string): Promise<boolean> {
+  const page = await listActivity(undefined, 50);
+  const entry = page.items.find(
+    (item) =>
+      item.entityType === 'travel_trip_edit' && item.entityId === tripId && item.undoneAt === null,
+  );
+  if (entry === undefined) return false;
+  await undoActivity(entry.id);
+  return true;
+}
 
 const MEMBER_ROLE_KEY = {
   owner: 'travel.overview.roleOwner',
@@ -58,6 +72,7 @@ export function TripOverview({ trip }: TripOverviewProps) {
   const tags = useTags();
   const members = useCupolaMembers(trip.cupolaId ?? '', trip.cupolaId !== null);
   const update = useUpdateTravelTrip();
+  const client = useQueryClient();
   const createPage = useCreatePage();
   const range = formatTripRange(trip.startDay, trip.endDay);
   const companions = trip.companions ?? [];
@@ -119,7 +134,29 @@ export function TripOverview({ trip }: TripOverviewProps) {
       { id: trip.id, input: { baseRevision: trip.revision, pageId: null } },
       {
         onSuccess: () => {
-          toast({ tone: 'success', title: t('travel.overview.diaryUnlinked') });
+          toast({
+            tone: 'success',
+            title: t('travel.overview.diaryUnlinked'),
+            action: {
+              label: t('travel.overview.diaryUndo'),
+              altText: t('travel.overview.diaryUndoAlt'),
+              onClick: () => {
+                void (async () => {
+                  try {
+                    const undone = await undoDiaryUnlink(trip.id);
+                    if (!undone) {
+                      toast({ tone: 'danger', title: t('travel.overview.diaryFailed') });
+                      return;
+                    }
+                    await client.invalidateQueries({ queryKey: travelKeys.detail(trip.id) });
+                    toast({ tone: 'success', title: t('travel.overview.diaryRelinked') });
+                  } catch (error) {
+                    notifyError(error, t('travel.overview.diaryFailed'));
+                  }
+                })();
+              },
+            },
+          });
         },
         onError: (error) => {
           notifyError(error, t('travel.overview.diaryFailed'));

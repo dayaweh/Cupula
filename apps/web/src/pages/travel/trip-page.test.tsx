@@ -260,6 +260,15 @@ describe('detalhe da viagem', () => {
       expect(api.travelTrips.find((item) => item.id === trip.id)?.pageId).toBeNull();
     });
     expect(await within(diario).findByText('Sem nota ligada a esta viagem')).toBeVisible();
+
+    api.activity = api.activity.filter((entry) => entry.entityType !== 'travel_trip');
+    api.log('update', 'travel_trip_edit', trip.id, 'Viagem alterada');
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+    await waitFor(() => {
+      expect(
+        api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/undo')),
+      ).toHaveLength(1);
+    });
   });
 
   it('cancela e descancela a viagem pelo menu', async () => {

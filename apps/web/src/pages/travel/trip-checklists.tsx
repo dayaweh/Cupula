@@ -44,11 +44,13 @@ import {
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ChecklistDialog } from './checklist-dialog.tsx';
 
+const CHECKLIST_ACTIVITY_TYPE = 'travel_checklist_apply';
+
 async function undoChecklistDelete(checklistId: string): Promise<boolean> {
   const page = await listActivity(undefined, 50);
   const entry = page.items.find(
     (item) =>
-      item.entityType === 'travel_checklist' &&
+      item.entityType === CHECKLIST_ACTIVITY_TYPE &&
       item.entityId === checklistId &&
       item.action === 'delete' &&
       item.undoneAt === null,
@@ -62,7 +64,7 @@ async function undoChecklistChange(checklistId: string): Promise<boolean> {
   const page = await listActivity(undefined, 50);
   const entry = page.items.find(
     (item) =>
-      item.entityType === 'travel_checklist' &&
+      item.entityType === CHECKLIST_ACTIVITY_TYPE &&
       item.entityId === checklistId &&
       item.undoneAt === null,
   );

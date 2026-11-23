@@ -1,7 +1,7 @@
 import type { TravelReservation } from '@cupula/contracts';
 import { isPdfMime } from '@cupula/editor';
 import { useT } from '@cupula/i18n/react';
-import { IconButton, Input, useToast } from '@cupula/ui';
+import { Button, IconButton, Input, useToast } from '@cupula/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { Paperclip, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -16,12 +16,13 @@ import {
 
 export const RESERVATION_MAX_FILE_BYTES = 50 * 1024 * 1024;
 
-async function undoReservationChange(reservationId: string): Promise<boolean> {
+async function undoReservationFileDelete(fileId: string): Promise<boolean> {
   const page = await listActivity(undefined, 50);
   const entry = page.items.find(
     (item) =>
-      item.entityType === 'travel_reservation' &&
-      item.entityId === reservationId &&
+      item.entityType === 'travel_reservation_file' &&
+      item.entityId === fileId &&
+      item.action === 'delete' &&
       item.undoneAt === null,
   );
   if (entry === undefined) return false;
@@ -54,6 +55,7 @@ export function ReservationAttachment({
   const remove = useRemoveTravelReservationFile();
   const [fileError, setFileError] = useState<string | null>(null);
   const atLimit = reservation.files.length >= 5;
+  const [removed, setRemoved] = useState<{ fileId: string; name: string } | null>(null);
 
   const uploadFile = (file: File) => {
     if (file.size > RESERVATION_MAX_FILE_BYTES) {
@@ -65,6 +67,7 @@ export function ReservationAttachment({
       { tripId, reservationId: reservation.id, file },
       {
         onSuccess: () => {
+          setRemoved(null);
           toast({ tone: 'success', title: t('travel.reservation.fileUploaded') });
         },
         onError: (error) => {
@@ -79,32 +82,11 @@ export function ReservationAttachment({
       { tripId, reservationId: reservation.id, fileId },
       {
         onSuccess: () => {
+          setRemoved({ fileId, name });
           toast({
             tone: 'neutral',
             title: t('travel.reservation.fileRemoved'),
             description: name,
-            action: {
-              label: t('travel.reservation.undo'),
-              altText: t('travel.reservation.undoAlt', { title: name }),
-              onClick: () => {
-                void (async () => {
-                  try {
-                    const undone = await undoReservationChange(reservation.id);
-                    if (!undone) {
-                      toast({ tone: 'danger', title: t('travel.reservation.undoFailed') });
-                      return;
-                    }
-                    await client.invalidateQueries({
-                      queryKey: travelKeys.reservations(tripId),
-                    });
-                    await client.invalidateQueries({ queryKey: travelKeys.detail(tripId) });
-                    toast({ tone: 'success', title: t('travel.reservation.undone') });
-                  } catch (error) {
-                    notifyError(error, t('travel.reservation.undoFailed'));
-                  }
-                })();
-              },
-            },
           });
         },
         onError: (error) => {
@@ -112,6 +94,24 @@ export function ReservationAttachment({
         },
       },
     );
+  };
+
+  const undoRemoval = () => {
+    void (async () => {
+      try {
+        const undone = await undoReservationFileDelete(removed?.fileId ?? '');
+        if (!undone) {
+          toast({ tone: 'danger', title: t('travel.reservation.undoFailed') });
+          return;
+        }
+        setRemoved(null);
+        await client.invalidateQueries({ queryKey: travelKeys.reservations(tripId) });
+        await client.invalidateQueries({ queryKey: travelKeys.detail(tripId) });
+        toast({ tone: 'success', title: t('travel.reservation.fileRestored') });
+      } catch (error) {
+        notifyError(error, t('travel.reservation.undoFailed'));
+      }
+    })();
   };
 
   return (
@@ -174,6 +174,23 @@ export function ReservationAttachment({
             );
           })}
         </ul>
+      )}
+
+      {removed === null ? null : (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+          <span>
+            <bdi>{removed.name}</bdi>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="max-sm:min-h-11"
+            onClick={undoRemoval}
+          >
+            {t('travel.reservation.undoRemoveFile')}
+          </Button>
+        </div>
       )}
 
       {canEdit ? (

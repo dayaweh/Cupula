@@ -74,6 +74,7 @@ describe('galeria da viagem', () => {
     setup(api, trip);
 
     await screen.findByText('Segunda');
+    api.log('update', 'travel_cover', trip.id, 'Capa da viagem alterada');
     const buttons = screen.getAllByRole('button', { name: 'Ações de Segunda' });
     await user.click(buttons[0] as HTMLElement);
     await user.click(await screen.findByRole('menuitem', { name: 'Usar como capa' }));
@@ -84,6 +85,30 @@ describe('galeria da viagem', () => {
     expect(api.callsTo('PUT', `/travel/trips/${trip.id}/cover`)[0]?.body).toMatchObject({
       photoId: second.id,
     });
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+    await waitFor(() => {
+      expect(
+        api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/undo')),
+      ).toHaveLength(1);
+    });
+  });
+
+  it('navega na prévia da foto com as setas', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const trip = seed(api);
+    api.addTravelPhoto(trip.id, { caption: 'Primeira' });
+    api.addTravelPhoto(trip.id, { caption: 'Segunda' });
+    setup(api, trip);
+
+    await screen.findByText('Segunda');
+    await user.click(screen.getByRole('button', { name: /^Foto 1 de 2$/u }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Primeira' })).toBeVisible();
+    await user.keyboard('{ArrowRight}');
+    expect(await screen.findByRole('heading', { name: 'Segunda' })).toBeVisible();
+    await user.keyboard('{ArrowLeft}');
+    expect(await screen.findByRole('heading', { name: 'Primeira' })).toBeVisible();
   });
 
   it('apaga com desfazer', async () => {

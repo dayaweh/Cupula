@@ -139,8 +139,10 @@ function Route({ trip }: { readonly trip: TravelOverviewTrip }) {
       className={
         'grid items-end gap-x-2.5 ' +
         (trip.originCode === null
-          ? 'grid-cols-[minmax(1.75rem,1fr)_auto]'
-          : 'grid-cols-[auto_minmax(1.75rem,1fr)_auto]')
+          ? trip.destinationCode === null
+            ? 'grid-cols-[minmax(1.75rem,1fr)_auto]'
+            : 'grid-cols-[minmax(1.75rem,1fr)_minmax(0,55%)]'
+          : 'grid-cols-[auto_minmax(1.75rem,1fr)_minmax(0,50%)]')
       }
     >
       {trip.originCode === null ? null : (
@@ -154,7 +156,7 @@ function Route({ trip }: { readonly trip: TravelOverviewTrip }) {
           <Plane aria-hidden="true" className="size-3.5 rotate-[10deg]" />
         </span>
       </span>
-      <span className="grid max-w-full justify-items-end gap-0.5 text-right">
+      <span className="grid min-w-0 justify-items-end gap-0.5 text-right">
         <span
           className={
             trip.destinationCode === null

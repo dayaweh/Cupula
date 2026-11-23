@@ -183,6 +183,50 @@ describe('cartão do lugar', () => {
     );
   });
 
+  it('não reaproveita o lugar anterior quando o cartão muda de lugar', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi().install();
+    const elements = (place: Parameters<typeof GlobePlaceCard>[0]['place']) => (
+      <AppProviders initialStatus={api.status()}>
+        <MemoryRouter>
+          <GlobePlaceCard place={place} />
+        </MemoryRouter>
+      </AppProviders>
+    );
+    const view = render(
+      elements({
+        name: 'Sintra',
+        city: 'Sintra',
+        country: 'Portugal',
+        countryCode: 'PT',
+        lat: 38.8029,
+        lon: -9.3817,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Adicionar a Quero conhecer' }));
+    await waitFor(() => {
+      expect(api.travelPlaces.some((place) => place.name === 'Sintra')).toBe(true);
+    });
+
+    view.rerender(
+      elements({
+        name: 'Lisboa',
+        city: 'Lisboa',
+        country: 'Portugal',
+        countryCode: 'PT',
+        lat: 38.7223,
+        lon: -9.1393,
+      }),
+    );
+    expect(await screen.findByText('Lisboa, Portugal')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Marcar como visitado' }));
+    await waitFor(() => {
+      expect(api.travelPlaces.some((place) => place.name === 'Lisboa')).toBe(true);
+    });
+    expect(api.travelPlaces.find((place) => place.name === 'Sintra')?.kind).toBe('wish');
+    expect(api.callsTo('POST', `/travel/places/${api.travelPlaces[0]?.id}/visit`)).toHaveLength(0);
+  });
+
   it('liga o lugar ao mapa externo com segurança', () => {
     const api = new FakeApi().install();
     renderCard(api, {

@@ -32,7 +32,7 @@ export interface TravelNavProps {
 export function TravelNav({ active }: TravelNavProps) {
   const t = useT();
   return (
-    <nav aria-label={t('travel.nav.label')}>
+    <nav aria-label={t('travel.nav.label')} className="min-w-0">
       <ul className="scroll-area -mx-4 flex gap-5 overflow-x-auto border-b border-line px-4 sm:-mx-page sm:px-page">
         {TABS.map((tab) => (
           <li key={tab.to}>

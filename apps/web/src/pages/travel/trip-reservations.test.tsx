@@ -209,6 +209,9 @@ describe('reservas da viagem', () => {
       expect.stringContaining('/api/v1/files/'),
     );
 
+    const uploaded =
+      api.travelReservations.find((item) => item.id === reservation.id)?.fileIds ?? [];
+    const fileId = uploaded[0] ?? '';
     await user.click(within(dialog).getByRole('button', { name: 'Remover bilhete.pdf' }));
     await waitFor(() => {
       expect(
@@ -217,6 +220,15 @@ describe('reservas da viagem', () => {
             call.method === 'DELETE' &&
             call.path.includes(`/reservations/${reservation.id}/files/`),
         ),
+      ).toHaveLength(1);
+    });
+    api.activity = api.activity.filter((entry) => entry.entityType !== 'travel_reservation');
+    api.log('delete', 'travel_reservation_file', fileId, 'Anexo da reserva excluído');
+    const undo = within(dialog).getByRole('button', { name: 'Desfazer remoção do anexo' });
+    await user.click(undo);
+    await waitFor(() => {
+      expect(
+        api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/undo')),
       ).toHaveLength(1);
     });
   });

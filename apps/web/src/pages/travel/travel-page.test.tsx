@@ -57,6 +57,16 @@ function seedTrips(api: FakeApi) {
 }
 
 describe('lista de viagens', () => {
+  it('deixa a navegação encolher dentro da grade para não estourar 360 px', async () => {
+    const api = new FakeApi();
+    seedTrips(api);
+    renderTravel(api);
+
+    const nav = await screen.findByRole('navigation', { name: 'Seções de viagens' });
+    expect(nav).toHaveClass('min-w-0');
+    expect(within(nav).getByRole('list').className).toContain('overflow-x-auto');
+  });
+
   it('mostra nome, destino, datas, status e dias em cartões', async () => {
     const api = new FakeApi();
     seedTrips(api);

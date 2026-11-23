@@ -71,12 +71,24 @@ export function GlobePlaceCard({ place, onClose }: GlobePlaceCardProps) {
     city: place.city,
     country: place.country,
   });
+  const [resetKey, setResetKey] = useState(
+    `${place.placeId ?? ''}|${place.name}|${String(place.lat)}|${String(place.lon)}`,
+  );
   const [error, setError] = useState<string | null>(null);
   const busy = createPlace.isPending || createTrip.isPending || visit.isPending;
   const { lat, lon } = place;
   const canMap = lat !== null && lon !== null;
   const editable =
     (place.placeId === null || place.placeId === undefined) && place.name.trim() === '';
+  const placeKey = `${place.placeId ?? ''}|${place.name}|${String(place.lat)}|${String(place.lon)}`;
+  if (resetKey !== placeKey) {
+    setResetKey(placeKey);
+    setCreatedId(place.placeId ?? null);
+    setDone(null);
+    setTripOpen(false);
+    setError(null);
+    setForm({ name: place.name, city: place.city, country: place.country });
+  }
 
   const values = () => {
     const name = form.name.trim();

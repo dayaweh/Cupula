@@ -103,6 +103,20 @@ async function undoPhotoDelete(photoId: string): Promise<boolean> {
   return true;
 }
 
+async function undoCoverChange(tripId: string): Promise<boolean> {
+  const page = await listActivity(undefined, 50);
+  const entry = page.items.find(
+    (item) =>
+      item.entityType === 'travel_cover' &&
+      item.entityId === tripId &&
+      item.action === 'update' &&
+      item.undoneAt === null,
+  );
+  if (entry === undefined) return false;
+  await undoActivity(entry.id);
+  return true;
+}
+
 interface PhotoDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -224,7 +238,19 @@ function PhotoPreview({
         if (!open) onClose();
       }}
     >
-      <DialogContent closeLabel={t('common.close')} size="lg">
+      <DialogContent
+        closeLabel={t('common.close')}
+        size="lg"
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            move(-1);
+          } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            move(1);
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {photo.caption ??
@@ -335,7 +361,30 @@ export function TripPhotos({ trip, resizer = defaultPhotoResizer }: TripPhotosPr
       { id: trip.id, input: { photoId: photo.id, baseRevision: currentTrip.revision } },
       {
         onSuccess: () => {
-          toast({ tone: 'success', title: t('travel.globe.photo.coverSet') });
+          toast({
+            tone: 'success',
+            title: t('travel.globe.photo.coverSet'),
+            action: {
+              label: t('travel.globe.photo.undo'),
+              altText: t('travel.globe.photo.coverUndoAlt'),
+              onClick: () => {
+                void (async () => {
+                  try {
+                    const undone = await undoCoverChange(trip.id);
+                    if (!undone) {
+                      toast({ tone: 'danger', title: t('travel.globe.photo.coverUndoFailed') });
+                      return;
+                    }
+                    await client.invalidateQueries({ queryKey: travelKeys.photos(trip.id) });
+                    await client.invalidateQueries({ queryKey: travelKeys.detail(trip.id) });
+                    toast({ tone: 'success', title: t('travel.globe.photo.coverUndone') });
+                  } catch (error) {
+                    notifyError(error, t('travel.globe.photo.coverUndoFailed'));
+                  }
+                })();
+              },
+            },
+          });
         },
         onError: (error) => {
           notifyError(error, t('travel.globe.photo.coverFailed'));

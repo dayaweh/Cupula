@@ -78,6 +78,36 @@ describe('cartão de embarque da Início', () => {
     );
   });
 
+  it('limita o bloco do destino para o nome longo não engolir a linha do voo', async () => {
+    const api = new FakeApi();
+    const longName =
+      'Portugal em família: Lisboa, Porto, Sintra, Cascais e Óbidos com roteiro detalhado e diário e diário e diário'.slice(
+        0,
+        120,
+      );
+    api.addTravelTrip(longName, {
+      startDay: '2026-11-25',
+      endDay: '2026-11-30',
+      stops: [
+        {
+          city: 'Lisboa',
+          country: 'Portugal',
+          startDay: '2026-11-25',
+          endDay: '2026-11-30',
+        },
+      ],
+    });
+    renderCard(api);
+
+    const card = await screen.findByRole('region', { name: 'Próxima viagem' });
+    const labels = within(card).getAllByText(longName);
+    const routeLabel = labels.find((label) => label.className.includes('truncate'));
+    if (routeLabel === undefined) throw new Error('Nome da rota não achado');
+    expect(routeLabel.parentElement).toHaveClass('min-w-0');
+    const route = routeLabel.closest('.grid.items-end');
+    expect(route?.className).toContain('minmax(0,55%)');
+  });
+
   it('vira "Dia N de M" com o roteiro de hoje durante a viagem', async () => {
     const api = new FakeApi();
     const trip = api.addTravelTrip('Lisboa e Porto 2027', {
