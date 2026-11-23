@@ -27,16 +27,16 @@ export function BudgetCategoryRow({ summary, label }: BudgetCategoryRowProps) {
       <th scope="row" className="px-3 py-2 text-left text-md font-medium text-ink">
         <bdi>{label}</bdi>
       </th>
-      <td className="px-3 py-2 text-right text-md text-ink tabular-nums">
+      <td className="px-3 py-2 text-right text-md whitespace-nowrap text-ink tabular-nums">
         {formatCurrency(summary.plannedCents)}
       </td>
-      <td className="px-3 py-2 text-right text-md text-ink-2 tabular-nums">
+      <td className="px-3 py-2 text-right text-md whitespace-nowrap text-ink-2 tabular-nums">
         {formatCurrency(summary.predictedCents)}
       </td>
-      <td className="px-3 py-2 text-right text-md text-ink tabular-nums">
+      <td className="px-3 py-2 text-right text-md whitespace-nowrap text-ink tabular-nums">
         {formatCurrency(summary.realizedCents)}
       </td>
-      <td className="px-3 py-2 text-right text-md text-ink-2 tabular-nums">
+      <td className="px-3 py-2 text-right text-md whitespace-nowrap text-ink-2 tabular-nums">
         {formatCurrency(remaining)}
       </td>
     </tr>

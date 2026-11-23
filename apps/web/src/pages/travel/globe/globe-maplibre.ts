@@ -49,8 +49,6 @@ export function createMapLibreAdapter(options: GlobeMountOptions): GlobeAdapter 
     dragRotate: false,
     pitchWithRotate: false,
   });
-  map.setProjection({ type: 'globe' });
-
   const pending: (() => void)[] = [];
   let ready = false;
   let disposed = false;
@@ -104,6 +102,7 @@ export function createMapLibreAdapter(options: GlobeMountOptions): GlobeAdapter 
   map.on('load', () => {
     if (disposed) return;
     ready = true;
+    map.setProjection({ type: 'globe' });
     const world = JSON.parse(worldText) as WorldOutlines;
     void sourceOf(map, WORLD_SOURCE_ID)?.setData(world);
     for (const action of pending.splice(0)) action();

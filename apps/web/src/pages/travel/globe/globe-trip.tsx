@@ -1,4 +1,4 @@
-﻿import type { TravelPlace, TravelTripDetail } from '@cupula/contracts';
+import type { TravelPlace, TravelTripDetail } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import { Button, EmptyState } from '@cupula/ui';
 import { ExternalLink } from 'lucide-react';
@@ -136,7 +136,7 @@ export function GlobeTrip({ trip, adapterFactory }: GlobeTripProps) {
                         <bdi>{`${stop.city}, ${stop.country}`}</bdi>
                       </p>
                       <p className="text-sm text-ink-2">
-                        {`${formatDayShort(stop.startDay)}  ${formatDayShort(stop.endDay)}`}
+                        {`${formatDayShort(stop.startDay)} – ${formatDayShort(stop.endDay)}`}
                       </p>
                       <div className="flex flex-wrap items-center gap-3">
                         {located ? (

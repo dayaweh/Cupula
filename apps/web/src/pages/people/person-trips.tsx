@@ -39,7 +39,7 @@ export function PersonTrips({ personId }: PersonTripsProps) {
   const items = trips.data?.items ?? [];
 
   return (
-    <section aria-label={t('travel.personTrips.title')} className="grid gap-2">
+    <section aria-label={t('travel.personTrips.title')} className="mt-6 grid gap-2">
       <h2 className="font-display text-xl leading-snug font-medium text-ink">
         {t('travel.personTrips.title')}
       </h2>

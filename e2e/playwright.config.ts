@@ -24,6 +24,8 @@ mkdirSync(integracoesSemCredencialDataDir, { recursive: true });
 
 const NOTAS_VISUAL_MATCH = /91-regressao-visual-anotacoes\.spec\.ts/;
 
+const VIAGENS_VISUAL_MATCH = /98-regressao-visual-viagens\.spec\.ts/;
+
 const INTEGRACOES_VISUAL_MATCH = /93-regressao-visual-google\.spec\.ts/;
 
 const GOOGLE_FAKE_PORT = 4452;
@@ -80,17 +82,26 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      testIgnore: [NOTAS_VISUAL_MATCH, INTEGRACOES_VISUAL_MATCH],
+      testIgnore: [NOTAS_VISUAL_MATCH, INTEGRACOES_VISUAL_MATCH, VIAGENS_VISUAL_MATCH],
       use: { viewport: { width: 1280, height: 800 } },
     },
     {
       name: 'mobile',
-      testIgnore: [NOTAS_VISUAL_MATCH, INTEGRACOES_VISUAL_MATCH],
+      testIgnore: [NOTAS_VISUAL_MATCH, INTEGRACOES_VISUAL_MATCH, VIAGENS_VISUAL_MATCH],
       use: {
         viewport: { width: 390, height: 844 },
         deviceScaleFactor: 1,
         isMobile: true,
         hasTouch: true,
+      },
+    },
+    {
+      name: 'viagens-visual',
+      testMatch: VIAGENS_VISUAL_MATCH,
+      use: {
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: 'reduce',
+        launchOptions: { args: ['--enable-unsafe-swiftshader'] },
       },
     },
     {
@@ -123,7 +134,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'npm run build -w @cupula/web && node apps/server/src/main.ts',
+      command: 'npm run build -w @cupula/web && node e2e/server.ts',
       cwd: REPO_ROOT,
       url: `${BASE_URL}/api/v1/status`,
       reuseExistingServer: false,

@@ -141,6 +141,9 @@ describe('mapa da viagem', () => {
 
     expect(await screen.findAllByRole('button', { name: 'Ver no globo' })).toHaveLength(2);
     expect(
+      (await screen.findAllByText(/^\d{1,2} \w+ \d{4} – \d{1,2} \w+ \d{4}$/u))[0],
+    ).toBeVisible();
+    expect(
       screen.getByText('Aproxime o globo para ver as reservas e o roteiro do dia.'),
     ).toBeVisible();
   });

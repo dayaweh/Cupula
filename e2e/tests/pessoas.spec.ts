@@ -834,6 +834,7 @@ function defineFlows(viewport: Viewport): void {
       expect(lines).toContain(`TEL;TYPE=Celular:${phone}`);
       expect(lines).toContain('BDAY:1992-11-12');
       await expect(page.getByText('Exportação pronta').first()).toBeVisible();
+      await expect(page.getByRole('menu')).toBeHidden();
 
       const photo = await page.evaluate(() => {
         const canvas = document.createElement('canvas');
@@ -869,7 +870,12 @@ function defineFlows(viewport: Viewport): void {
       );
       writeFileSync(cardPath, cards.join('\r\n'), 'utf8');
 
-      await page.getByRole('button', { name: 'Importar e exportar contatos' }).click();
+      const importTrigger = page.getByRole('button', { name: 'Importar e exportar contatos' });
+      await importTrigger.click();
+      if (!(await page.getByRole('menu').isVisible())) {
+        await importTrigger.click();
+      }
+      await expect(page.getByRole('menu')).toBeVisible();
       await page.getByRole('menuitem', { name: 'Importar contatos (.vcf)' }).click();
       let dialog = page.getByRole('dialog', { name: 'Importar contatos' });
       await expect(dialog).toBeVisible();

@@ -103,7 +103,7 @@ import { recordBackup } from './services/backups.ts';
 import { EXPORT_DATA_FILE, exportDataSchema, IMPORT_EXCLUDED_TABLES } from './services/exporter.ts';
 import { insertDefaultCircles } from './services/circles.ts';
 import { createServices, ensureDefaultJobs, registerDefaultJobs } from './services/index.ts';
-import type { GoogleServiceOptions, Services } from './services/index.ts';
+import type { GoogleServiceOptions, Services, TravelExternalClients } from './services/index.ts';
 import { seedFinanceCategories } from './services/finance-categories.ts';
 import { seedLifeAreas } from './services/life-areas.ts';
 import { reindexUser } from './services/search.ts';
@@ -131,6 +131,7 @@ export interface CupulaOptions {
   };
   readonly testKdf?: KdfParams;
   readonly google?: GoogleConnectionOptions;
+  readonly external?: TravelExternalClients;
   readonly testTokensKey?: Buffer;
 }
 
@@ -1391,6 +1392,7 @@ export class Vault {
   readonly #testKdf: KdfParams | undefined;
   readonly #testTokensKey: Buffer | undefined;
   readonly #google: GoogleConnectionOptions | undefined;
+  readonly #external: TravelExternalClients | undefined;
   readonly #schedulerOptions: NonNullable<CupulaOptions['scheduler']>;
   readonly #throttle: PasswordThrottle;
   readonly #lastSeen = new Map<string, number>();
@@ -1404,6 +1406,7 @@ export class Vault {
     this.#testKdf = options.testKdf;
     this.#testTokensKey = options.testTokensKey;
     this.#google = options.google;
+    this.#external = options.external;
     this.#schedulerOptions = options.scheduler ?? {};
     this.#throttle = new PasswordThrottle(path.join(this.dataDir, AUTH_STATE_FILE), this.#now);
   }
@@ -1544,7 +1547,10 @@ export class Vault {
       logger: this.#logger,
       now: this.#now,
     });
-    const services = createServices(core, this.#googleServiceOptions(tokensKey));
+    const services = createServices(core, {
+      google: this.#googleServiceOptions(tokensKey),
+      external: this.#external ?? {},
+    });
     const scheduler = new Scheduler(core);
     registerDefaultJobs(scheduler, core, services, {
       onSessionsEnded: (ids) => {

@@ -11,3 +11,5 @@ export {
   resolvePort,
 } from './config.ts';
 export { createLineLogger } from './logger.ts';
+export { startServer } from './start.ts';
+export type { StartServerOptions } from './start.ts';
