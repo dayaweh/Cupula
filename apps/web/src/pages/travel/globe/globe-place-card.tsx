@@ -24,6 +24,7 @@ import { travelMapOpenUrl } from '../../../api/map.ts';
 import {
   useCreateTravelPlace,
   useCreateTripFromTravelPlace,
+  useVisitTravelPlace,
 } from '../../../api/travel-place-hooks.ts';
 
 export interface GlobePlaceDraft {
@@ -55,6 +56,7 @@ export function GlobePlaceCard({ place, onClose }: GlobePlaceCardProps) {
   const notifyError = useErrorToast();
   const createPlace = useCreateTravelPlace();
   const createTrip = useCreateTripFromTravelPlace();
+  const visit = useVisitTravelPlace();
   const areas = useLifeAreas();
   const tags = useTags();
   const cupolas = useCupolas();
@@ -70,7 +72,7 @@ export function GlobePlaceCard({ place, onClose }: GlobePlaceCardProps) {
     country: place.country,
   });
   const [error, setError] = useState<string | null>(null);
-  const busy = createPlace.isPending || createTrip.isPending;
+  const busy = createPlace.isPending || createTrip.isPending || visit.isPending;
   const { lat, lon } = place;
   const canMap = lat !== null && lon !== null;
   const editable =
@@ -89,7 +91,12 @@ export function GlobePlaceCard({ place, onClose }: GlobePlaceCardProps) {
   };
 
   const addPlace = async (kind: 'wish' | 'visited'): Promise<string | null> => {
-    if (createdId !== null) return createdId;
+    if (createdId !== null) {
+      if (kind === 'visited') {
+        await visit.mutateAsync({ id: createdId, input: { day: todayDay() } });
+      }
+      return createdId;
+    }
     const filled = values();
     if (filled === null) return null;
     const created = await createPlace.mutateAsync({

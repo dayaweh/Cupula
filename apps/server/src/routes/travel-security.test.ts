@@ -172,7 +172,7 @@ describe('privacidade do que sai da máquina', () => {
       call(current().app, `${API}/map/style.json`, { cookie: current().cookie }),
       call(current().app, `${API}/map/tiles/0/0/0`, { cookie: current().cookie }),
       call(current().app, `${API}/map/fonts/Noto%20Sans/0-255`, { cookie: current().cookie }),
-      call(current().app, `${API}/map/sprite/basic`, { cookie: current().cookie }),
+      call(current().app, `${API}/map/sprite/basic.png`, { cookie: current().cookie }),
     ];
     for (const response of await Promise.all(requests)) {
       expect(response.status).toBe(409);

@@ -104,12 +104,30 @@ describe('repasse de mapas: estilo reescrito (6.2)', () => {
     expect((await service.glyphs(ctx(), 'Noto Sans Regular', '0-255')).contentType).toBe(
       'application/x-protobuf',
     );
-    expect((await service.sprite(ctx(), 'basic')).contentType).toBe('image/png');
+    expect((await service.sprite(ctx(), 'basic.json')).contentType).toBe('application/json');
+    expect((await service.sprite(ctx(), 'basic.png')).contentType).toBe('image/png');
     expect(fake.calls).toEqual([
       { method: 'tile', z: 4, x: 8, y: 5 },
       { method: 'glyphs', font: 'Noto Sans Regular', range: '0-255' },
-      { method: 'sprite', name: 'basic' },
+      { method: 'sprite', name: 'basic', file: 'json' },
+      { method: 'sprite', name: 'basic', file: 'png' },
     ]);
+  });
+
+  it('serve os quatro arquivos de sprite que a MapLibre pede e cacheia cada um', async () => {
+    const fake = await proxy();
+    const names = ['basic.json', 'basic.png', 'basic@2x.json', 'basic@2x.png'];
+    for (const name of names) {
+      await fake.service.sprite(ctx(), name);
+    }
+    expect(fake.calls).toEqual([
+      { method: 'sprite', name: 'basic', file: 'json' },
+      { method: 'sprite', name: 'basic', file: 'png' },
+      { method: 'sprite', name: 'basic@2x', file: 'json' },
+      { method: 'sprite', name: 'basic@2x', file: 'png' },
+    ]);
+    await fake.service.sprite(ctx(), 'basic.json');
+    expect(fake.callCount()).toBe(4);
   });
 });
 
@@ -167,13 +185,23 @@ describe('repasse de mapas: caminho validado antes do fetch (6.2)', () => {
         service.tile(ctx(), z as number, x as number, y as number),
       ).rejects.toBeInstanceOf(ValidationError);
     }
-    await expect(service.glyphs(ctx(), 'Noto<script>', '0-255')).rejects.toBeInstanceOf(
+    await expect(service.glyphs(ctx(), 'Noto<style>', '0-255')).rejects.toBeInstanceOf(
       ValidationError,
     );
     await expect(service.glyphs(ctx(), 'Noto Sans', '128-383')).rejects.toBeInstanceOf(
       ValidationError,
     );
-    await expect(service.sprite(ctx(), 'basic.json')).rejects.toBeInstanceOf(ValidationError);
+    for (const name of [
+      'basic',
+      'basic.svg',
+      'basic.json.png',
+      'basic@3x.json',
+      'outro.png',
+      'basic.json/../secret',
+      String.raw`basic\json`,
+    ]) {
+      await expect(service.sprite(ctx(), name)).rejects.toBeInstanceOf(ValidationError);
+    }
     expect(fake.callCount()).toBe(0);
   });
 });
@@ -186,7 +214,7 @@ describe('repasse de mapas: recursos online desligados (2.13)', () => {
       service.style(ctx(), 'liberty'),
       service.tile(ctx(), 1, 0, 0),
       service.glyphs(ctx(), 'Noto Sans', '0-255'),
-      service.sprite(ctx(), 'basic'),
+      service.sprite(ctx(), 'basic.png'),
     ]) {
       await expect(call).rejects.toBeInstanceOf(InvalidStateError);
     }

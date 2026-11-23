@@ -89,14 +89,23 @@ describe('OpenFreeMap: estilo, tile, glifo e sprite (6.2)', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('pede o sprite da lista fechada', async () => {
+  it('pede o sprite da lista fechada nos arquivos .json e .png, inclusive @2x', async () => {
     const { fetcher, calls } = fakeFetch();
     const client = createOpenFreeMapTileClient({ fetch: fetcher });
-    const asset = await client.sprite('basic');
-    expect(calls[0]?.url).toBe('https://tiles.openfreemap.org/styles/liberty/sprite.png');
-    expect(asset.contentType).toBe('image/png');
-    await client.sprite('basic@2x');
-    expect(calls[1]?.url).toBe('https://tiles.openfreemap.org/styles/liberty/sprite@2x.png');
-    await expect(client.sprite('basic.json' as never)).rejects.toBeInstanceOf(ValidationError);
+    const index = await client.sprite('basic', 'json');
+    expect(calls[0]?.url).toBe('https://tiles.openfreemap.org/styles/liberty/sprite.json');
+    expect(calls[0]?.accept).toBe('application/json');
+    expect(index.contentType).toBe('application/json');
+    const image = await client.sprite('basic', 'png');
+    expect(calls[1]?.url).toBe('https://tiles.openfreemap.org/styles/liberty/sprite.png');
+    expect(calls[1]?.accept).toBe('image/png');
+    expect(image.contentType).toBe('image/png');
+    await client.sprite('basic@2x', 'json');
+    expect(calls[2]?.url).toBe('https://tiles.openfreemap.org/styles/liberty/sprite@2x.json');
+    await client.sprite('basic@2x', 'png');
+    expect(calls[3]?.url).toBe('https://tiles.openfreemap.org/styles/liberty/sprite@2x.png');
+    await expect(client.sprite('evil' as never, 'png')).rejects.toBeInstanceOf(ValidationError);
+    await expect(client.sprite('basic', 'svg' as never)).rejects.toBeInstanceOf(ValidationError);
+    expect(calls).toHaveLength(4);
   });
 });

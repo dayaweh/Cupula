@@ -7,9 +7,9 @@ import {
   TILE_PATH,
   assertMapFont,
   assertMapGlyphRange,
-  assertMapSpriteName,
   assertMapStyleName,
   assertMapTile,
+  parseMapSpriteFile,
 } from '../external/map-rules.ts';
 import type { MapAsset, MapTileClient } from '../external/types.ts';
 import type { MapCache } from './map-cache.ts';
@@ -159,10 +159,9 @@ export function createMapProxyService(deps: MapProxyDeps): MapProxyService {
 
     async sprite(ctx, name) {
       assertOnline(ctx);
-      const sprite = assertMapSpriteName(name);
-      return cached(`sprite:${sprite}`, async () => {
-        const asset = await deps.client.sprite(sprite);
-        return { bytes: asset.bytes, contentType: 'image/png' };
+      const { sprite, file } = parseMapSpriteFile(name);
+      return cached(`sprite:${sprite}.${file}`, async () => {
+        return deps.client.sprite(sprite, file);
       });
     },
   };

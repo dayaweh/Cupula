@@ -307,6 +307,7 @@ function VisitPlaceDialog({ open, onOpenChange, trip, item }: VisitPlaceDialogPr
         name,
         city,
         country,
+        countryCode: stop?.countryCode ?? null,
         kind: 'visited',
         visitedDay: day,
         tripId: trip.id,

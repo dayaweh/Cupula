@@ -60,11 +60,55 @@ describe('repasse de mapa', () => {
     });
     expect(glyph.status).toBe(200);
 
-    const sprite = await call(current().app, `${API}/map/sprite/basic`, {
+    const noto = await call(current().app, `${API}/map/fonts/Noto%20Sans%20Regular/256-511`, {
+      cookie: current().cookie,
+    });
+    expect(noto.status).toBe(200);
+    expect(noto.headers.get('content-type')).toBe('application/x-protobuf');
+    const stack = await call(
+      current().app,
+      `${API}/map/fonts/Noto%20Sans%20Regular%2CNoto%20Sans%20Bold/0-255`,
+      { cookie: current().cookie },
+    );
+    expect(stack.status).toBe(200);
+    expect(
+      current()
+        .maps.calls.filter((entry) => entry.method === 'glyphs')
+        .map((entry) => ({
+          font: entry.font,
+          range: entry.range,
+        })),
+    ).toEqual([
+      { font: 'Open Sans Regular', range: '0-255' },
+      { font: 'Noto Sans Regular', range: '256-511' },
+      { font: 'Noto Sans Regular,Noto Sans Bold', range: '0-255' },
+    ]);
+
+    const spriteJson = await call(current().app, `${API}/map/sprite/basic.json`, {
+      cookie: current().cookie,
+    });
+    expect(spriteJson.status).toBe(200);
+    expect(spriteJson.headers.get('content-type')).toBe('application/json');
+    expect(spriteJson.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await readJson(spriteJson)).toEqual({});
+
+    const sprite = await call(current().app, `${API}/map/sprite/basic.png`, {
       cookie: current().cookie,
     });
     expect(sprite.status).toBe(200);
     expect(sprite.headers.get('content-type')).toBe('image/png');
+
+    const retina = await call(current().app, `${API}/map/sprite/basic@2x.png`, {
+      cookie: current().cookie,
+    });
+    expect(retina.status).toBe(200);
+    expect(retina.headers.get('content-type')).toBe('image/png');
+
+    expect(current().maps.calls.filter((entry) => entry.method === 'sprite')).toEqual([
+      { method: 'sprite', name: 'basic', file: 'json' },
+      { method: 'sprite', name: 'basic', file: 'png' },
+      { method: 'sprite', name: 'basic@2x', file: 'png' },
+    ]);
   });
 
   it('recusa caminho de fora da faixa, fonte estranha e sprite desconhecido', async () => {
@@ -85,6 +129,14 @@ describe('repasse de mapa', () => {
       cookie: current().cookie,
     });
     expect(sprite.status).toBe(400);
+    const spriteType = await call(current().app, `${API}/map/sprite/basic.svg`, {
+      cookie: current().cookie,
+    });
+    expect(spriteType.status).toBe(400);
+    const spriteBare = await call(current().app, `${API}/map/sprite/basic`, {
+      cookie: current().cookie,
+    });
+    expect(spriteBare.status).toBe(400);
   });
 
   it('recusa travessia codificada, barra codificada e query de host antes de qualquer fetch', async () => {
@@ -97,6 +149,8 @@ describe('repasse de mapa', () => {
       '/map/fonts/Noto%20Sans/0-255%2e%2e',
       '/map/sprite/%2e%2e',
       '/map/sprite/basic%2F..%2Fsecret',
+      '/map/sprite/basic.json%2F..%2Fsecret',
+      '/map/sprite/basic.png%2e%2e',
       '/map/style.json?style=..%2F..%2Fetc',
       '/map/style.json?style=liberty&url=https%3A%2F%2Fevil.example',
     ];

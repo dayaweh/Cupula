@@ -237,9 +237,13 @@ describe('roteiro da viagem', () => {
     });
     expect(api.travelPlaces[0]).toMatchObject({
       kind: 'visited',
+      countryCode: 'PT',
       tripId: trip.id,
       visitedDay: '2027-03-04',
       city: 'Belém',
     });
+    expect(
+      api.calls.find((call) => call.method === 'POST' && call.path === '/travel/places')?.body,
+    ).toMatchObject({ countryCode: 'PT' });
   });
 });

@@ -78,8 +78,11 @@ const spriteRoute = createRoute({
   request: { params: spriteParams },
   responses: {
     200: {
-      description: 'Sprite.',
-      content: { 'image/png': { schema: { type: 'string', format: 'binary' } } },
+      description: 'Sprite ou índice.',
+      content: {
+        'image/png': { schema: { type: 'string', format: 'binary' } },
+        'application/json': { schema: z.record(z.string(), z.unknown()) },
+      },
     },
     default: errorResponse,
   },
@@ -143,7 +146,7 @@ export function registerMapRoutes(app: App, { vault }: RouteDeps): void {
   });
   app.openapi(spriteRoute, async (c) => {
     const asset = await vault.services.mapProxy.sprite(ctxOf(c, vault), c.req.valid('param').name);
-    return assetResponse(asset.bytes, 'image/png', true);
+    return assetResponse(asset.bytes, asset.contentType, true);
   });
   app.openapi(geocode, async (c) =>
     c.json(

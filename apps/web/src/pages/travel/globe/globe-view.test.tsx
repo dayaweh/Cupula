@@ -121,6 +121,17 @@ describe('globo', () => {
     });
   });
 
+  it('entrega ao mapa sprite e glifos absolutos com a origem do app', async () => {
+    const { mount, mounted } = setup();
+    await waitFor(() => {
+      expect(mount).toHaveBeenCalledTimes(1);
+    });
+    const style = mounted[0]?.style as Record<string, unknown>;
+    const origin = window.location.origin;
+    expect(style['sprite']).toBe(`${origin}/api/v1/map/sprite/basic`);
+    expect(style['glyphs']).toBe(`${origin}/api/v1/map/fonts/{fontstack}/{range}`);
+  });
+
   it('gira devagar e para no botão', async () => {
     const user = userEvent.setup();
     const { adapter } = setup();

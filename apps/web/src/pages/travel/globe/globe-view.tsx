@@ -14,6 +14,7 @@ import {
   type GlobeMarker,
 } from './globe-adapter.ts';
 import {
+  absolutizeMapUrls,
   cssColorForMap,
   offlineGlobeStyle,
   onlineGlobeStyle,
@@ -124,12 +125,17 @@ export function GlobeView({
   const onlineStyle = online && styleQuery.data !== undefined ? styleQuery.data : null;
   const styleReady = !online || !styleQuery.isPending;
   const detailUnavailable = online && styleQuery.isError;
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
   const style = useMemo(
     () =>
       onlineStyle === null
         ? offlineGlobeStyle(resolvedPalette, visitedCountryCodes)
-        : onlineGlobeStyle(onlineStyle, resolvedPalette, visitedCountryCodes),
-    [onlineStyle, resolvedPalette, visitedCountryCodes],
+        : onlineGlobeStyle(
+            absolutizeMapUrls(onlineStyle, origin),
+            resolvedPalette,
+            visitedCountryCodes,
+          ),
+    [onlineStyle, resolvedPalette, visitedCountryCodes, origin],
   );
   const initialInputs = {
     style,

@@ -1,11 +1,12 @@
+import type { TravelMapSprite } from '@cupula/contracts';
 import { ExternalError } from '../external/http.ts';
-import type { MapAsset, MapTileClient } from '../external/types.ts';
+import type { MapAsset, MapSpriteFile, MapTileClient } from '../external/types.ts';
 
 export type FakeMapCall =
   | { readonly method: 'style'; readonly name: string }
   | { readonly method: 'tile'; readonly z: number; readonly x: number; readonly y: number }
   | { readonly method: 'glyphs'; readonly font: string; readonly range: string }
-  | { readonly method: 'sprite'; readonly name: string };
+  | { readonly method: 'sprite'; readonly name: TravelMapSprite; readonly file: MapSpriteFile };
 
 export const FAKE_MAP_STYLE = {
   version: 8,
@@ -47,6 +48,7 @@ export interface FakeMapTileClientOptions {
   readonly tile?: Uint8Array | undefined;
   readonly glyphs?: Uint8Array | undefined;
   readonly sprite?: Uint8Array | undefined;
+  readonly spriteJson?: Uint8Array | undefined;
   readonly fail?: 'network' | 'timeout' | undefined;
 }
 
@@ -62,7 +64,14 @@ export function createFakeMapTileClient(options: FakeMapTileClientOptions = {}):
   const styleBytes = bytesOf(options.style ?? Buffer.from(JSON.stringify(FAKE_MAP_STYLE)));
   const tileBytes = bytesOf(options.tile ?? [1, 2, 3]);
   const glyphBytes = bytesOf(options.glyphs ?? [4, 5, 6]);
-  const spriteBytes = bytesOf(options.sprite ?? [137, 80, 78, 71]);
+  const spriteBytes = bytesOf(
+    options.sprite ??
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        'base64',
+      ),
+  );
+  const spriteJsonBytes = bytesOf(options.spriteJson ?? Buffer.from('{}'));
 
   function failure(): Promise<never> | null {
     return options.fail === undefined ? null : Promise.reject(new ExternalError(options.fail));
@@ -85,9 +94,14 @@ export function createFakeMapTileClient(options: FakeMapTileClientOptions = {}):
       calls.push({ method: 'glyphs', font, range });
       return failure() ?? asset(glyphBytes, 'application/x-protobuf');
     },
-    sprite(name) {
-      calls.push({ method: 'sprite', name });
-      return failure() ?? asset(spriteBytes, 'image/png');
+    sprite(name, file) {
+      calls.push({ method: 'sprite', name, file });
+      return (
+        failure() ??
+        (file === 'json'
+          ? asset(spriteJsonBytes, 'application/json')
+          : asset(spriteBytes, 'image/png'))
+      );
     },
   };
 

@@ -22,9 +22,11 @@ export interface MapAsset {
   readonly contentType: string;
 }
 
+export type MapSpriteFile = 'json' | 'png';
+
 export interface MapTileClient {
   style(name: TravelMapStyle): Promise<MapAsset>;
   tile(z: number, x: number, y: number): Promise<MapAsset>;
   glyphs(font: string, range: string): Promise<MapAsset>;
-  sprite(name: TravelMapSprite): Promise<MapAsset>;
+  sprite(name: TravelMapSprite, file: MapSpriteFile): Promise<MapAsset>;
 }

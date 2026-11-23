@@ -5,6 +5,7 @@ import {
   PIN_SOURCE_ID,
   VISITED_LAYER_ID,
   WORLD_SOURCE_ID,
+  absolutizeMapUrls,
   cssColorForMap,
   geodesicArcPoints,
   offlineGlobeStyle,
@@ -54,6 +55,28 @@ describe('estilo do globo', () => {
     expect(JSON.stringify(style)).not.toMatch(/https?:\/\//);
     const visited = layers(style).find((layer) => layer['id'] === VISITED_LAYER_ID);
     expect(visited?.['filter']).toEqual(['in', ['get', 'iso_a2'], ['literal', ['PT']]]);
+  });
+
+  it('deixa sprite e glifos absolutos com a origem do próprio app', () => {
+    const base = {
+      version: 8,
+      sprite: '/api/v1/map/sprite/basic',
+      glyphs: '/api/v1/map/fonts/{fontstack}/{range}',
+      sources: {},
+      layers: [],
+    };
+    const style = absolutizeMapUrls(base, 'http://cupula.localhost:4450');
+    expect(style['sprite']).toBe('http://cupula.localhost:4450/api/v1/map/sprite/basic');
+    expect(style['glyphs']).toBe(
+      'http://cupula.localhost:4450/api/v1/map/fonts/{fontstack}/{range}',
+    );
+    expect(absolutizeMapUrls(base, '')).toEqual(base);
+    expect(
+      absolutizeMapUrls(
+        { sprite: 'https://evil.example/sprite', glyphs: '//evil.example/glyphs' },
+        'http://cupula.localhost:4450',
+      ),
+    ).toEqual({ sprite: 'https://evil.example/sprite', glyphs: '//evil.example/glyphs' });
   });
 
   it('pinta só os países visitados pelo código ISO alfa-2', () => {

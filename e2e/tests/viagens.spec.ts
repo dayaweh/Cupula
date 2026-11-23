@@ -23,14 +23,6 @@ const SHORTENED_END = '2027-03-07';
 const FLIGHT_START = '2027-03-03T22:40';
 const FLIGHT_END = '2027-03-04T01:00';
 
-const STYLE = {
-  version: 8,
-  sources: {},
-  layers: [
-    { id: 'e2e-background', type: 'background', paint: { 'background-color': 'rgba(0, 0, 0, 0)' } },
-  ],
-};
-
 const FIXTURE_PNG = path.join(import.meta.dirname, 'fixtures', 'imagem-e2e.png');
 const FIXTURE_PDF = path.join(import.meta.dirname, 'fixtures', 'anexo-e2e.pdf');
 
@@ -143,13 +135,6 @@ function defineFlows(viewport: Viewport): void {
   test.describe('Viagens', () => {
     test.beforeEach(async ({ page }) => {
       await signIn(page);
-      await page.route('**/api/v1/map/style.json*', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(STYLE),
-        });
-      });
     });
 
     test('vive a viagem inteira, da criação ao desfazer da exclusão', async ({

@@ -3,6 +3,7 @@ import { EXTERNAL_HOSTS, fetchBytes } from './http.ts';
 import {
   assertMapFont,
   assertMapGlyphRange,
+  assertMapSpriteFile,
   assertMapSpriteName,
   assertMapStyleName,
   assertMapTile,
@@ -54,16 +55,20 @@ export function createOpenFreeMapTileClient(deps: OpenFreeMapDeps = {}): MapTile
       return { bytes: asset.bytes, contentType: 'application/x-protobuf' };
     },
 
-    async sprite(name): Promise<MapAsset> {
+    async sprite(name, file): Promise<MapAsset> {
       const sprite = assertMapSpriteName(name);
-      const file = sprite === 'basic@2x' ? 'sprite@2x.png' : 'sprite.png';
+      const type = assertMapSpriteFile(file);
+      const base = sprite === 'basic@2x' ? 'sprite@2x' : 'sprite';
       const asset = await fetchBytes(http, {
         host: HOST,
-        path: `/styles/liberty/${file}`,
-        accept: 'image/png',
+        path: `/styles/liberty/${base}.${type}`,
+        accept: type === 'json' ? 'application/json' : 'image/png',
         maxBytes: LIMITS.travelStyleMaxBytes,
       });
-      return { bytes: asset.bytes, contentType: 'image/png' };
+      return {
+        bytes: asset.bytes,
+        contentType: type === 'json' ? 'application/json' : 'image/png',
+      };
     },
   };
 }

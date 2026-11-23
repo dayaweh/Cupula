@@ -134,6 +134,21 @@ export function onlineGlobeStyle(
   };
 }
 
+function absoluteMapUrl(value: unknown, origin: string): unknown {
+  if (typeof value !== 'string') return value;
+  if (!value.startsWith('/') || value.startsWith('//')) return value;
+  return `${origin}${value}`;
+}
+
+export function absolutizeMapUrls(style: StyleObject, origin: string): StyleObject {
+  if (origin === '') return style;
+  return {
+    ...style,
+    ...('sprite' in style ? { sprite: absoluteMapUrl(style['sprite'], origin) } : {}),
+    ...('glyphs' in style ? { glyphs: absoluteMapUrl(style['glyphs'], origin) } : {}),
+  };
+}
+
 export function geodesicArcPoints(from: GlobePoint, to: GlobePoint, steps = 32): GlobePoint[] {
   const fromLat = (from.lat * Math.PI) / 180;
   const fromLon = (from.lon * Math.PI) / 180;

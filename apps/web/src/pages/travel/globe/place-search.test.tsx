@@ -111,6 +111,35 @@ describe('cartão do lugar', () => {
     expect(String(body['visitedDay'])).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('marca como visitado um lugar que já está em Quero conhecer', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi().install();
+    const wish = api.addTravelPlace('Sintra', {
+      city: 'Sintra',
+      country: 'Portugal',
+      countryCode: 'PT',
+      lat: 38.8029,
+      lon: -9.3817,
+    });
+    renderCard(api, {
+      placeId: wish.id,
+      name: wish.name,
+      city: wish.city,
+      country: wish.country,
+      countryCode: 'PT',
+      lat: wish.lat,
+      lon: wish.lon,
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Marcar como visitado' }));
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/travel/places/${wish.id}/visit`)).toHaveLength(1);
+    });
+    expect(api.travelPlaces.filter((place) => place.name === 'Sintra')).toHaveLength(1);
+    expect(api.travelPlaces[0]).toMatchObject({ id: wish.id, kind: 'visited' });
+    expect(await screen.findByText('Lugar marcado como visitado')).toBeVisible();
+  });
+
   it('cria a viagem sonho para o lugar com área e tags', async () => {
     const user = userEvent.setup();
     const api = new FakeApi().install();
