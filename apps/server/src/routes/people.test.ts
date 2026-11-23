@@ -553,13 +553,19 @@ describe('pessoa: interações, "falei com ela", adiar e cadência', () => {
       await call(signed.app, `${API}/people/${id}/interactions`, { cookie: signed.cookie }),
     );
     expect(interactions.items).toMatchObject([
-      { id: eventId, derived: true, eventId, kind: 'meeting', occurredOn: today() },
+      {
+        id: eventId,
+        derived: true,
+        eventId,
+        kind: 'meeting',
+        occurredOn: formatDay(startAt, TIME_ZONE),
+      },
     ]);
     expect(
       detailOf(
         await readJson(await call(signed.app, `${API}/people/${id}`, { cookie: signed.cookie })),
       ).lastContactDay,
-    ).toBe(today());
+    ).toBe(formatDay(startAt, TIME_ZONE));
   });
 
   it('recusa tipo fora da lista, data futura e revisão vencida', async () => {
