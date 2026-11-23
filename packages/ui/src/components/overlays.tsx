@@ -8,6 +8,7 @@ import {
   Tooltip as TooltipPrimitive,
 } from 'radix-ui';
 import type { ComponentProps, ReactNode } from 'react';
+import { createContext, useCallback, useContext } from 'react';
 import { cn } from '../lib/cn.ts';
 import { ScrollLock } from '../lib/scroll-lock.tsx';
 import { IconButton } from './button.tsx';
@@ -30,7 +31,25 @@ const panelVariants = cva(
   },
 );
 
-export const Dialog = DialogPrimitive.Root;
+const DialogCloseContext = createContext<(() => void) | null>(null);
+
+export function Dialog({
+  onOpenChange,
+  children,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Root>) {
+  const requestClose = useCallback(() => {
+    onOpenChange?.(false);
+  }, [onOpenChange]);
+  return (
+    <DialogCloseContext value={requestClose}>
+      <DialogPrimitive.Root onOpenChange={onOpenChange} {...props}>
+        {children}
+      </DialogPrimitive.Root>
+    </DialogCloseContext>
+  );
+}
+
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
@@ -46,13 +65,21 @@ export function DialogContent({
   size,
   className,
   children,
+  onKeyDownCapture,
   ...props
 }: DialogContentProps) {
+  const requestClose = useContext(DialogCloseContext);
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Content
         className={cn(layer, 'grid place-items-center overflow-y-auto p-4')}
         {...props}
+        onKeyDownCapture={(event) => {
+          onKeyDownCapture?.(event);
+          if (event.key !== 'Escape' || event.defaultPrevented || requestClose === null) return;
+          event.preventDefault();
+          requestClose();
+        }}
       >
         <ScrollLock />
         <DialogPrimitive.Close asChild>

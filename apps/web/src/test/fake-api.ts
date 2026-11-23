@@ -2253,6 +2253,10 @@ export class FakeApi {
     string,
     { photoId: string; tripId: string; previousCoverFileId: string | null }
   >();
+  #travelCoverUndo = new Map<
+    string,
+    { photoId: string; tripId: string; previousCoverFileId: string | null }
+  >();
   #milestoneUndo = new Map<
     string,
     { title: string; dueDay: string | null; doneAt: number | null; deletedAt: number | null }
@@ -10659,6 +10663,13 @@ export class FakeApi {
           }
         }
       }
+      if (entry.entityType === 'travel_cover' && entry.action === 'update') {
+        const saved = this.#travelCoverUndo.get(entry.id);
+        if (saved !== undefined) {
+          const trip = this.travelTrips.find((item) => item.id === saved.tripId);
+          if (trip !== undefined) trip.coverFileId = saved.previousCoverFileId;
+        }
+      }
       if (entry.entityType === 'travel_photo' && entry.action === 'delete') {
         const saved = this.#travelPhotoDeleteUndo.get(entry.id);
         if (saved !== undefined) {
@@ -14817,7 +14828,14 @@ export class FakeApi {
             item.id === parsed.data.photoId && item.tripId === trip.id && item.deletedAt === null,
         );
         if (photo === undefined) return fail(404, 'not_found', 'Foto não encontrada.');
+        const previousCoverFileId = trip.coverFileId;
         trip.coverFileId = photo.fileId;
+        const entry = this.log('update', 'travel_cover', trip.id, 'Capa da viagem alterada');
+        this.#travelCoverUndo.set(entry.id, {
+          photoId: photo.id,
+          tripId: trip.id,
+          previousCoverFileId,
+        });
       }
       if (action === 'area') {
         const parsed = travelTripAreaInputSchema.safeParse(body);
@@ -14857,7 +14875,7 @@ export class FakeApi {
       }
       trip.revision += 1;
       trip.updatedAt = this.now;
-      this.log('update', 'travel_trip', trip.id, 'Viagem alterada');
+      this.log('update', 'travel_trip_edit', trip.id, 'Viagem alterada');
       return ok(this.#travelTripDetail(trip));
     }
 
@@ -14957,7 +14975,7 @@ export class FakeApi {
       this.#travelUndateItemsOutsideRange(trip);
       trip.revision += 1;
       trip.updatedAt = this.now;
-      this.log('update', 'travel_trip', trip.id, 'Viagem alterada');
+      this.log('update', 'travel_trip_edit', trip.id, 'Viagem alterada');
       return ok(this.#travelTripDetail(trip));
     }
 
@@ -15382,7 +15400,7 @@ export class FakeApi {
       record.fileIds.push(meta.id);
       record.revision += 1;
       record.updatedAt = this.now;
-      this.log('update', 'travel_reservation', record.id, 'Anexo adicionado');
+      this.log('create', 'travel_reservation_file', meta.id, 'Anexo da reserva enviado');
       return ok(this.#travelReservationOutput(record), 201);
     }
 
@@ -15403,7 +15421,7 @@ export class FakeApi {
       record.fileIds = record.fileIds.filter((item) => item !== fileId);
       record.revision += 1;
       record.updatedAt = this.now;
-      this.log('update', 'travel_reservation', record.id, 'Anexo removido');
+      this.log('delete', 'travel_reservation_file', fileId, 'Anexo da reserva excluído');
       return ok(this.#travelReservationOutput(record));
     }
 
@@ -15878,7 +15896,7 @@ export class FakeApi {
             });
           }
         }
-        this.log('create', 'travel_checklist', checklist.id, 'Checklist criada');
+        this.log('create', 'travel_checklist_apply', checklist.id, 'Checklist criada');
         return ok(this.#travelChecklistOutput(checklist), 201);
       }
     }
@@ -15922,7 +15940,7 @@ export class FakeApi {
         if (parsed.data.name !== undefined) checklist.name = parsed.data.name;
         if (parsed.data.position !== undefined) checklist.position = parsed.data.position;
         checklist.revision += 1;
-        this.log('update', 'travel_checklist', checklist.id, 'Checklist alterada');
+        this.log('update', 'travel_checklist_apply', checklist.id, 'Checklist alterada');
         return ok(this.#travelChecklistOutput(checklist));
       }
       if (method === 'DELETE') {
@@ -15930,7 +15948,7 @@ export class FakeApi {
         for (const item of this.travelChecklistItems) {
           if (item.checklistId === checklist.id) item.deletedAt = this.now;
         }
-        this.log('delete', 'travel_checklist', checklist.id, 'Checklist excluída');
+        this.log('delete', 'travel_checklist_apply', checklist.id, 'Checklist excluída');
         return ok({ ok: true });
       }
     }
@@ -15972,7 +15990,7 @@ export class FakeApi {
         deletedAt: null,
       };
       this.travelChecklistItems.push(item);
-      this.log('update', 'travel_checklist', checklist.id, 'Item adicionado');
+      this.log('update', 'travel_checklist_apply', checklist.id, 'Item adicionado');
       return ok(
         {
           id: item.id,
@@ -16013,7 +16031,7 @@ export class FakeApi {
         if (parsed.data.checked !== undefined) item.checked = parsed.data.checked;
         if (parsed.data.position !== undefined) item.position = parsed.data.position;
         item.revision += 1;
-        this.log('update', 'travel_checklist', checklist.id, 'Item alterado');
+        this.log('update', 'travel_checklist_apply', checklist.id, 'Item alterado');
         return ok({
           id: item.id,
           title: item.title,
@@ -16025,7 +16043,7 @@ export class FakeApi {
       }
       if (method === 'DELETE') {
         item.deletedAt = this.now;
-        this.log('update', 'travel_checklist', checklist.id, 'Item excluído');
+        this.log('update', 'travel_checklist_apply', checklist.id, 'Item excluído');
         return ok({ ok: true });
       }
     }
@@ -16106,6 +16124,7 @@ export class FakeApi {
         if (photo === undefined) return fail(404, 'not_found', 'Foto não encontrada.');
         photo.position = index;
       }
+      this.log('update', 'travel_cover', parsed.data.ids[0] ?? trip.id, 'Ordem das fotos alterada');
       return ok({ ok: true });
     }
 

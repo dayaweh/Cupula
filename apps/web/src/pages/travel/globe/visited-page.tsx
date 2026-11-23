@@ -10,6 +10,7 @@ import type { GlobeAdapterFactory, GlobeFocus } from './globe-adapter.ts';
 import { placeMarkers, visitedCountryCodes } from './globe-entities.ts';
 import { GlobeLazy } from './globe-lazy.tsx';
 import { GlobeLegend } from './globe-legend.tsx';
+import { GlobePlaceCard, type GlobePlaceDraft } from './globe-place-card.tsx';
 import type { GlobePoint } from './globe-style.ts';
 import { PlaceList } from './place-list.tsx';
 
@@ -26,6 +27,7 @@ export function VisitedPage({ adapterFactory }: VisitedPageProps) {
   const nonce = useRef(0);
   const [focus, setFocus] = useState<GlobeFocus | null>(null);
   const [pin, setPin] = useState<GlobePoint | null>(null);
+  const [draft, setDraft] = useState<GlobePlaceDraft | null>(null);
   const places = visited.data?.items ?? [];
   const countryCount = timeline.data?.countryCount ?? 0;
   const cityCount = timeline.data?.cityCount ?? 0;
@@ -77,9 +79,26 @@ export function VisitedPage({ adapterFactory }: VisitedPageProps) {
               adapterFactory={adapterFactory}
               onPick={(point) => {
                 setPin(point);
+                setDraft({
+                  placeId: null,
+                  name: '',
+                  city: '',
+                  country: '',
+                  countryCode: null,
+                  lat: point.lat,
+                  lon: point.lon,
+                });
               }}
             />
             <GlobeLegend />
+            {draft === null ? null : (
+              <GlobePlaceCard
+                place={draft}
+                onClose={() => {
+                  setDraft(null);
+                }}
+              />
+            )}
           </div>
 
           <div className="grid min-w-0 gap-5">

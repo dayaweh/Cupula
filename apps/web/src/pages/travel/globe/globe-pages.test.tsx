@@ -226,6 +226,24 @@ describe('Por onde andei', () => {
     expect(within(timeline).getByRole('heading', { name: '2026' })).toBeVisible();
   });
 
+  it('abre o cartão do lugar no pino solto, com as três ações', async () => {
+    const user = userEvent.setup();
+    setup('/viagens/por-onde-andei', 'visited');
+    const globe = await screen.findByRole('application', { name: 'Globo da área Viagens' });
+    globe.focus();
+    await user.keyboard('{ArrowRight}{ArrowUp}{Enter}');
+
+    const card = await screen.findByRole('region', { name: 'Lugar' });
+    expect(within(card).getByLabelText('Nome do lugar')).toBeVisible();
+    expect(within(card).getByRole('button', { name: 'Criar viagem para cá' })).toBeVisible();
+    expect(within(card).getByRole('button', { name: 'Adicionar a Quero conhecer' })).toBeVisible();
+    expect(within(card).getByRole('button', { name: 'Marcar como visitado' })).toBeVisible();
+    expect(within(card).getByRole('link', { name: 'Abrir no mapa' })).toHaveAttribute(
+      'rel',
+      'noreferrer noopener',
+    );
+  });
+
   it('mostra o vazio sem lugares visitados', async () => {
     setup('/viagens/por-onde-andei', 'visited');
     expect(await screen.findByText('Nenhum lugar visitado ainda.')).toBeVisible();

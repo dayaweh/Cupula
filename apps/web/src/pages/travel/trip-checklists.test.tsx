@@ -112,9 +112,6 @@ describe('checklists da viagem', () => {
         api.travelChecklists.find((entry) => entry.name === 'Mala de mão')?.deletedAt,
       ).not.toBeNull();
     });
-    const removed = api.travelChecklists.find((entry) => entry.name === 'Mala de mão');
-    api.activity = api.activity.filter((entry) => entry.entityType !== 'travel_checklist');
-    api.log('delete', 'travel_checklist_apply', String(removed?.id), 'Checklist excluída');
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
     await waitFor(() => {
       expect(
@@ -139,9 +136,6 @@ describe('checklists da viagem', () => {
         api.travelChecklistItems.find((entry) => entry.title === 'Documentos')?.deletedAt,
       ).not.toBeNull();
     });
-    const checklist = api.travelChecklists.find((entry) => entry.name === 'Mala');
-    api.activity = api.activity.filter((entry) => entry.entityType !== 'travel_checklist');
-    api.log('update', 'travel_checklist_apply', String(checklist?.id), 'Item excluído');
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
     await waitFor(() => {
       expect(

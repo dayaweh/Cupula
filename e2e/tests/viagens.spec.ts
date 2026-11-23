@@ -286,7 +286,11 @@ function defineFlows(viewport: Viewport): void {
           'Item movido para 05/03/2027, posição 1 de 1.',
         );
 
-        await page.getByRole('button', { name: 'Desfazer', exact: true }).first().click();
+        await page
+          .getByRole('listitem')
+          .filter({ hasText: 'Item movido' })
+          .getByRole('button', { name: 'Desfazer', exact: true })
+          .click();
         await expect(toast(page, 'Movimento desfeito')).toBeVisible();
         await expect(day04.getByRole('article', { name: names.itineraryItem })).toBeVisible();
 

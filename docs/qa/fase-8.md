@@ -9,30 +9,33 @@ sem WebGL, movimento reduzido, "Quero conhecer"/"Por onde andei", interruptor "R
 cartão de embarque antes/durante/sem viagem, cúpula e papéis, 1280/1024/768/360 px, claro/escuro,
 console e CSP.
 
-Base: árvore de trabalho com as correções desta rodada (ainda não commitadas) sobre o HEAD
-`bfc7b56`. As capturas "antes" usam o build do repositório de 23/11 00:13 (o `apps/web/dist` que
-existia); as capturas "depois" e o roteiro final usam um build da mesma árvore feito **fora** de
-`apps/web/dist` (`vite build --outDir %TEMP%\…\dist-fix`, 1,5 s) porque a skill não roda build e o
-`dist` do repositório não foi regravado nesta rodada. O asset final servido foi
-`/assets/index-BnX3vj4G.js`. Regra respeitada: **sem Google, sem rede externa, sem `data/`, sem a
-porta 4317**; a instância subiu com os fakes de cotação, busca e mapa do e2e (`CUPULA_E2E=1`),
-dados em `%TEMP%` e porta 4460.
+Base: árvore de trabalho com as correções desta rodada sobre o HEAD `bfc7b56`, mais o commit
+`9d565bf` do QA. As capturas "antes" usam o build do repositório de 23/11 00:13 (o `apps/web/dist`
+que existia); o roteiro principal do QA usou um build da mesma árvore feito **fora** de
+`apps/web/dist` (`vite build --outDir %TEMP%\…\dist-fix`) porque a skill não roda build; no
+fechamento, `npm run build` regravou `apps/web/dist` e o reteste de QA-8-09/10/11, o e2e e as
+baselines passaram a servir esse build (`/assets/index--7olEhj6.js`). Regra respeitada: **sem
+Google, sem rede externa, sem `data/`, sem a porta 4317**; as instâncias subiram com os fakes de
+cotação, busca e mapa do e2e (`CUPULA_E2E=1`), dados em `%TEMP%` e portas 4460/4461.
 
 ## Como rodar
 
 1. **Instância isolada com os fakes.** A skill sobe `apps/server/src/main.ts` sem fakes; para esta
    rodada foi usado um harness em `%TEMP%\opencode\qa8\` (fora do repositório) que monta
    `createCupula` + `createApp` com `travel-fake-{rates,places,maps}`, `CUPULA_WEB_DIST` apontando
-   para o build temporário e a mesma guarda de isolamento da skill (`CUPULA_DATA_DIR` em
-   `%TEMP%\cupula-verify-*`, porta livre em 4460–4479, Google neutralizado):
+   para o build (temporário ou o `apps/web/dist` do fechamento) e a mesma guarda de isolamento da
+   skill (`CUPULA_DATA_DIR` em `%TEMP%\cupula-verify-*`, porta livre em 4460–4479, Google
+   neutralizado):
 
    ```
-   node C:\Users\…\Temp\opencode\qa8\launch-temp.mjs
+   node C:\Users\…\Temp\opencode\qa8\launch-temp.mjs [--dist apps/web/dist]
    ```
 
-   A rodada final foi `20261123-011621-qmfiod-fix`, em `http://cupula.localhost:4460`, cofre em
-   `%TEMP%\cupula-verify-20261123-011621-qmfiod-fix-*`. A rodada do build antigo (prova "antes")
-   foi `20261123-000725-agoqdr`, com a `launch-fakes.mjs` equivalente servindo `apps/web/dist`.
+   A rodada principal do QA foi `20261123-011621-qmfiod-fix`, em `http://cupula.localhost:4460`,
+   cofre em `%TEMP%\cupula-verify-20261123-011621-qmfiod-fix-*`. A rodada do build antigo (prova
+   "antes") foi `20261123-000725-agoqdr`, com a `launch-fakes.mjs` equivalente servindo
+   `apps/web/dist`; o reteste de fechamento foi `20261123-021030-ugadko-fix`, com o `dist`
+   regravado.
 
 2. **Fluxos.** O driver também ficou em `%TEMP%\opencode\qa8\`, importando `@playwright/test` do
    repositório e as utilidades da skill (`ensureVault`, `api`, `localDay`), um fluxo por arquivo:
@@ -58,7 +61,7 @@ dados em `%TEMP%` e porta 4460.
    no fluxo `reservas` são deliberados (recursos desligados e leitura só no Finanças).
 
 3. **Evidência.** As capturas desta rodada estão em `docs/qa/fase-8/` (comprimidas: 1280 → 0,69× e
-   64 cores; 360/768 com menos redução; 116 PNGs, 15,2 MB). As árvores ARIA, os `summary.json` e os
+   64 cores; 360/768 com menos redução; 119 PNGs, 15,6 MB). As árvores ARIA, os `summary.json` e os
    `server.log` ficaram em `.claude/skills/verify-cupula/evidence/<run>/` (gitignored, preservadas).
 
 4. **Encerramento.**
@@ -69,20 +72,20 @@ dados em `%TEMP%` e porta 4460.
 
 ## O que foi coberto
 
-|   # | Fluxo                                                                       | Como terminou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| --: | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-|   1 | Lista vazia, atalho `V` e criação só pelo teclado                           | ok: "Nenhuma viagem ainda"; ordem de tabulação registrada (Pular → barra → áreas → busca); `V` abre `/viagens/nova`; nome de **120 caracteres** digitado (rolagem interna de 121 px), duas paradas (destino de 120 caracteres), cúpula "Casa", área "Lazer", 2 tags, conta e orçamento 12.000,00; "Criar viagem" por Enter no botão focado; API confirma 03/03–09/03 e 7 dias                                                                                                                                          |
-|   2 | Lista, teclado e responsivo                                                 | ok: foco visível no cartão (outline 2 px sólido); setas/Home/End movem o foco na seção; `Enter` abre o detalhe; 1280/1024/768/360 e escuro; **0 px** de rolagem lateral em 360                                                                                                                                                                                                                                                                                                                                         |
-|   3 | Roteiro: criar, mover por teclado, arrastar, desfazer, "Sem dia"            | ok: item criado só com Enter; menu "Ações de … → Mover para…" com rádios e "Fim do dia"; anúncio "Item movido para 05/03/2027, posição 2 de 2."; desfazer devolve o dia 04; arrastar reordena e desfaz; encurtar para 04/03 manda os itens dos dias 05+ para "Sem dia" (2 itens) e a Visão geral avisa; 1024/768/360 e escuro                                                                                                                                                                                          |
-|   4 | Reservas: voo com fuso, anexo PDF, pagamento, extrato e desfazer            | ok: 22:40 em Lisboa = 19:40 para você; viagem vira "Reservada"; cotação 6,12 com aviso "Cotação de 3 mar 2027"; PDF na moldura (`GET /files` com `nosniff` e CSP `sandbox`); anexo removido e **desfazer devolve o PDF**; pago cria gasto 257.040 e lançamento; desmarcar pago apaga os dois; selo "✈ …", valor original e leitura no extrato (0 botões Salvar), `PATCH` 409; apagar reserva paga mantém o gasto e o desfazer devolve reserva + anexo; 360/768/1024/escuro                                             |
-|   5 | Orçamento, gasto em euro com taxa manual, troca de moeda e correção da taxa | ok: planejado/previsto/realizado por categoria, barra (`aria-valuenow`), "Quem pagou"; € 45,00 a 6,50 = R$ 292,50 com selo "Manual"; troca para US$ 50,00 a 5,40 = R$ 270,00; correção para 5,50 = R$ 275,00 (nunca sobrescrita); o lançamento acompanha; apagar e desfazer devolve gasto + lançamento; 360/768/1024/escuro                                                                                                                                                                                            |
-|   6 | Checklists e galeria                                                        | ok: 3 de 5 marcados (um por Espaço no checkbox); item vira tarefa com link; checklist do zero com item; apagar e **desfazer devolve a checklist**; duas fotos, primeira vira capa, troca de capa e **desfazer devolve a capa anterior**; legenda/dia; apagar e desfazer devolve a foto; prévia abre e **setas trocam a foto**; 360/768/escuro                                                                                                                                                                          |
-|   7 | Diário, Ctrl+K                                                              | ok: 7 cabeçalhos "Dia N — data" no modelo; texto digitado com autosave; desvincular não apaga a nota e o **desfazer religa**; Ctrl+K acha viagem pelo nome, "Porto", reserva pelo código `ABC123` (abre `?aba=reservas&reserva=`) e lugar "El Chaltén"; 360/768/1024                                                                                                                                                                                                                                                   |
-|   8 | Globo, busca, pino, países e sem WebGL                                      | ok: rotação para/volta; "Sintra" só no Enter, "Ir para Sintra", cartão e "Adicionar a Quero conhecer"; segunda busca "Lisboa" com o botão habilitado; "Marcar como visitado" marca **Lisboa**; "1 país, 1 cidade" e linha do tempo; pino por setas + Enter anuncia "Pino em 4°, 8°" e abre o cartão (em Quero conhecer); "Criar viagem para cá" cria a viagem sonho; 360/768/1024/escuro; `prefers-reduced-motion` começa com "Girar a Terra"; sem WebGL mostra "Não foi possível carregar o globo" e a lista continua |
-|   9 | Interruptor "Recursos online"                                               | ok: ligado por padrão, desliga e persiste; globo só com contornos, sem busca, "Abrir no mapa" nos dois locais; geocode/style/refresh respondem 409; gasto em euro exige taxa manual e grava; religar devolve a busca (200); 360                                                                                                                                                                                                                                                                                        |
-|  10 | Início: cartão de embarque, agenda e sem viagem                             | ok: "Faltam 100 dias…" (img com texto equivalente) e "Checklist Mala: 2 de 5"; link abre a viagem por teclado; durante vira "Dia 3 de 7" com 3 itens de hoje; a agenda do dia cita a viagem; sem viagem mostra o lugar sorteado e "Planejar viagem" cria a sonho; sem viagem e sem lugar o cartão não aparece; 360/768/escuro                                                                                                                                                                                          |
-|  11 | Cúpula e papéis                                                             | ok parcial: a cúpula "Casa" lista o dono "Você — Dono"; o menu da viagem tem "Cancelar viagem" e "Excluir viagem"; a sessão é de um usuário só ("Bloquear agora"/"Sair"); a companheira aparece no detalhe da pessoa sem interação (0 explícitas). A matriz editor/leitor não é alcançável na interface (limitação, ver abaixo)                                                                                                                                                                                        |
-|  12 | Console, CSP e acessibilidade                                               | zero erro de console (fora os 409 deliberados), zero CSP e zero requisição externa em todos os fluxos; nomes acessíveis conferidos por árvore ARIA (tabs, regiões, checkboxes, diálogos, `aria-live` do roteiro e do pino); foco visível em cartão, menu, "Desfazer" e globo                                                                                                                                                                                                                                           |
+|   # | Fluxo                                                                       | Como terminou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --: | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|   1 | Lista vazia, atalho `V` e criação só pelo teclado                           | ok: "Nenhuma viagem ainda"; ordem de tabulação registrada (Pular → barra → áreas → busca); `V` abre `/viagens/nova`; nome de **120 caracteres** digitado (rolagem interna de 121 px), duas paradas (destino de 120 caracteres), cúpula "Casa", área "Lazer", 2 tags, conta e orçamento 12.000,00; "Criar viagem" por Enter no botão focado; API confirma 03/03–09/03 e 7 dias                                                                                                                                                                                           |
+|   2 | Lista, teclado e responsivo                                                 | ok: foco visível no cartão (outline 2 px sólido); setas/Home/End movem o foco na seção; `Enter` abre o detalhe; 1280/1024/768/360 e escuro; **0 px** de rolagem lateral em 360                                                                                                                                                                                                                                                                                                                                                                                          |
+|   3 | Roteiro: criar, mover por teclado, arrastar, desfazer, "Sem dia"            | ok: item criado só com Enter; menu "Ações de … → Mover para…" com rádios e "Fim do dia"; anúncio "Item movido para 05/03/2027, posição 2 de 2."; desfazer devolve o dia 04; arrastar reordena e desfaz; encurtar para 04/03 manda os itens dos dias 05+ para "Sem dia" (2 itens) e a Visão geral avisa; 1024/768/360 e escuro                                                                                                                                                                                                                                           |
+|   4 | Reservas: voo com fuso, anexo PDF, pagamento, extrato e desfazer            | ok: 22:40 em Lisboa = 19:40 para você; viagem vira "Reservada"; cotação 6,12 com aviso "Cotação de 3 mar 2027"; PDF na moldura (`GET /files` com `nosniff` e CSP `sandbox`); anexo removido e **desfazer devolve o PDF**; pago cria gasto 257.040 e lançamento; desmarcar pago apaga os dois; selo "✈ …", valor original e leitura no extrato (0 botões Salvar), `PATCH` 409; apagar reserva paga mantém o gasto e o desfazer devolve reserva + anexo; 360/768/1024/escuro                                                                                              |
+|   5 | Orçamento, gasto em euro com taxa manual, troca de moeda e correção da taxa | ok: planejado/previsto/realizado por categoria, barra (`aria-valuenow`), "Quem pagou"; € 45,00 a 6,50 = R$ 292,50 com selo "Manual"; troca para US$ 50,00 a 5,40 = R$ 270,00; correção para 5,50 = R$ 275,00 (nunca sobrescrita); o lançamento acompanha; apagar e desfazer devolve gasto + lançamento; 360/768/1024/escuro                                                                                                                                                                                                                                             |
+|   6 | Checklists e galeria                                                        | ok: 3 de 5 marcados (um por Espaço no checkbox); item vira tarefa com link; checklist do zero com item; apagar e **desfazer devolve a checklist**; duas fotos, primeira vira capa, troca de capa e **desfazer devolve a capa anterior**; legenda/dia; apagar e desfazer devolve a foto; prévia abre e **setas trocam a foto**; 360/768/escuro                                                                                                                                                                                                                           |
+|   7 | Diário, Ctrl+K                                                              | ok: 7 cabeçalhos "Dia N — data" no modelo; texto digitado com autosave; desvincular não apaga a nota e o **desfazer religa**; Ctrl+K acha viagem pelo nome, "Porto", reserva pelo código `ABC123` (abre `?aba=reservas&reserva=`) e lugar "El Chaltén"; 360/768/1024                                                                                                                                                                                                                                                                                                    |
+|   8 | Globo, busca, pino, países e sem WebGL                                      | ok: rotação para/volta; "Sintra" só no Enter, "Ir para Sintra", cartão e "Adicionar a Quero conhecer"; segunda busca "Lisboa" com o botão habilitado; "Marcar como visitado" marca **Lisboa**; "1 país, 1 cidade" e linha do tempo; pino por setas + Enter anuncia "Pino em 4°, 8°" e abre o cartão nas duas telas (Quero conhecer e Por onde andei, este no fechamento); "Criar viagem para cá" cria a viagem sonho; 360/768/1024/escuro; `prefers-reduced-motion` começa com "Girar a Terra"; sem WebGL mostra "Não foi possível carregar o globo" e a lista continua |
+|   9 | Interruptor "Recursos online"                                               | ok: ligado por padrão, desliga e persiste; globo só com contornos, sem busca, "Abrir no mapa" nos dois locais; geocode/style/refresh respondem 409; gasto em euro exige taxa manual e grava; religar devolve a busca (200); 360                                                                                                                                                                                                                                                                                                                                         |
+|  10 | Início: cartão de embarque, agenda e sem viagem                             | ok: "Faltam 100 dias…" (img com texto equivalente) e "Checklist Mala: 2 de 5"; link abre a viagem por teclado; durante vira "Dia 3 de 7" com 3 itens de hoje; a agenda do dia cita a viagem; sem viagem mostra o lugar sorteado e "Planejar viagem" cria a sonho; sem viagem e sem lugar o cartão não aparece; 360/768/escuro                                                                                                                                                                                                                                           |
+|  11 | Cúpula e papéis                                                             | ok parcial: a cúpula "Casa" lista o dono "Você — Dono"; o menu da viagem tem "Cancelar viagem" e "Excluir viagem"; a sessão é de um usuário só ("Bloquear agora"/"Sair"); a companheira aparece no detalhe da pessoa sem interação (0 explícitas). A matriz editor/leitor não é alcançável na interface (limitação, ver abaixo)                                                                                                                                                                                                                                         |
+|  12 | Console, CSP e acessibilidade                                               | zero erro de console (fora os 409 deliberados), zero CSP e zero requisição externa em todos os fluxos; nomes acessíveis conferidos por árvore ARIA (tabs, regiões, checkboxes, diálogos, `aria-live` do roteiro e do pino); foco visível em cartão, menu, "Desfazer" e globo                                                                                                                                                                                                                                                                                            |
 
 ## Achados
 
@@ -319,63 +322,85 @@ traço no canto.
 **Por que importa:** o cartão é a vitrine da próxima viagem; com nome longo (permitido, até 120) a
 rota desaparecia.
 
-### QA-8-09 — `Esc` com um aviso na tela fecha o aviso, não o diálogo (Baixa) — aberto
+### QA-8-09 — `Esc` com um aviso na tela era consumido pelo toast (Baixa) — corrigido e retestado
 
-**Onde estava:** `packages/ui/src/components/toast.tsx` — o toast do Radix é uma camada dispensável;
-enquanto ele está visível, o primeiro `Esc` é consumido por ele. Não é específico de Viagens.
+**Onde estava:** `packages/ui/src/components/overlays.tsx` e o toast do Radix. O toast é uma camada
+dispensável e, como foi montado depois do diálogo, virava a camada mais alta: só ele recebia o
+`Esc` no `document`; o diálogo (camada de baixo) não escutava. Não é específico de Viagens.
 
 **Reproduzir:** abra "Editar reserva", envie um anexo e pressione `Esc` uma vez.
 
-**Esperado:** o diálogo fecha.
+**Esperado:** o diálogo fecha de uma vez, sem o aviso engolir o atalho.
 
-**Obtido:** o diálogo continua aberto; o segundo `Esc` fecha. Sem aviso na tela, o primeiro `Esc`
-fecha normalmente.
+**Obtido antes:** o diálogo continuava aberto; só o segundo `Esc` fechava.
 
 **Evidência antes:** `fase-8/defeitos/09-esc-aviso-antes.png` (diálogo aberto depois do primeiro
-`Esc`); o log do fluxo registra `aberto=true; segundo Escape fechou=true`.
+`Esc`); o log registrava `aberto=true; segundo Escape fechou=true`.
 
-**Por que importa:** é um atalho universal de cancelar; o usuário precisa de dois. A correção é no
-componente de toast (fora dos arquivos desta pista): opções são abrir mão do `Esc` no toast ou
-fechar o diálogo de baixo quando o toast for o alvo.
+**Correção:** o `Dialog` da UI passou a prover um `requestClose` por contexto e o `DialogContent`
+ganhou um `onKeyDownCapture` de `Escape` que fecha o diálogo quando a tecla não foi tratada por uma
+camada de cima (`defaultPrevented`). Assim o `Esc` continua fechando o diálogo quando o toast é o
+alvo, sem mudar o comportamento normal (quando o próprio diálogo é a camada mais alta, o Radix
+fecha e o handler não repete) nem o de menus/selects internos. Teste novo em
+`packages/ui/src/components/components.test.tsx` ("Esc fecha o diálogo mesmo com um aviso
+visível") falhava antes e passa; os 18 testes de componentes e a suíte inteira da UI seguem verdes.
 
-### QA-8-10 — "Por onde andei" não abre o cartão do lugar para o pino solto (Baixa) — aberto
+**Evidência depois:** `fase-8/depois/10-esc-com-aviso.png` (diálogo com o aviso "Anexo enviado") e
+`11-esc-dialogo-fechado.png` (um `Esc` fechou); o log do reteste registra `diálogo fechado com um
+único Esc: true`.
 
-**Onde estava:** `apps/web/src/pages/travel/globe/visited-page.tsx` — o `onPick` só guarda o pino;
-não há `GlobePlaceCard`. O contrato 7.8 lista o pino solto e o cartão do lugar (com "Criar viagem
+**Por que importa:** é o atalho universal de cancelar; exigir dois `Esc` surpreende quem usa teclado.
+
+### QA-8-10 — "Por onde andei" não abria o cartão do lugar para o pino solto (Baixa) — corrigido e retestado
+
+**Onde estava:** `apps/web/src/pages/travel/globe/visited-page.tsx` — o `onPick` só guardava o pino;
+não havia `GlobePlaceCard`. O contrato 7.8 lista o pino solto e o cartão do lugar (com "Criar viagem
 para cá", "Adicionar a Quero conhecer" e "Marcar como visitado") nas duas telas do globo.
 
 **Reproduzir:** em `/viagens/por-onde-andei`, foque o globo, mova com as setas e pressione Enter.
 
 **Esperado:** o pino é anunciado ("Pino em …") e o cartão abre com as ações.
 
-**Obtido:** o pino é anunciado (`Pino em 4°, 8°.`) mas o cartão não existe; só o marcador. Em
-"Quero conhecer" o mesmo gesto abre o cartão completo.
+**Obtido antes:** o pino era anunciado (`Pino em 4°, 8°.`) mas o cartão não existia; só o marcador.
 
-**Evidência:** `fase-8/globo/05-pino-teclado-1280.png` (sem cartão) e
-`06-pino-teclado-quero-conhecer-1280.png` (com cartão).
+**Evidência antes:** `fase-8/globo/05-pino-teclado-1280.png` (sem cartão) e
+`06-pino-teclado-quero-conhecer-1280.png` (com cartão em Quero conhecer).
 
-**Por que não corrigi:** exige decidir o que o cartão faz nessa tela (o lugar já é visitado? cria um
-novo?) e é uma funcionalidade, não um ajuste; fica registrado para a próxima rodada.
+**Correção:** a página ganhou o mesmo `draft` de "Quero conhecer" e renderiza o `GlobePlaceCard` no
+pino solto, com as três ações e "Abrir no mapa". Teste novo em `globe-pages.test.tsx` ("abre o
+cartão do lugar no pino solto, com as três ações") usa setas + Enter como a pessoa e falhava antes.
 
-### QA-8-11 — O cartão de embarque ocupa 768 px de largura, e o protótipo previa 460 px (Cosmética) — aberto
+**Evidência depois:** `fase-8/depois/09-cartao-por-onde-andei.png` (cartão "Pino solto" com nome,
+cidade, país, as três ações e o link do mapa) e o log do reteste.
 
-**Onde estava:** `today-trip.tsx` não limita a largura do cartão; o `NOTAS.md` do protótipo
-aprovado registra "largura máxima 460 px (o palco largo)" e capa 480/170. Em 1280 o cartão mede
-**768×582 px** e a capa 766×271, empurrando o rodapé do cartão para baixo da dobra (800 px).
+**Por que importa:** fecha a paridade das duas telas do globo e permite marcar um lugar novo a partir
+do mapa, como o contrato descreve.
+
+### QA-8-11 — O cartão de embarque ocupava 768 px de largura, não os 460 do protótipo (Cosmética) — corrigido e retestado
+
+**Onde estava:** `apps/web/src/pages/home/today-trip.tsx` não limitava a largura do cartão; o
+`NOTAS.md` do protótipo aprovado registra "largura máxima 460 px (o palco largo)" e capa 480/170. Em
+1280 o cartão media **768×582 px** e a capa 766×271, empurrando o rodapé para baixo da dobra.
 
 **Reproduzir:** abra `/` com uma viagem futura em 1280×800.
 
 **Esperado:** o cartão na largura do desenho aprovado (460 px), com a capa em 480/170.
 
-**Obtido:** o cartão ocupa a coluna inteira; a primeira captura de viewport mostra só o topo da
-capa.
+**Obtido antes:** o cartão ocupava a coluna inteira.
 
-**Evidência:** `fase-8/inicio/02-inicio-antes-1280.png` (viewport) e
+**Evidência antes:** `fase-8/inicio/02-inicio-antes-1280.png` (viewport) e
 `01-embarque-antes-1280.png` (cartão inteiro, 768 px).
 
-**Por que não tratei como defeito:** o e2e e a baseline de 1280 foram aprovados com essa largura e o
-contrato 7.11 não repete a medida; registro a divergência para o dono decidir entre a baseline e o
-protótipo.
+**Correção:** `max-w-[460px]` no cartão de embarque e no cartão do lugar sorteado; em 360 px ele
+continua ocupando a coluna (324 px). Teste em `today-trip.test.tsx` fixa a classe nos dois cartões.
+
+**Evidência depois:** `fase-8/depois/07-embarque-nome-longo.png` (460 px, GRU ———✈——— LIS, nome
+truncado) e o log do reteste (`cartão de embarque em 1280: 460 px de largura`). A baseline
+`inicio-cartao` de 1280 (claro/escuro) foi regravada por causa da largura; as duas foram abertas e
+conferidas.
+
+**Por que importa:** o cartão é a vitrine da próxima viagem e segue o protótipo aprovado; a largura
+antiga empurrava o rodapé e a próxima reserva para fora da dobra.
 
 ## Papéis numa cúpula de dois usuários — o que deu para testar
 
@@ -438,8 +463,8 @@ desaparecerem — isso depende de login multi-usuário, que só chega na 13.5. E
   cobre o sino de Viagens.
 - **Tiles reais do OpenFreeMap e Nominatim:** proibidos (decisão 19); o globo usou o estilo vazio e
   os lugares falsos do e2e. O zip real de tiles/glifos/sprites fica para o e2e/E2E real.
-- **Sobreposição de 4 avisos e o `Esc`:** o comportamento do QA-8-09 foi medido, mas a correção
-  fica no componente de toast, fora desta pista.
+- **Sobreposição de 4 avisos:** o `Esc` foi corrigido (QA-8-09) e retestado; a sobreposição visual de
+  vários avisos simultâneos é artefato do roteiro, não do app.
 - **Desfazer de todas as escritas:** foram exercitados os desfazer de roteiro (mover e apagar),
   "Sem dia" por encurtamento, exclusão de viagem, gasto, reserva paga/apagar, checklist/item,
   anexo, capa, foto e diário. **Não** foram exercitados nesta rodada: criação de viagem, item e
@@ -452,22 +477,20 @@ desaparecerem — isso depende de login multi-usuário, que só chega na 13.5. E
 ## Observações de instrumentação
 
 - **Instâncias:** `20261123-000725-agoqdr` serviu o `apps/web/dist` de 00:13 (prova "antes");
-  `20261123-011621-qmfiod-fix` serviu o build temporário com as correções (rodada final). As duas
-  usaram os fakes, dados em `%TEMP%` e portas 4460/4461. O `doctor` da skill não vale para a
-  instância de build temporário (ele confere o `dist` do repositório); a conferência foi o `asset`
-  servido (`index-BnX3vj4G.js`) e o `GET /api/v1/status`.
-- **Build:** `apps/web/dist` está desatualizado em relação às correções desta rodada (build de
-  00:13; as correções são de 00:47–01:16). É preciso um `npm run build` do orquestrador antes de
-  mesclar/e2e — o QA não roda build.
-- **fake-api infiel (fora desta pista):** `apps/web/src/test/fake-api.ts` registra atividades com
-  tipos que o domínio não grava — `travel_checklist` (real: `travel_checklist_apply`),
-  `travel_trip` nas edições (real: `travel_trip_edit`) e `travel_reservation` nos anexos com o id
-  da reserva (real: `travel_reservation_file` com o `fileId`), e não registra a troca de capa
-  (`travel_cover`). Foi o que escondeu o QA-8-02/03/05 dos testes de tela. Não editei o `fake-api`
-  (arquivo da pista F1) — os testes desta rodada semeiam a atividade real com `api.log(...)` antes
-  do desfazer; a fake deve ser corrigida pela dona.
+  `20261123-011621-qmfiod-fix` serviu o build temporário com as correções (rodada final) e
+  `20261123-021030-ugadko-fix` serviu o `apps/web/dist` regravado no fechamento (reteste de
+  QA-8-09/10/11). Todas usaram os fakes, dados em `%TEMP%` e portas 4460/4461. O `doctor` da skill
+  não vale para as instâncias de build temporário (ele confere o `dist` do repositório); a
+  conferência foi o `asset` servido (`index--7olEhj6.js` no fechamento) e o `GET /api/v1/status`.
+- **Build no fechamento:** `npm run build` rodou em **2,42 s** e regravou `apps/web/dist`
+  (`index--7olEhj6.js`), que é o build servido pelo e2e e pelo reteste de QA-8-09/10/11.
+- **fake-api fiel:** `apps/web/src/test/fake-api.ts` passou a registrar as atividades com os tipos e
+  ids do domínio: `travel_checklist_apply` nas checklists, `travel_trip_edit` nas edições de viagem,
+  `travel_reservation_file` com o `fileId` nos anexos (`create`/`delete`) e `travel_cover` na troca
+  de capa (com o retrato anterior para o desfazer) e na ordem das fotos. Os testes de tela deixaram
+  de semear a atividade à mão e exercitam a fake como ela é.
 - **Driver fora do repo:** `%TEMP%\opencode\qa8\*.mjs`, sem entrada em `scripts/flows/`; o servidor
-  temporário é `server-fakes-temp.ts` + `launch-temp.mjs` e o build em `%TEMP%\…\dist-fix`.
+  temporário é `server-fakes-temp.ts` + `launch-temp.mjs`.
 - **Tema:** preferência persistida; os fluxos pedem `PATCH /settings { theme }` antes das capturas
   claras/escuros.
 - **Fakes:** cotação (série de 19–21/11/2026, 6,12 para EUR), lugares (Sintra/Lisboa) e mapa
@@ -476,29 +499,41 @@ desaparecerem — isso depende de login multi-usuário, que só chega na 13.5. E
 
 ## Situação das verificações do repositório
 
-- `npx vitest run apps/web/src/pages/travel apps/web/src/pages/home/today-trip.test.tsx`:
-  **19 arquivos, 117 testes verdes**, incluindo os testes novos de lugar do globo, desfazer da
-  checklist/item, desfazer do anexo, desfazer do diário, desfazer da capa, setas da prévia,
-  navegação em 360 e rota do cartão de embarque.
+- `npx vitest run packages/ui apps/web`: **164 arquivos, 2 040 testes verdes**, incluindo os testes
+  novos do diálogo com aviso, do cartão no pino de "Por onde andei", da largura do cartão de
+  embarque e dos desfazer com a fake fiel.
 - `npx vitest run apps/server/src/routes/travel-security.test.ts apps/server/src/routes/travel-integration.test.ts`:
   **2 arquivos, 18 testes verdes** (matriz 404/403 com usuário sintético e nada ao Google).
 - `npm run typecheck`: limpo (`tsconfig.json`, `tsconfig.web.json` e `e2e/tsconfig.json`).
 - `NODE_OPTIONS=--max-old-space-size=8192 npm run lint`: limpo (`eslint .` + `prettier --check .`).
-- Build de verificação (fora de `apps/web/dist`): `vite build --outDir %TEMP%\…\dist-fix`,
-  **1,5 s**; é o que a instância final serviu.
-- `npm run e2e` / suíte inteira: não rodados (regra da fase). Os specs de Viagens não foram
-  rodados nesta rodada porque o `dist` do repositório não tem as correções.
+- `npm run build`: **2,42 s**, `apps/web/dist` regravado (`index--7olEhj6.js`).
+- `npm run e2e -- tests/viagens.spec.ts tests/98-regressao-visual-viagens.spec.ts`: a jornada de
+  Viagens passa (**1 passed, 1 skipped**) e as **48 baselines** de 98 passam; 8 baselines foram
+  regravadas por causa das correções de 360 px e da largura do cartão (as duas de `inicio-cartao` e
+  as seis de 360: `lista`, `quero-conhecer` e `por-onde-andei`, claro e escuro) e cada PNG foi
+  aberto e conferido. O único ajuste no spec foi escopar o "Desfazer" do roteiro ao aviso "Item
+  movido" (o desfazer da capa, novo, deixou de ser pego por `.first()`).
+- A suíte inteira (`npm test`) não foi rodada; as áreas tocadas foram cobertas pelos comandos acima.
 
 ## Arquivos criados ou alterados
 
-- `docs/qa/fase-8.md` (este arquivo) e `docs/qa/fase-8/**` (116 PNGs).
+- `docs/qa/fase-8.md` (este arquivo) e `docs/qa/fase-8/**` (119 PNGs).
 - `apps/web/src/pages/travel/globe/globe-place-card.tsx` e `place-search.test.tsx` — QA-8-01.
 - `apps/web/src/pages/travel/trip-checklists.tsx` e `.test.tsx` — QA-8-02.
 - `apps/web/src/pages/travel/reservation-attachment.tsx` e `trip-reservations.test.tsx` — QA-8-03.
 - `apps/web/src/pages/travel/trip-overview.tsx` e `trip-page.test.tsx` — QA-8-04.
 - `apps/web/src/pages/travel/trip-photos.tsx` e `.test.tsx` — QA-8-05 e QA-8-06.
 - `apps/web/src/pages/travel/travel-page.tsx` e `.test.tsx` — QA-8-07.
-- `apps/web/src/pages/home/today-trip.tsx` e `.test.tsx` — QA-8-08.
+- `apps/web/src/pages/home/today-trip.tsx` e `.test.tsx` — QA-8-08 e QA-8-11.
+- `apps/web/src/pages/travel/globe/visited-page.tsx` e `globe-pages.test.tsx` — QA-8-10.
+- `packages/ui/src/components/overlays.tsx` e `components.test.tsx` — QA-8-09.
+- `apps/web/src/test/fake-api.ts` — fidelidade das atividades (checklist, edição de viagem, anexo e
+  capa), usada pelos testes de tela.
+- `e2e/tests/viagens.spec.ts` — o desfazer do roteiro passou a ser escopado ao aviso "Item movido"
+  (o desfazer da capa, novo, deixou de ser pego por `.first()`).
+- `e2e/tests/98-regressao-visual-viagens.spec.ts-snapshots/` — 8 baselines regravadas
+  (`inicio-cartao` 1280 claro/escuro e `lista`, `quero-conhecer` e `por-onde-andei` em 360
+  claro/escuro), todas abertas e conferidas.
 - `packages/i18n/src/locales/pt-BR.ts` — chaves de desfazer do diário, do anexo e da capa (bloco
   `travel.*`).
 - Fora do repositório: `%TEMP%\opencode\qa8\` (driver, harness do servidor com fakes, build
@@ -507,42 +542,40 @@ desaparecerem — isso depende de login multi-usuário, que só chega na 13.5. E
 
 ## Sugestões para a próxima rodada
 
-1. **Corrigir o `fake-api`** (F1) para os quatro tipos de atividade reais; sem isso os testes de
-   tela continuam cegos para desfazer de checklist, edição de viagem, anexo e capa.
-2. **`Esc` com toast** no componente de toast (QA-8-09), para o primeiro `Esc` fechar o diálogo.
-3. **Cartão do lugar em "Por onde andei"** (QA-8-10), decidindo o efeito do "Marcar como visitado"
-   para um pino solto.
-4. **Largura do cartão de embarque** (QA-8-11): alinhar a implementação ao protótipo (460 px) ou
-   atualizar o `NOTAS.md` e a baseline.
-5. **Sino** de reserva no navegador (horizonte horário) e **papéis** editor/leitor quando houver
+1. **Sino** de reserva no navegador (horizonte horário) e **papéis** editor/leitor quando houver
    login multi-usuário na 13.5.
-6. **E2E** de Viagens depois do `npm run build` do orquestrador; a baseline de 1280 pode mudar se a
-   largura do cartão for ajustada.
+2. **Leitor de tela real** (NVDA/VoiceOver) e **outros navegadores** (Firefox/Edge/Safari), que
+   continuam fora do alcance desta rodada.
+3. **Mover o cartão de lugar de "Por onde andei" para os testes e2e** também, se o dono quiser a
+   jornada de pino solto coberta no Chrome do e2e (hoje está no teste de tela e no reteste manual).
+4. **Baselines:** as de 360 de Viagens e as de `inicio-cartao` foram regravadas; se o dono ajustar a
+   largura do cartão de novo, regravar só elas.
 
 ## Status depois das correções
 
-Data: 23/11/2026. Base: `bfc7b56` + as correções desta rodada. O roteiro final
+Data: 23/11/2026. Base: `bfc7b56` + as correções das duas rodadas (QA e fechamento). O roteiro final
 (`20261123-011621-qmfiod-fix`) rodou sobre o build da árvore corrigida, com os fakes; os onze fluxos
 terminaram com zero erro de console/CSP/pageerror fora os 409 deliberados e zero requisição externa.
+O reteste de fechamento (`20261123-021030-ugadko-fix`) usou o `apps/web/dist` regravado e confirmou
+QA-8-09/10/11 no Chrome; o e2e de Viagens e as 48 baselines passam.
 
-| Achado  | Severidade | Estado    | Correção / evidência                                                                                                                                                                                                  |
-| ------- | ---------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| QA-8-01 | Alta       | Corrigido | O cartão do globo reinicia o estado quando o lugar muda; teste novo em `place-search` falhava e passa. No Chrome, Lisboa é marcada como visitada e Sintra continua em Quero conhecer (`fase-8/depois/01-…` e `02-…`). |
-| QA-8-02 | Média      | Corrigido | As buscas de desfazer usam `travel_checklist_apply`; testes de checklist e item falhavam e passam. No Chrome, "Desfazer" restaura a checklist (`depois/03-…`).                                                        |
-| QA-8-03 | Média      | Corrigido | A ação virou botão inline "Desfazer remoção do anexo" dentro do diálogo e procura `travel_reservation_file` pelo `fileId`; teste de anexos falhava e passa. No Chrome, o PDF volta (`reservas/04-…`).                 |
-| QA-8-04 | Média      | Corrigido | O aviso do diário ganhou "Desfazer" com `travel_trip_edit`; teste de `trip-page` falhava e passa. No Chrome, "Nota religada" e o link voltam (`depois/06-…`).                                                         |
-| QA-8-05 | Baixa      | Corrigido | O aviso da capa ganhou "Desfazer" com `travel_cover`; teste falhava e passa. No Chrome, a capa anterior volta (`depois/04-…`).                                                                                        |
-| QA-8-06 | Média      | Corrigido | ←/→ no `DialogContent` da prévia; teste novo falhava e passa. No Chrome, a seta troca para "Foto 2 de 2" (`depois/05-…`).                                                                                             |
-| QA-8-07 | Média      | Corrigido | `min-w-0` na navegação; teste novo garante o contrato. No Chrome, 0 px de rolagem nas quatro telas em 360 (`depois/08-…`).                                                                                            |
-| QA-8-08 | Média      | Corrigido | A rota do cartão limita a coluna do destino (`minmax(0,50%)`/`55%`); teste novo fixa o template. No Chrome, a linha tem 297 px e o nome trunca (`depois/07-…`).                                                       |
-| QA-8-09 | Baixa      | Aberto    | `Esc` com aviso na tela: o toast consome o primeiro; correção no `packages/ui` (fora da pista). Evidência `defeitos/09-…`.                                                                                            |
-| QA-8-10 | Baixa      | Aberto    | "Por onde andei" sem cartão para o pino solto; contrato 7.8 pede o cartão nas duas telas. Evidência `globo/05-…` e `06-…`.                                                                                            |
-| QA-8-11 | Cosmética  | Aberto    | Cartão de embarque com 768 px em vez dos 460 do protótipo; baseline aprovada mantém. Evidência `inicio/01-…`.                                                                                                         |
+| Achado  | Severidade | Estado    | Correção / evidência                                                                                                                                                                                                                 |
+| ------- | ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| QA-8-01 | Alta       | Corrigido | O cartão do globo reinicia o estado quando o lugar muda; teste novo em `place-search` falhava e passa. No Chrome, Lisboa é marcada como visitada e Sintra continua em Quero conhecer (`fase-8/depois/01-…` e `02-…`).                |
+| QA-8-02 | Média      | Corrigido | As buscas de desfazer usam `travel_checklist_apply`; a fake passou a gravar esse tipo; testes de checklist e item passam. No Chrome, "Desfazer" restaura a checklist (`depois/03-…`).                                                |
+| QA-8-03 | Média      | Corrigido | A ação virou botão inline "Desfazer remoção do anexo" dentro do diálogo e procura `travel_reservation_file` pelo `fileId`; a fake grava o tipo/`fileId` reais; teste de anexos passa. No Chrome, o PDF volta (`reservas/04-…`).      |
+| QA-8-04 | Média      | Corrigido | O aviso do diário ganhou "Desfazer" com `travel_trip_edit`; a fake grava esse tipo; teste de `trip-page` passa. No Chrome, "Nota religada" e o link voltam (`depois/06-…`).                                                          |
+| QA-8-05 | Baixa      | Corrigido | O aviso da capa ganhou "Desfazer" com `travel_cover`; a fake grava o tipo e restaura a capa; teste passa. No Chrome, a capa anterior volta (`depois/04-…`).                                                                          |
+| QA-8-06 | Média      | Corrigido | ←/→ no `DialogContent` da prévia; teste novo falhava e passa. No Chrome, a seta troca para "Foto 2 de 2" (`depois/05-…`).                                                                                                            |
+| QA-8-07 | Média      | Corrigido | `min-w-0` na navegação; teste novo garante o contrato. No Chrome, 0 px de rolagem nas quatro telas em 360 (`depois/08-…`); as 6 baselines de 360 foram regravadas.                                                                   |
+| QA-8-08 | Média      | Corrigido | A rota do cartão limita a coluna do destino (`minmax(0,50%)`/`55%`); teste novo fixa o template. No Chrome, a linha tem 297 px e o nome trunca (`depois/07-…`).                                                                      |
+| QA-8-09 | Baixa      | Corrigido | O `Dialog` provê `requestClose` e o `DialogContent` trata `Escape` quando nenhuma camada de cima o tratou; teste novo em `packages/ui` passa e os 18 de componentes seguem verdes. Reteste: um `Esc` fecha (`depois/10-…` e `11-…`). |
+| QA-8-10 | Baixa      | Corrigido | "Por onde andei" passou a abrir o `GlobePlaceCard` no pino solto, com as três ações; teste novo em `globe-pages` passa. Reteste: `depois/09-cartao-por-onde-andei.png`.                                                              |
+| QA-8-11 | Cosmética  | Corrigido | `max-w-[460px]` nos dois cartões da Início; teste fixa a classe; reteste mede 460 px (`depois/07-embarque-nome-longo.png`) e as baselines `inicio-cartao` claro/escuro foram regravadas.                                             |
 
-**Veredito:** os oito defeitos de código foram corrigidos e cobertos por teste, com reteste no
-Chrome sobre o build corrigido; nenhum crítico, alto ou médio de produto ficou aberto. Restam dois
-achados baixos e um cosmético, todos fora do caminho principal (toast global, cartão do pino em "Por
-onde andei" e largura do cartão de embarque), além das limitações de sempre: leitor de tela real,
-outros navegadores, papéis editor/leitor no navegador (multi-usuário só na 13.5), sino de reserva no
-horário e os tiles/lugares reais (proibidos por teste). O `apps/web/dist` precisa ser regravado pelo
-orquestrador antes do e2e.
+**Veredito:** todos os onze achados estão corrigidos e cobertos por teste (onze de tela/UI, mais a
+fake fiel), com reteste no Chrome e e2e de Viagens verde (jornada + 48 baselines, 8 regravadas e
+conferidas). Nenhum achado crítico, alto, médio ou baixo ficou aberto. Restam as limitações de
+sempre: leitor de tela real, outros navegadores, papéis editor/leitor no navegador (multi-usuário só
+na 13.5), sino de reserva no horário e os tiles/lugares reais (proibidos por teste). O
+`apps/web/dist` está regravado com as correções e é o que o e2e e o reteste serviram.

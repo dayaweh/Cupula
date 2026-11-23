@@ -157,6 +157,34 @@ describe('Toast', () => {
     );
   }
 
+  function DialogWithToast() {
+    const [open, setOpen] = useState(false);
+    const { toast } = useToast();
+    return (
+      <>
+        <button
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          Abrir
+        </button>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent closeLabel="Fechar" aria-describedby={undefined}>
+            <DialogTitle>Renomear</DialogTitle>
+            <button
+              onClick={() => {
+                toast({ title: 'Backup concluído' });
+              }}
+            >
+              Avisar
+            </button>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+  }
+
   it('mostra o aviso em uma região nomeada com aria-live', async () => {
     const user = userEvent.setup();
     render(
@@ -197,6 +225,24 @@ describe('Toast', () => {
     await waitFor(() => {
       expect(region.contains(document.activeElement)).toBe(true);
     });
+  });
+
+  it('Esc fecha o diálogo mesmo com um aviso visível', async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider regionLabel="Avisos ({hotkey})" closeLabel="Fechar">
+        <DialogWithToast />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Abrir' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Renomear' });
+    await user.click(within(dialog).getByRole('button', { name: 'Avisar' }));
+    await screen.findByText('Backup concluído');
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

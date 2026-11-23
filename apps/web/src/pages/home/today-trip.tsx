@@ -185,7 +185,7 @@ function BoardingPass({ trip }: { readonly trip: TravelOverviewTrip }) {
       role="region"
       aria-labelledby="inicio-viagem-titulo"
       data-area="travel"
-      className="paper-grain @container relative isolate overflow-hidden rounded-[20px] border border-line bg-surface text-ink shadow-raised"
+      className="paper-grain @container relative isolate max-w-[460px] overflow-hidden rounded-[20px] border border-line bg-surface text-ink shadow-raised"
     >
       <div className="relative aspect-[480/170] min-h-28 overflow-hidden bg-surface">
         {trip.coverFileId === null ? null : (
@@ -327,7 +327,7 @@ function WishPass({ place }: { readonly place: TravelPlace }) {
       role="region"
       aria-labelledby="inicio-viagem-titulo"
       data-area="travel"
-      className="paper-grain @container relative isolate overflow-hidden rounded-[20px] border border-line bg-surface text-ink shadow-raised"
+      className="paper-grain @container relative isolate max-w-[460px] overflow-hidden rounded-[20px] border border-line bg-surface text-ink shadow-raised"
     >
       <div className="relative aspect-[480/170] min-h-28 overflow-hidden bg-area-soft">
         <span

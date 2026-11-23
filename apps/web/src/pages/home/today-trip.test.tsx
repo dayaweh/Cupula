@@ -59,6 +59,7 @@ describe('cartão de embarque da Início', () => {
     renderCard(api);
 
     const card = await screen.findByRole('region', { name: 'Próxima viagem' });
+    expect(card).toHaveClass('max-w-[460px]');
     expect(within(card).getByText('LIS')).toBeInTheDocument();
     expect(within(card).getAllByText('Lisboa e Porto 2027').length).toBeGreaterThan(0);
     expect(
@@ -157,6 +158,7 @@ describe('cartão de embarque da Início', () => {
     const { router, user } = renderCard(api);
 
     const card = await screen.findByRole('region', { name: 'Quero conhecer' });
+    expect(card).toHaveClass('max-w-[460px]');
     expect(within(card).getByText('Que tal')).toBeInTheDocument();
     expect(within(card).getByText('Kyoto?')).toBeInTheDocument();
     expect(within(card).getAllByText(/Japão/).length).toBeGreaterThan(0);

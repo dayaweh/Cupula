@@ -261,8 +261,6 @@ describe('detalhe da viagem', () => {
     });
     expect(await within(diario).findByText('Sem nota ligada a esta viagem')).toBeVisible();
 
-    api.activity = api.activity.filter((entry) => entry.entityType !== 'travel_trip');
-    api.log('update', 'travel_trip_edit', trip.id, 'Viagem alterada');
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
     await waitFor(() => {
       expect(

@@ -69,12 +69,11 @@ describe('galeria da viagem', () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const trip = seed(api);
-    api.addTravelPhoto(trip.id, { caption: 'Primeira' });
+    const first = api.addTravelPhoto(trip.id, { caption: 'Primeira' });
     const second = api.addTravelPhoto(trip.id, { caption: 'Segunda' });
     setup(api, trip);
 
     await screen.findByText('Segunda');
-    api.log('update', 'travel_cover', trip.id, 'Capa da viagem alterada');
     const buttons = screen.getAllByRole('button', { name: 'Ações de Segunda' });
     await user.click(buttons[0] as HTMLElement);
     await user.click(await screen.findByRole('menuitem', { name: 'Usar como capa' }));
@@ -91,6 +90,7 @@ describe('galeria da viagem', () => {
         api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/undo')),
       ).toHaveLength(1);
     });
+    expect(api.travelTrips.find((item) => item.id === trip.id)?.coverFileId).toBe(first.fileId);
   });
 
   it('navega na prévia da foto com as setas', async () => {
