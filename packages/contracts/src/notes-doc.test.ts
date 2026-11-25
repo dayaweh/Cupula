@@ -19,6 +19,7 @@ import type {
   DetailsContentNode,
   DetailsNode,
   DetailsSummaryNode,
+  DreamMentionNode,
   EditorBlock,
   EditorCodeLanguage,
   EditorDoc,
@@ -73,6 +74,10 @@ function wikilink(target: string, pageId?: string): WikilinkNode {
 
 function personMention(personId: string, name: string): PersonMentionNode {
   return { type: 'personMention', attrs: { personId, name } };
+}
+
+function dreamMention(dreamId: string, title: string): DreamMentionNode {
+  return { type: 'dreamMention', attrs: { dreamId, title } };
 }
 
 function paragraph(content: readonly EditorInlineNode[] = []): ParagraphNode {
@@ -245,6 +250,7 @@ const fullDoc: EditorDoc = doc([
     text('depois', [link('https://exemplo.com', 'Exemplo')]),
   ]),
   paragraph([text('Almocei com '), personMention(uid(), 'Helena Prado')]),
+  paragraph([text('Sonho: '), dreamMention(uid(), 'Casa de pedra')]),
   paragraph([
     text('todas as marcas', [
       BOLD,
@@ -268,7 +274,8 @@ function collectTypes(node: EditorDoc | EditorBlock | EditorInlineNode, found: S
     node.type === 'text' ||
     node.type === 'hardBreak' ||
     node.type === 'wikilink' ||
-    node.type === 'personMention'
+    node.type === 'personMention' ||
+    node.type === 'dreamMention'
   )
     return;
   if (!('content' in node)) return;
@@ -338,6 +345,7 @@ describe('vocabulário do documento', () => {
       'databaseBlock',
       'wikilink',
       'personMention',
+      'dreamMention',
       'text',
       'hardBreak',
     ]);
@@ -1018,6 +1026,79 @@ describe('menção de pessoa no documento (2.7)', () => {
     expect(docToMarkdown(value)).toContain('@Helena Prado');
     expect(docToMarkdown(doc([paragraph([personMention(uid(), 'Helena *Prado*')])]))).toContain(
       '@Helena \\*Prado\\*',
+    );
+  });
+});
+
+describe('menção de sonho no documento (2.16)', () => {
+  function mentionDoc(attrs: Record<string, unknown>): unknown {
+    return {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { blockId: uid() },
+          content: [{ type: 'dreamMention', attrs }],
+        },
+      ],
+    };
+  }
+
+  it('aceita dreamId e título no meio do texto', () => {
+    expect(
+      editorDocSchema.safeParse(
+        doc([paragraph([text('Quero '), dreamMention(uid(), 'Casa de pedra'), text('.')])]),
+      ).success,
+    ).toBe(true);
+  });
+
+  it('recusa atributo de mais e dreamId que não é UUID', () => {
+    expect(
+      editorDocSchema.safeParse(
+        mentionDoc({ dreamId: uid(), title: 'Casa de pedra', href: 'javascript:alert(1)' }),
+      ).success,
+    ).toBe(false);
+    expect(editorDocSchema.safeParse(mentionDoc({ dreamId: 'casa', title: 'Casa' })).success).toBe(
+      false,
+    );
+    expect(editorDocSchema.safeParse(mentionDoc({ title: 'Casa' })).success).toBe(false);
+    expect(editorDocSchema.safeParse(mentionDoc({ dreamId: uid() })).success).toBe(false);
+  });
+
+  it('o título é uma linha de 1 a 120, sem controle', () => {
+    expect(editorDocSchema.safeParse(mentionDoc({ dreamId: uid(), title: 'C' })).success).toBe(
+      true,
+    );
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ dreamId: uid(), title: 'a'.repeat(120) })).success,
+    ).toBe(true);
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ dreamId: uid(), title: 'a'.repeat(121) })).success,
+    ).toBe(false);
+    expect(editorDocSchema.safeParse(mentionDoc({ dreamId: uid(), title: '' })).success).toBe(
+      false,
+    );
+    expect(editorDocSchema.safeParse(mentionDoc({ dreamId: uid(), title: '  ' })).success).toBe(
+      false,
+    );
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ dreamId: uid(), title: 'Casa\nde pedra' })).success,
+    ).toBe(false);
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ dreamId: uid(), title: 'Casa\u0000de pedra' }))
+        .success,
+    ).toBe(false);
+  });
+
+  it('o texto puro e o Markdown usam o título da menção', () => {
+    const value = doc([
+      paragraph([text('Quero '), dreamMention(uid(), 'Casa de pedra'), text('.')]),
+    ]);
+    expect(docToPlainText(value)).toBe('Quero Casa de pedra.');
+    expect(docToMarkdown(value)).toContain('@Casa de pedra');
+    expect(docToMarkdown(doc([paragraph([dreamMention(uid(), 'Casa *de* pedra')])]))).toContain(
+      '@Casa \\*de\\* pedra',
     );
   });
 });

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { blockIdSchema, idSchema, LIMITS } from './common.ts';
+import { dreamMentionAttrsSchema } from './dreams.ts';
 import { personMentionAttrsSchema } from './people.ts';
 import type { PersonMentionAttrs } from './people.ts';
+import type { DreamMentionAttrs } from './dreams.ts';
 
 export const EDITOR_NODES = [
   'doc',
@@ -30,6 +32,7 @@ export const EDITOR_NODES = [
   'databaseBlock',
   'wikilink',
   'personMention',
+  'dreamMention',
   'text',
   'hardBreak',
 ] as const;
@@ -189,11 +192,17 @@ const personMentionNodeSchema = z.strictObject({
   attrs: personMentionAttrsSchema,
 }) satisfies z.ZodType<PersonMentionNode>;
 
+const dreamMentionNodeSchema = z.strictObject({
+  type: z.literal('dreamMention'),
+  attrs: dreamMentionAttrsSchema,
+}) satisfies z.ZodType<DreamMentionNode>;
+
 const inlineNodeSchema = z.discriminatedUnion('type', [
   textNodeSchema,
   hardBreakNodeSchema,
   wikilinkNodeSchema,
   personMentionNodeSchema,
+  dreamMentionNodeSchema,
 ]) satisfies z.ZodType<EditorInlineNode>;
 
 const blockIdAttrsSchema = z.strictObject({ blockId: blockIdSchema });
@@ -480,6 +489,7 @@ function nodeChildren(
     case 'hardBreak':
     case 'wikilink':
     case 'personMention':
+    case 'dreamMention':
     case 'horizontalRule':
     case 'imageBlock':
     case 'fileBlock':
@@ -579,6 +589,7 @@ function inlineToPlainText(content: readonly EditorInlineNode[] | undefined): st
     if (node.type === 'text') text += node.text;
     else if (node.type === 'hardBreak') text += '\n';
     else if (node.type === 'wikilink') text += node.attrs.target;
+    else if (node.type === 'dreamMention') text += node.attrs.title;
     else text += node.attrs.name;
   }
   return text;
@@ -798,6 +809,7 @@ function inlineToMarkdown(content: readonly EditorInlineNode[] | undefined): str
       if (node.type === 'text') return renderTextNode(node);
       if (node.type === 'hardBreak') return '  \n';
       if (node.type === 'personMention') return `@${escapeMarkdownText(node.attrs.name)}`;
+      if (node.type === 'dreamMention') return `@${escapeMarkdownText(node.attrs.title)}`;
       return `[[${escapeMarkdownText(node.attrs.target)}]]`;
     })
     .join('');
@@ -1015,7 +1027,13 @@ export interface PersonMentionNode {
   readonly attrs: PersonMentionAttrs;
 }
 
-export type EditorInlineNode = TextNode | HardBreakNode | WikilinkNode | PersonMentionNode;
+export interface DreamMentionNode {
+  readonly type: 'dreamMention';
+  readonly attrs: DreamMentionAttrs;
+}
+
+export type EditorInlineNode =
+  TextNode | HardBreakNode | WikilinkNode | PersonMentionNode | DreamMentionNode;
 
 export interface SimpleMark {
   readonly type: Exclude<EditorMarkName, 'link'>;

@@ -648,3 +648,16 @@ describe('metas — fonte de projeto (fase 6, 2.8)', () => {
     );
   });
 });
+
+describe('sonho de origem nas outras áreas (5.5, 5.6)', () => {
+  it('o detalhe da meta leva o sonho visível de origem', () => {
+    const detail = { ...goal, milestones: [], checkins: [] };
+    expect(goalDetailSchema.safeParse(detail).success).toBe(true);
+    expect(
+      goalDetailSchema.safeParse({ ...detail, dream: { id: OTHER_ID, title: 'Casa de pedra' } })
+        .success,
+    ).toBe(true);
+    expect(goalDetailSchema.safeParse({ ...detail, dream: null }).success).toBe(true);
+    expect(goalDetailSchema.safeParse({ ...detail, dream: { id: OTHER_ID } }).success).toBe(false);
+  });
+});

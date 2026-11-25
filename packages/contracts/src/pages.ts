@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idSchema } from './common.ts';
+import { dreamRefSchema, idSchema } from './common.ts';
 import { eventSummarySchema } from './events.ts';
 import { projectPaletteSchema } from './projects.ts';
 import { reminderSchema } from './reminders.ts';
@@ -45,5 +45,6 @@ export const pageAttachedSchema = z.object({
     .object({ id: idSchema, name: z.string().max(120) })
     .nullable()
     .optional(),
+  dreams: z.array(dreamRefSchema).max(PAGE_ATTACHED_LIMIT).optional(),
 });
 export type PageAttached = z.infer<typeof pageAttachedSchema>;

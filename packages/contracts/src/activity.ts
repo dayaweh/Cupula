@@ -110,6 +110,22 @@ export const ACTIVITY_ENTITY_TYPES = [
   'travel_cover',
   'travel_place',
   'travel_companion',
+  'dream',
+  'dream_edit',
+  'dream_delete',
+  'dream_realize',
+  'dream_unrealize',
+  'dream_transform',
+  'dream_link',
+  'dream_copy',
+  'dream_board',
+  'dream_board_edit',
+  'dream_board_delete',
+  'dream_board_main',
+  'dream_board_item',
+  'dream_board_item_delete',
+  'dream_board_layout',
+  'dream_board_mosaic',
 ] as const;
 export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 

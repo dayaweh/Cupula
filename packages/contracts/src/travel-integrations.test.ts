@@ -135,7 +135,9 @@ describe('agenda — fonte Viagens (2.4, 5.8)', () => {
 describe('sino — a reserva de viagem (2.3, 5.8)', () => {
   it('a fonte travel_reservation entra na lista fechada', () => {
     expect(REMINDER_SOURCES).toContain('travel_reservation');
-    expect(REMINDER_SOURCES).toHaveLength(12);
+    expect(REMINDER_SOURCES).toContain('dream_revisit');
+    expect(REMINDER_SOURCES).toContain('dream_realized');
+    expect(REMINDER_SOURCES).toHaveLength(14);
   });
 });
 

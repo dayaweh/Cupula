@@ -2,6 +2,7 @@
 import {
   cursorSchema,
   daySchema,
+  dreamRefSchema,
   idSchema,
   LIMITS,
   pageLimitSchema,
@@ -920,6 +921,7 @@ export const travelPlaceSchema = z.object({
   itineraryItemId: idSchema.nullable(),
   visitedDay: daySchema.nullable(),
   revision: z.int(),
+  dream: dreamRefSchema.nullable().optional(),
 });
 export type TravelPlace = z.infer<typeof travelPlaceSchema>;
 
@@ -1006,6 +1008,7 @@ export const travelTripDetailSchema = travelTripSchema.extend({
   nextReservation: travelReservationSchema.nullable(),
   companions: z.array(personRefSchema).max(LIMITS.travelCompanionsPerTrip).optional(),
   wishPlace: travelPlaceSchema.nullable(),
+  dream: dreamRefSchema.nullable().optional(),
 });
 export type TravelTripDetail = z.infer<typeof travelTripDetailSchema>;
 

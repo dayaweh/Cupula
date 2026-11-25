@@ -849,6 +849,14 @@ describe('lugar — entrada e saída (2.11, 9.2)', () => {
       false,
     );
     expect(travelPlaceSchema.safeParse({ ...output, countryCode: null }).success).toBe(true);
+    expect(
+      travelPlaceSchema.safeParse({
+        ...output,
+        dream: { id: OTHER_ID, title: 'Morar perto de um farol' },
+      }).success,
+    ).toBe(true);
+    expect(travelPlaceSchema.safeParse({ ...output, dream: null }).success).toBe(true);
+    expect(travelPlaceSchema.safeParse({ ...output, dream: { id: OTHER_ID } }).success).toBe(false);
   });
 });
 
@@ -902,6 +910,16 @@ describe('detalhe, Início e linha do tempo (5.7)', () => {
         companions: [{ id: ID, name: 'Helena', nickname: null, photoFileId: null }],
       }).success,
     ).toBe(true);
+    expect(
+      travelTripDetailSchema.safeParse({
+        ...detail,
+        dream: { id: OTHER_ID, title: 'Lisboa e Porto' },
+      }).success,
+    ).toBe(true);
+    expect(travelTripDetailSchema.safeParse({ ...detail, dream: null }).success).toBe(true);
+    expect(travelTripDetailSchema.safeParse({ ...detail, dream: { id: OTHER_ID } }).success).toBe(
+      false,
+    );
   });
 
   it('o cartão da Início traz dias, destino, origem e os itens de hoje', () => {

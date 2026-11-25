@@ -356,6 +356,14 @@ describe('projeto — saída, quadro e detalhe (5.3)', () => {
     expect(projectDetailSchema.safeParse({ ...detail, note: { pageId: OTHER_ID } }).success).toBe(
       false,
     );
+    expect(
+      projectDetailSchema.safeParse({ ...detail, dream: { id: OTHER_ID, title: 'Casa de pedra' } })
+        .success,
+    ).toBe(true);
+    expect(projectDetailSchema.safeParse({ ...detail, dream: null }).success).toBe(true);
+    expect(projectDetailSchema.safeParse({ ...detail, dream: { title: 'Casa' } }).success).toBe(
+      false,
+    );
   });
 
   it('o quadro agrupa por status e conta o arquivo', () => {

@@ -9,6 +9,7 @@ import { CALENDAR_PALETTES, calendarPaletteSchema } from './calendar.ts';
 import {
   cursorSchema,
   daySchema,
+  dreamRefSchema,
   idSchema,
   LIMITS,
   pageLimitSchema,
@@ -272,6 +273,7 @@ export const projectDetailSchema = projectCardSchema.extend({
   note: projectNoteSchema.nullable(),
   pageId: idSchema.nullable(),
   remindEnabled: z.boolean(),
+  dream: dreamRefSchema.nullable().optional(),
 });
 export type ProjectDetail = z.infer<typeof projectDetailSchema>;
 

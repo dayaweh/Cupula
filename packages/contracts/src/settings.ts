@@ -3,6 +3,7 @@ import { agendaSourceIdSchema } from './agenda.ts';
 import type { AgendaSourceId } from './agenda.ts';
 import { passwordInputSchema } from './auth.ts';
 import { idSchema, LIMITS, timeOfDaySchema, timeZoneSchema } from './common.ts';
+import { dreamRevisitSchema } from './dreams.ts';
 
 export const THEMES = ['light', 'dark', 'system'] as const;
 export const DENSITIES = ['comfortable', 'compact'] as const;
@@ -59,6 +60,11 @@ export const onlineSettingsSchema = z.strictObject({
 });
 export type OnlineSettings = z.infer<typeof onlineSettingsSchema>;
 
+export const dreamsSettingsSchema = z.strictObject({
+  revisit: dreamRevisitSchema.default('off'),
+});
+export type DreamsSettings = z.infer<typeof dreamsSettingsSchema>;
+
 export const settingsSchema = z.strictObject({
   theme: themeSchema,
   density: densitySchema,
@@ -67,6 +73,7 @@ export const settingsSchema = z.strictObject({
   backup: backupSettingsSchema,
   calendar: calendarSettingsSchema,
   online: onlineSettingsSchema.default({ enabled: true }),
+  dreams: dreamsSettingsSchema.default({ revisit: 'off' }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -97,6 +104,11 @@ export const settingsPatchSchema = z.strictObject({
       enabled: z.boolean(),
     })
     .optional(),
+  dreams: z
+    .strictObject({
+      revisit: dreamRevisitSchema.optional(),
+    })
+    .optional(),
   password: passwordInputSchema.optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
@@ -115,4 +127,5 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
     habitsInGrid: false,
   }),
   online: Object.freeze({ enabled: true }),
+  dreams: Object.freeze({ revisit: 'off' }),
 });

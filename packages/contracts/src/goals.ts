@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   daySchema,
+  dreamRefSchema,
   idSchema,
   LIMITS,
   MIN_START_DAY,
@@ -287,6 +288,7 @@ export type Goal = z.infer<typeof goalSchema>;
 export const goalDetailSchema = goalSchema.extend({
   milestones: z.array(goalMilestoneSchema).max(LIMITS.goalMilestones),
   checkins: z.array(goalCheckinSchema).max(LIMITS.goalCheckins),
+  dream: dreamRefSchema.nullable().optional(),
 });
 export type GoalDetail = z.infer<typeof goalDetailSchema>;
 

@@ -204,6 +204,37 @@ export const LIMITS = Object.freeze({
   travelTileMaxBytes: 524_288,
   travelStyleMaxBytes: 2_097_152,
   travelExternalTimeoutMs: 8_000,
+
+  dreamTitle: 120,
+  dreamPhrase: 280,
+  dreamRealizedNote: 1_000,
+  dreamBoardName: 80,
+  dreamItemText: 280,
+  dreamCreditText: 200,
+  dreamCreditUrl: 2_048,
+  dreamSearchTerm: 120,
+
+  dreams: 1_000,
+  dreamBoards: 50,
+  dreamBoardItems: 300,
+  dreamTagsPerDream: 20,
+  dreamLinksPerDream: 10,
+  dreamLayoutBatch: 300,
+  dreamSearchPage: 5,
+  dreamSearchResults: 20,
+
+  dreamImageMaxBytes: 15_728_640,
+  dreamThumbMaxBytes: 1_048_576,
+  dreamImageMaxSide: 2_560,
+  dreamThumbSide: 480,
+  dreamImageMaxPixels: 12_000_000,
+  dreamCoord: 20_000,
+  dreamSizeMin: 40,
+  dreamSizeMax: 4_000,
+  dreamExportMaxSide: 8_000,
+  dreamOpenversePerSecond: 1,
+  dreamOpenverseCacheHours: 24,
+  dreamUndoSteps: 100,
 });
 
 export const WEEKDAY_MIN = 0;
@@ -229,6 +260,12 @@ export const personRefSchema = z.object({
   photoFileId: idSchema.nullable(),
 });
 export type PersonRef = z.infer<typeof personRefSchema>;
+
+export const dreamRefSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+});
+export type DreamRef = z.infer<typeof dreamRefSchema>;
 
 export const timestampSchema = z.int().min(0).max(8_640_000_000_000_000);
 
