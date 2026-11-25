@@ -21,7 +21,14 @@ export { createNominatimPlaceSearchClient } from './nominatim.ts';
 export type { NominatimPlaceSearchDeps } from './nominatim.ts';
 export { createOpenFreeMapTileClient } from './openfreemap.ts';
 export type { OpenFreeMapDeps } from './openfreemap.ts';
+export { createOpenverseImageClient, OpenverseRateLimitedError } from './openverse.ts';
+export type { OpenverseImageDeps } from './openverse.ts';
 export type {
+  ImageAsset,
+  ImageSearchClient,
+  ImageSearchItem,
+  ImageSearchPage,
+  ImageThumbOptions,
   MapAsset,
   MapTileClient,
   PlaceSearchClient,
