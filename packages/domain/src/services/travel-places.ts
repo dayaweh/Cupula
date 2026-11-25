@@ -19,6 +19,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { assertBelowLimit } from '../registry.ts';
 import { requireTrip } from '../travel/access.ts';
 import { counts, timeline as buildTimeline } from '../travel/places.ts';
+import { dreamRefOf } from './dream-links.ts';
 import { createTravelTripsService } from './travel-trips.ts';
 
 const MISSING_MESSAGE = 'Lugar não encontrado.';
@@ -100,6 +101,10 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
   const { db } = core;
   const trips = createTravelTripsService(core);
 
+  function toPlaceFor(ctx: Ctx, row: TravelPlaceRow): TravelPlace {
+    return { ...toPlace(row), dream: dreamRefOf(db, ctx, 'travel_place', row.id) };
+  }
+
   function ownPlace(ctx: Ctx, id: string): TravelPlaceRow {
     const row = db
       .select()
@@ -166,7 +171,7 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
           .toLocaleLowerCase('pt-BR')
           .includes(needle);
       })
-      .map(toPlace);
+      .map((row) => toPlaceFor(ctx, row));
     return { items, nextCursor: null };
   }
 
@@ -186,7 +191,7 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
         .where(and(scoped(travelPlaces, ctx.userId), eq(travelPlaces.kind, 'visited')))
         .orderBy(asc(travelPlaces.visitedDay), asc(travelPlaces.name))
         .all()
-        .map(toPlace);
+        .map((row) => toPlaceFor(ctx, row));
       const summary = counts(places);
       return {
         countryCount: summary.countryCount,
@@ -252,7 +257,7 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
             .run();
         },
       );
-      return toPlace(ownPlace(ctx, id));
+      return toPlaceFor(ctx, ownPlace(ctx, id));
     },
 
     update(ctx, id, baseRevision, patch) {
@@ -311,7 +316,7 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
             .run();
         },
       );
-      return toPlace(ownPlace(ctx, id));
+      return toPlaceFor(ctx, ownPlace(ctx, id));
     },
 
     remove(ctx, id) {
@@ -359,7 +364,7 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
             .run();
         },
       );
-      return toPlace(ownPlace(ctx, id));
+      return toPlaceFor(ctx, ownPlace(ctx, id));
     },
 
     wish(ctx, id) {
@@ -386,7 +391,7 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
             .run();
         },
       );
-      return toPlace(ownPlace(ctx, id));
+      return toPlaceFor(ctx, ownPlace(ctx, id));
     },
 
     createTripFromPlace(ctx, id, input) {
@@ -420,7 +425,7 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
             .includes(needle),
         )
         .slice(0, capped)
-        .map(toPlace);
+        .map((row) => toPlaceFor(ctx, row));
       return { items };
     },
   };

@@ -62,6 +62,7 @@ import { createGoalSourceRegistry } from '../goals/sources.ts';
 import type { GoalSourceRegistry, GoalSourceResult } from '../goals/sources.ts';
 import { assertBelowLimit } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
+import { dreamRefOf } from './dream-links.ts';
 import { userTimeZone } from './settings.ts';
 
 const MISSING_MESSAGE = 'Meta não encontrada.';
@@ -898,6 +899,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
       ...evaluated.goal,
       milestones: evaluated.milestones.map(toMilestone),
       checkins: checkinsOf(db, ctx.userId, row.id).map(toCheckin),
+      dream: dreamRefOf(db, ctx, 'goal', row.id),
     };
   }
 

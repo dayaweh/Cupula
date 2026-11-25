@@ -97,6 +97,7 @@ import { createPagesService, storedPageContent } from './pages.ts';
 import { createRemindersService } from './reminders.ts';
 import { createTravelMoneyService } from './travel-money.ts';
 import { createTravelReservationsService } from './travel-reservations.ts';
+import { dreamRefOf } from './dream-links.ts';
 import { userTimeZone } from './settings.ts';
 
 const CONFLICT_MESSAGE = 'A viagem mudou em outra aba. Recarregue antes de salvar.';
@@ -1189,6 +1190,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       nextReservation: nextReservationOf(ctx, row.id, ctx.now()),
       companions: companionsOf(ctx, row.id),
       wishPlace: wishPlace === undefined || wishPlace === null ? null : toPlaceRow(wishPlace),
+      dream: dreamRefOf(db, ctx, 'travel_trip', row.id),
     };
   }
 

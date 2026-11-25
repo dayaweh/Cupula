@@ -93,6 +93,7 @@ import type { DayBounds } from '../agenda/day-bounds.ts';
 import { resolvePendingLinks } from './page-links.ts';
 import { createRemindersService } from './reminders.ts';
 import { toTaskSummary } from './tasks.ts';
+import { dreamRefOf } from './dream-links.ts';
 import { userTimeZone } from './settings.ts';
 import { compareAgendaOccurrences } from '../agenda/registry.ts';
 
@@ -740,6 +741,7 @@ export function createProjectsService(core: Core): ProjectsService {
       note: noteOf(project, role),
       pageId: project.pageId,
       remindEnabled: project.remindEnabled,
+      dream: dreamRefOf(db, ctx, 'project', project.id),
     };
   }
 
