@@ -22,10 +22,12 @@
     "@fullcalendar/react": "6.1.22",
     "@fullcalendar/timegrid": "6.1.22",
     "@tanstack/react-query": "5.107.1",
+    "konva": "10.11.0",
     "lucide-react": "1.72.0",
     "maplibre-gl": "6.19.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-konva": "19.3.2",
     "react-router": "8.5.1",
     "zod": "4.6.7"
   },
