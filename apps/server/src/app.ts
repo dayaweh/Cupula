@@ -10,6 +10,9 @@ import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
 import { registerCircleRoutes } from './routes/circles.ts';
 import { registerCupolaRoutes } from './routes/cupolas.ts';
+import { registerDreamRoutes } from './routes/dreams.ts';
+import { registerDreamBoardRoutes } from './routes/dream-boards.ts';
+import { registerDreamImageRoutes } from './routes/dream-images.ts';
 import { registerEventRoutes } from './routes/events.ts';
 import { registerFileRoutes } from './routes/files.ts';
 import { registerFinanceImportRoutes } from './routes/finance-import.ts';
@@ -127,6 +130,9 @@ export function createApp(options: AppOptions): App {
   registerTravelMoneyRoutes(app, deps);
   registerTravelPlaceRoutes(app, deps);
   registerMapRoutes(app, deps);
+  registerDreamBoardRoutes(app, deps);
+  registerDreamImageRoutes(app, deps);
+  registerDreamRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;

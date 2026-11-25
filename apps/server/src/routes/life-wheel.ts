@@ -1,10 +1,10 @@
 import { createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import {
-  lifeWheelListSchema,
   lifeWheelMonthSchema,
   lifeWheelRangeQuerySchema,
   lifeWheelSaveInputSchema,
+  lifeWheelWithDreamsSchema,
   monthSchema,
 } from '@cupula/contracts';
 import { ctxOf } from '../env.ts';
@@ -21,7 +21,10 @@ const lifeWheelRange = createRoute({
   tags,
   summary: 'Avaliações da Roda da Vida no intervalo, na ordem das áreas (até 24 meses)',
   request: { query: lifeWheelRangeQuerySchema },
-  responses: { 200: jsonContent(lifeWheelListSchema, 'Meses da Roda.'), default: errorResponse },
+  responses: {
+    200: jsonContent(lifeWheelWithDreamsSchema, 'Meses da Roda.'),
+    default: errorResponse,
+  },
 });
 
 const lifeWheelSave = createRoute({
@@ -39,7 +42,14 @@ const lifeWheelSave = createRoute({
 export function registerLifeWheelRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(lifeWheelRange, (c) => {
     const { from, to } = c.req.valid('query');
-    return c.json(vault.services.lifeWheel.range(ctxOf(c, vault), from, to), 200);
+    const ctx = ctxOf(c, vault);
+    return c.json(
+      {
+        ...vault.services.lifeWheel.range(ctx, from, to),
+        dreamCounts: vault.services.lifeAreas.dreamCounts(ctx),
+      },
+      200,
+    );
   });
   app.openapi(lifeWheelSave, (c) =>
     c.json(

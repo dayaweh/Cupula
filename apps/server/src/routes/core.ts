@@ -200,6 +200,13 @@ const linkCreateBodySchema = linkCreateInputSchema.superRefine((value, ctx) => {
       message: 'A menção de pessoa nasce só no conteúdo da nota.',
     });
   }
+  if (value.relation === 'mentions' && value.targetType === 'dream') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['relation'],
+      message: 'A menção de sonho nasce só no conteúdo da nota.',
+    });
+  }
 });
 
 const linkCreate = createRoute({

@@ -285,4 +285,38 @@ describe('roda da vida: validação e referência alheia (6.1, 6.3 e 6.6)', () =
     });
     expect(withoutOrigin.status).toBe(403);
   });
+
+  it('a leitura da Roda ganha a contagem de sonhos ativos e realizados por área', async () => {
+    const signed = await signedIn();
+    const areas = await readItems(
+      await call(signed.app, `${API}/life-areas`, { cookie: signed.cookie }),
+    );
+    const areaId = text(areas[0]?.id);
+    const active = await call(signed.app, `${API}/dreams`, {
+      cookie: signed.cookie,
+      json: { title: 'Casa de pedra', lifeAreaId: areaId },
+    });
+    expect(active.status).toBe(201);
+    const realizedDream = await call(signed.app, `${API}/dreams`, {
+      cookie: signed.cookie,
+      json: { title: 'Farol', lifeAreaId: areaId },
+    });
+    expect(realizedDream.status).toBe(201);
+    const realizedId = text((await readJson(realizedDream)).id);
+    const realized = await call(signed.app, `${API}/dreams/${realizedId}/realize`, {
+      cookie: signed.cookie,
+      json: { day: today() },
+    });
+    expect(realized.status).toBe(200);
+
+    const response = await call(
+      signed.app,
+      `${API}/life-wheel?from=${monthFromToday(0)}&to=${monthFromToday(0)}`,
+      { cookie: signed.cookie },
+    );
+    expect(response.status).toBe(200);
+    expect((await readJson(response)).dreamCounts).toEqual([
+      { lifeAreaId: areaId, active: 1, realized: 1 },
+    ]);
+  });
 });

@@ -794,6 +794,44 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/map/tiles/{z}/{x}/{y}'],
   ['get', '/map/fonts/{fontstack}/{range}'],
   ['get', '/map/sprite/{name}'],
+  ['get', '/dreams'],
+  ['post', '/dreams'],
+  ['get', '/dreams/today'],
+  ['get', '/dreams/realized'],
+  ['put', '/dreams/order'],
+  ['post', '/dreams/visit'],
+  ['get', '/dreams/{id}'],
+  ['patch', '/dreams/{id}'],
+  ['delete', '/dreams/{id}'],
+  ['get', '/dreams/{id}/impact'],
+  ['put', '/dreams/{id}/image'],
+  ['post', '/dreams/{id}/realize'],
+  ['post', '/dreams/{id}/unrealize'],
+  ['post', '/dreams/{id}/copy'],
+  ['get', '/dreams/{id}/links'],
+  ['post', '/dreams/{id}/transform'],
+  ['post', '/dreams/{id}/links'],
+  ['delete', '/dreams/{id}/links/{linkId}'],
+  ['post', '/dreams/{id}/links/{linkId}/dismiss'],
+  ['get', '/dreams/boards'],
+  ['post', '/dreams/boards'],
+  ['get', '/dreams/boards/{id}'],
+  ['patch', '/dreams/boards/{id}'],
+  ['delete', '/dreams/boards/{id}'],
+  ['put', '/dreams/boards/{id}/main'],
+  ['put', '/dreams/boards/{id}/background'],
+  ['put', '/dreams/boards/{id}/layout'],
+  ['post', '/dreams/boards/{id}/items'],
+  ['patch', '/dreams/boards/{id}/items/{itemId}'],
+  ['delete', '/dreams/boards/{id}/items/{itemId}'],
+  ['post', '/dreams/boards/{id}/items/{itemId}/mosaic-move'],
+  ['get', '/dreams/boards/{boardId}/travel-candidates'],
+  ['post', '/dreams/boards/{boardId}/from-travel'],
+  ['post', '/dreams/images'],
+  ['get', '/dreams/images/app-photos'],
+  ['get', '/dreams/openverse'],
+  ['get', '/dreams/openverse/{imageId}/thumb'],
+  ['get', '/dreams/openverse/{imageId}/image'],
 ];
 
 function record(value: unknown): Record<string, unknown> {
@@ -868,7 +906,7 @@ describe('OpenAPI', () => {
   it('toda rota documentada responde (nenhuma cai em 404)', async () => {
     const { app, cookie } = await signedIn();
     for (const [method, route] of CONTRACT_ROUTES) {
-      const target = `${API}${route.replace('{id}', MISSING_ID)}`;
+      const target = `${API}${route.replace(/\{[^}]+\}/gu, MISSING_ID)}`;
       const response =
         method === 'get'
           ? await call(app, target, { cookie })

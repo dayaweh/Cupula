@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema, LIMITS, monthSchema } from './common.ts';
+import { dreamCountSchema } from './dreams.ts';
 
 const SCORE_MIN = 0;
 const SCORE_MAX = 10;
@@ -48,6 +49,11 @@ export const lifeWheelListSchema = z.object({
   items: z.array(lifeWheelMonthSchema).max(LIMITS.lifeWheelMonths),
 });
 export type LifeWheelList = z.infer<typeof lifeWheelListSchema>;
+
+export const lifeWheelWithDreamsSchema = lifeWheelListSchema.extend({
+  dreamCounts: z.array(dreamCountSchema).max(LIMITS.lifeAreas),
+});
+export type LifeWheelWithDreams = z.infer<typeof lifeWheelWithDreamsSchema>;
 
 function monthIndex(month: string): number {
   return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;

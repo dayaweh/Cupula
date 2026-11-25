@@ -25,6 +25,8 @@ export const MAX_PEOPLE_IMPORT_BODY_BYTES = PEOPLE_IMPORT_MAX_BYTES + 1024 * 102
 export const MAX_PERSON_PHOTO_BODY_BYTES = PERSON_PHOTO_MAX_BYTES + 1024 * 1024;
 export const MAX_TRAVEL_PHOTO_BODY_BYTES = LIMITS.travelPhotoUploadMaxBytes + 1024 * 1024;
 export const MAX_TRAVEL_RESERVATION_FILE_BODY_BYTES = MAX_FILE_BYTES + 1024 * 1024;
+export const MAX_DREAM_IMAGE_BODY_BYTES =
+  LIMITS.dreamImageMaxBytes + LIMITS.dreamThumbMaxBytes + 1024 * 1024;
 
 /** O FullCalendar cria um `<style data-fullcalendar>` vazio e insere as regras por `insertRule`; a CSP confere o texto vazio, então o hash é o da string vazia (conferido no Chrome). */
 export const CALENDAR_STYLE_HASH = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
@@ -86,6 +88,7 @@ export function isPersonPhotoRequest(method: string, pathname: string): boolean 
 }
 
 const TRAVEL_PHOTO_PATH = new RegExp(`^${API_PREFIX}/travel/trips/[^/]+/photos$`, 'u');
+const DREAM_IMAGE_PATH = new RegExp(`^${API_PREFIX}/dreams/images$`, 'u');
 const TRAVEL_RESERVATION_FILE_PATH = new RegExp(
   `^${API_PREFIX}/travel/trips/[^/]+/reservations/[^/]+/files$`,
   'u',
@@ -99,6 +102,10 @@ export function isTravelReservationFileRequest(method: string, pathname: string)
   return method === 'POST' && TRAVEL_RESERVATION_FILE_PATH.test(pathname);
 }
 
+export function isDreamImageRequest(method: string, pathname: string): boolean {
+  return method === 'POST' && DREAM_IMAGE_PATH.test(pathname);
+}
+
 function isMultipartRequest(method: string, pathname: string): boolean {
   return (
     isUploadRequest(method, pathname) ||
@@ -106,7 +113,8 @@ function isMultipartRequest(method: string, pathname: string): boolean {
     isPeopleImportPreviewRequest(method, pathname) ||
     isPersonPhotoRequest(method, pathname) ||
     isTravelPhotoRequest(method, pathname) ||
-    isTravelReservationFileRequest(method, pathname)
+    isTravelReservationFileRequest(method, pathname) ||
+    isDreamImageRequest(method, pathname)
   );
 }
 
@@ -287,6 +295,12 @@ export function bodyLimits(): Middleware {
       throw new PayloadTooLargeError('O arquivo passa do limite de 50 MiB.');
     },
   });
+  const dreamImage = bodyLimit({
+    maxSize: MAX_DREAM_IMAGE_BODY_BYTES,
+    onError: () => {
+      throw new PayloadTooLargeError('As imagens passam do limite de 15 MiB.');
+    },
+  });
   return (c, next) => {
     const { method, path } = c.req;
     if (isUploadRequest(method, path)) {
@@ -306,6 +320,9 @@ export function bodyLimits(): Middleware {
     }
     if (isTravelReservationFileRequest(method, path)) {
       return travelReservationFile(c, next);
+    }
+    if (isDreamImageRequest(method, path)) {
+      return dreamImage(c, next);
     }
     return json(c, next);
   };
