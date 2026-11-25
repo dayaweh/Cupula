@@ -10,6 +10,8 @@ import type {
 import { newId, notifications, reminders, scoped, softDelete, touch } from '@cupula/db';
 import {
   cupolaMembers,
+  dreamLinks,
+  dreams,
   events,
   financeAccounts,
   financeRecurrences,
@@ -45,7 +47,9 @@ export type ReminderItemType =
   | 'person_birthday'
   | 'person_date'
   | 'person_cadence'
-  | 'travel_reservation';
+  | 'travel_reservation'
+  | 'dream_revisit'
+  | 'dream_realized';
 
 export function toReminder(row: ReminderRow): Reminder {
   return {
@@ -238,6 +242,24 @@ function itemIsLive(
       }
       return travelRoleOf(db, userId, { cupolaId: row.cupolaId, userId: row.ownerId }) !== null;
     }
+    case 'dream_revisit':
+      return true;
+    case 'dream_realized': {
+      const link = db
+        .select({ dreamId: dreamLinks.dreamId, deletedAt: dreamLinks.deletedAt })
+        .from(dreamLinks)
+        .where(eq(dreamLinks.id, entityId))
+        .get();
+      if (link === undefined || link.deletedAt !== null) {
+        return false;
+      }
+      const dream = db
+        .select({ deletedAt: dreams.deletedAt, status: dreams.status })
+        .from(dreams)
+        .where(eq(dreams.id, link.dreamId))
+        .get();
+      return dream !== undefined && dream.deletedAt === null && dream.status !== 'realized';
+    }
     default:
       return true;
   }
@@ -334,6 +356,16 @@ function notificationLink(
       return row === undefined
         ? null
         : `/viagens/${encodeURIComponent(row.tripId)}?aba=reservas&reserva=${id}`;
+    }
+    case 'dream_revisit':
+      return '/sonhos';
+    case 'dream_realized': {
+      const row = db
+        .select({ dreamId: dreamLinks.dreamId })
+        .from(dreamLinks)
+        .where(and(eq(dreamLinks.id, id), isNull(dreamLinks.deletedAt)))
+        .get();
+      return row === undefined ? null : `/sonhos/sonho/${encodeURIComponent(row.dreamId)}`;
     }
     default:
       return null;

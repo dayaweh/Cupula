@@ -59,6 +59,7 @@ import { sanitizeFileName } from './file-type.ts';
 import { softDeleteMissingBlocks } from './note-databases.ts';
 import { resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 import { reconcilePageLinks } from './page-links.ts';
+import { assertDreamMentionsInScope, reconcileDreamMentions } from './dream-mentions.ts';
 import { containsPersonMentions, reconcilePersonMentions } from './person-mentions.ts';
 import { subtreeRows } from './pages-tree.ts';
 
@@ -140,6 +141,7 @@ function childNodes(node: EditorNode): readonly EditorNode[] {
     case 'hardBreak':
     case 'wikilink':
     case 'personMention':
+    case 'dreamMention':
     case 'horizontalRule':
     case 'imageBlock':
     case 'fileBlock':
@@ -863,6 +865,7 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
         throw new ValidationError(CUPOLA_MENTION_MESSAGE);
       }
       const fileIds = assertDocumentFileRefs(db, [dataOwnerId, ctx.userId], doc);
+      assertDreamMentionsInScope(db, { dataOwnerId, cupolaId: access.cupolaId }, doc);
 
       return core.transaction(() => {
         const current = contentRow(db, dataOwnerId, id);
@@ -910,6 +913,7 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
 
         reconcilePageLinks(core, ctx, id, doc);
         reconcilePersonMentions(db, dataOwnerId, id, doc, now);
+        reconcileDreamMentions(db, { dataOwnerId, cupolaId: access.cupolaId }, id, doc, now);
         reconcileAttachments(db, dataOwnerId, id, fileIds, now);
         softDeleteMissingBlocks(
           dataOwnerId === ctx.userId ? ctx : { ...ctx, userId: dataOwnerId },

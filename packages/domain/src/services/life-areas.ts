@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, max, sql } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type {
+  DreamCount,
   LifeArea,
   LifeAreaCreateInput,
   LifeAreaList,
@@ -8,6 +9,7 @@ import type {
   LifeAreaUpdateInput,
 } from '@cupula/contracts';
 import {
+  dreams,
   goals,
   habits,
   lifeAreas,
@@ -108,6 +110,7 @@ interface LifeAreaDeleteSnapshot {
   readonly goalIds: readonly string[];
   readonly personIds: readonly string[];
   readonly tripIds: readonly string[];
+  readonly dreamIds: readonly string[];
   readonly projectAreas: readonly ProjectAreaPair[];
   readonly deleted: boolean;
 }
@@ -198,12 +201,20 @@ function lifeAreaDeleteSnapshot(
     .orderBy(asc(travelTrips.id))
     .all()
     .map((trip) => trip.id);
+  const dreamIds = db
+    .select({ id: dreams.id })
+    .from(dreams)
+    .where(and(eq(dreams.userId, userId), eq(dreams.lifeAreaId, areaId), isNull(dreams.deletedAt)))
+    .orderBy(asc(dreams.id))
+    .all()
+    .map((dream) => dream.id);
   return {
     areaId,
     habitIds,
     goalIds,
     personIds,
     tripIds,
+    dreamIds,
     projectAreas,
     deleted: row.deletedAt !== null,
   };
@@ -213,6 +224,7 @@ function readLifeAreaDeleteSnapshot(snapshot: JsonObject): LifeAreaDeleteSnapsho
   const { areaId, habitIds, goalIds, deleted } = snapshot;
   const personIds = snapshot['personIds'] ?? [];
   const tripIds = snapshot['tripIds'] ?? [];
+  const dreamIds = snapshot['dreamIds'] ?? [];
   const projectAreas = readProjectAreaPairs(snapshot['projectAreas'] ?? []);
   if (
     typeof areaId !== 'string' ||
@@ -221,11 +233,12 @@ function readLifeAreaDeleteSnapshot(snapshot: JsonObject): LifeAreaDeleteSnapsho
     !isStringArray(goalIds) ||
     !isStringArray(personIds) ||
     !isStringArray(tripIds) ||
+    !isStringArray(dreamIds) ||
     projectAreas === null
   ) {
     throw new ValidationError('Retrato da área inválida.');
   }
-  return { areaId, habitIds, goalIds, personIds, tripIds, projectAreas, deleted };
+  return { areaId, habitIds, goalIds, personIds, tripIds, dreamIds, projectAreas, deleted };
 }
 
 function applyLifeAreaDeleteState(
@@ -274,6 +287,16 @@ function applyLifeAreaDeleteState(
         ),
       )
       .run();
+    db.update(dreams)
+      .set({ lifeAreaId: null, revision: sql`${dreams.revision} + 1`, ...touch(now) })
+      .where(
+        and(
+          eq(dreams.userId, userId),
+          eq(dreams.lifeAreaId, snapshot.areaId),
+          isNull(dreams.deletedAt),
+        ),
+      )
+      .run();
     return;
   }
   db.update(lifeAreas)
@@ -315,6 +338,19 @@ function applyLifeAreaDeleteState(
           eq(travelTrips.id, tripId),
           isNull(travelTrips.lifeAreaId),
           isNull(travelTrips.deletedAt),
+        ),
+      )
+      .run();
+  }
+  for (const dreamId of snapshot.dreamIds) {
+    db.update(dreams)
+      .set({ lifeAreaId: snapshot.areaId, revision: sql`${dreams.revision} + 1`, ...touch(now) })
+      .where(
+        and(
+          eq(dreams.userId, userId),
+          eq(dreams.id, dreamId),
+          isNull(dreams.lifeAreaId),
+          isNull(dreams.deletedAt),
         ),
       )
       .run();
@@ -399,6 +435,37 @@ export interface LifeAreasService {
   update(ctx: Ctx, id: string, input: LifeAreaUpdateInput): LifeArea;
   delete(ctx: Ctx, id: string): void;
   reorder(ctx: Ctx, input: LifeAreaOrderInput): LifeAreaList;
+  dreamCounts(ctx: Ctx): DreamCount[];
+}
+
+export function dreamCountsOf(db: CupulaDatabase, userId: string): DreamCount[] {
+  const rows = db
+    .select({ lifeAreaId: dreams.lifeAreaId, status: dreams.status })
+    .from(dreams)
+    .where(and(eq(dreams.userId, userId), isNotNull(dreams.lifeAreaId), isNull(dreams.deletedAt)))
+    .all();
+  const counts = new Map<string, { active: number; realized: number }>();
+  for (const row of rows) {
+    if (row.lifeAreaId === null) {
+      continue;
+    }
+    const current = counts.get(row.lifeAreaId) ?? { active: 0, realized: 0 };
+    if (row.status === 'realized') {
+      current.realized += 1;
+    } else {
+      current.active += 1;
+    }
+    counts.set(row.lifeAreaId, current);
+  }
+  const result: DreamCount[] = [];
+  for (const area of liveAreasInOrder(db, userId)) {
+    const count = counts.get(area.id);
+    if (count === undefined) {
+      continue;
+    }
+    result.push({ lifeAreaId: area.id, active: count.active, realized: count.realized });
+  }
+  return result;
 }
 
 export function createLifeAreasService(core: Core): LifeAreasService {
@@ -423,6 +490,10 @@ export function createLifeAreasService(core: Core): LifeAreasService {
   return {
     list(ctx) {
       return { items: liveAreasInOrder(db, ctx.userId).map(toLifeArea) };
+    },
+
+    dreamCounts(ctx) {
+      return dreamCountsOf(db, ctx.userId);
     },
 
     reorder(ctx, input) {
@@ -532,6 +603,7 @@ export function createLifeAreasService(core: Core): LifeAreasService {
               goalIds: [],
               personIds: [],
               tripIds: [],
+              dreamIds: [],
               projectAreas: [],
               deleted: true,
             },

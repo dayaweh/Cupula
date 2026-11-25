@@ -18,6 +18,8 @@ import { LIMITS } from '@cupula/contracts';
 import type { Habit } from '@cupula/contracts';
 import {
   cupolaMembers,
+  dreamLinks,
+  dreams,
   eventExceptions,
   events,
   financeAccounts,
@@ -36,10 +38,13 @@ import {
   routineChecks,
   routines,
   scoped,
+  settings,
   taskCompletions,
   tasks,
   touch,
+  travelPlaces,
   travelReservations,
+  travelStops,
   travelTrips,
 } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
@@ -66,13 +71,16 @@ import { occurrencesInRange } from '../people/dates.ts';
 import type { PersonDateInput } from '../people/dates.ts';
 import { createRecurrenceWork, defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
 import type { RecurrenceWork, SeriesException, SeriesInput } from '../recurrence.ts';
+import { revisitDueDay } from '../dreams/revisit.ts';
+import { effectiveRange } from '../travel/dates.ts';
+import { statusOf } from '../travel/status.ts';
 import type { JobHandler } from '../scheduler.ts';
 import { listExceptionRowsForEvents } from './events-occurrences.ts';
 import { loadLastContactDays } from './last-contact.ts';
 import { toHabit } from './habits.ts';
 import { createRemindersService } from './reminders.ts';
 import type { ReminderItemType } from './reminders.ts';
-import { cachedSettings, userTimeZone } from './settings.ts';
+import { cachedSettings, DREAMS_LAST_VISIT_KEY, userTimeZone } from './settings.ts';
 
 export const REMINDER_HORIZON_DAYS = 30;
 
@@ -104,6 +112,8 @@ const ITEM_TYPES: readonly ReminderItemType[] = [
   'person_date',
   'person_cadence',
   'travel_reservation',
+  'dream_revisit',
+  'dream_realized',
 ];
 
 const TRAVEL_FLIGHT_REMIND_MINUTES = 24 * 60;
@@ -1234,6 +1244,307 @@ function liveTravelReservationIds(core: Core, ctx: Ctx, ids: readonly string[]):
   );
 }
 
+const DREAM_REVISIT_TIME = '09:00';
+const DREAM_REVISIT_MONTHLY_TITLE = 'Faz um mês que você não visita seu Quadro dos Sonhos';
+const DREAM_REVISIT_QUARTERLY_TITLE = 'Faz três meses que você não visita seu Quadro dos Sonhos';
+
+function liveDreamRealizedIds(core: Core, ids: readonly string[]): Set<string> {
+  if (ids.length === 0) {
+    return new Set();
+  }
+  return new Set(
+    core.db
+      .select({ id: dreamLinks.id })
+      .from(dreamLinks)
+      .innerJoin(dreams, eq(dreams.id, dreamLinks.dreamId))
+      .where(
+        and(
+          inArray(dreamLinks.id, ids),
+          isNull(dreamLinks.deletedAt),
+          isNull(dreams.deletedAt),
+          ne(dreams.status, 'realized'),
+        ),
+      )
+      .all()
+      .map((row) => row.id),
+  );
+}
+
+function dreamRevisitInterval(value: unknown): 'off' | 'monthly' | 'quarterly' {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return 'off';
+  }
+  const revisit = (value as JsonObject)['revisit'];
+  return revisit === 'monthly' || revisit === 'quarterly' ? revisit : 'off';
+}
+
+function collectDreamRevisitReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  if (iterationBudget <= 0) {
+    return 0;
+  }
+  scanned.add(`dream_revisit:${ctx.userId}`);
+  const config = core.db
+    .select({ value: settings.valueJson, updatedAt: settings.updatedAt })
+    .from(settings)
+    .where(
+      and(eq(settings.userId, ctx.userId), eq(settings.key, 'dreams'), isNull(settings.deletedAt)),
+    )
+    .get();
+  if (config === undefined) {
+    return 0;
+  }
+  const interval = dreamRevisitInterval(config.value);
+  if (interval === 'off') {
+    return 0;
+  }
+  const visited = core.db
+    .select({ value: settings.valueJson })
+    .from(settings)
+    .where(
+      and(
+        eq(settings.userId, ctx.userId),
+        eq(settings.key, DREAMS_LAST_VISIT_KEY),
+        isNull(settings.deletedAt),
+      ),
+    )
+    .get();
+  const lastVisitAt = typeof visited?.value === 'number' ? visited.value : null;
+  const dueDay = revisitDueDay(lastVisitAt ?? config.updatedAt, interval, timeZone);
+  if (dueDay === null) {
+    return 1;
+  }
+  const dueAt = zonedDateTimeToInstant(dueDay, DREAM_REVISIT_TIME, timeZone);
+  if (dueAt < now || dueAt >= horizonEnd) {
+    return 1;
+  }
+  const want: DesiredReminder = {
+    entityType: 'dream_revisit',
+    entityId: ctx.userId,
+    occurrenceAt: dayStartMs(dueDay, timeZone),
+    dueAt,
+    title: interval === 'monthly' ? DREAM_REVISIT_MONTHLY_TITLE : DREAM_REVISIT_QUARTERLY_TITLE,
+  };
+  desired.set(keyOf(want), want);
+  return 1;
+}
+
+interface DreamTargetReading {
+  readonly title: string;
+  readonly fulfilledDay: string | null;
+}
+
+function dreamRealizedTitle(targetType: string, title: string, dreamTitle: string): string {
+  switch (targetType) {
+    case 'goal':
+      return `Você concluiu a meta '${title}'. Marcar '${dreamTitle}' como realizado?`;
+    case 'project':
+      return `Você fechou o projeto '${title}'. Marcar '${dreamTitle}' como realizado?`;
+    case 'travel_trip':
+      return `Você concluiu a viagem '${title}'. Marcar '${dreamTitle}' como realizado?`;
+    default:
+      return `Você visitou '${title}'. Marcar '${dreamTitle}' como realizado?`;
+  }
+}
+
+function collectDreamRealizedReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  if (iterationBudget <= 0) {
+    return 0;
+  }
+  const { db } = core;
+  const memberCupolas = db
+    .select({ cupolaId: cupolaMembers.cupolaId })
+    .from(cupolaMembers)
+    .where(and(eq(cupolaMembers.userId, ctx.userId), isNull(cupolaMembers.deletedAt)))
+    .all()
+    .map((row) => row.cupolaId);
+  const dreamRows = db
+    .select()
+    .from(dreams)
+    .where(
+      and(
+        isNull(dreams.deletedAt),
+        ne(dreams.status, 'realized'),
+        memberCupolas.length === 0
+          ? and(isNull(dreams.cupolaId), eq(dreams.userId, ctx.userId))
+          : or(
+              and(isNull(dreams.cupolaId), eq(dreams.userId, ctx.userId)),
+              and(isNotNull(dreams.cupolaId), inArray(dreams.cupolaId, memberCupolas)),
+            ),
+      ),
+    )
+    .orderBy(asc(dreams.id))
+    .limit(LIMITS.dreams)
+    .all();
+  if (dreamRows.length === 0 || iterationBudget <= 0) {
+    return 0;
+  }
+  const dreamById = new Map(dreamRows.map((row) => [row.id, row]));
+  const linkRows = db
+    .select()
+    .from(dreamLinks)
+    .where(
+      and(
+        inArray(
+          dreamLinks.dreamId,
+          dreamRows.map((row) => row.id),
+        ),
+        isNull(dreamLinks.deletedAt),
+        or(
+          eq(dreamLinks.userId, ctx.userId),
+          inArray(dreamLinks.targetType, ['project', 'travel_trip']),
+        ),
+      ),
+    )
+    .orderBy(asc(dreamLinks.createdAt), asc(dreamLinks.id))
+    .all();
+  if (linkRows.length === 0) {
+    return 0;
+  }
+
+  const idsByType = new Map<string, string[]>();
+  for (const link of linkRows) {
+    const bucket = idsByType.get(link.targetType);
+    if (bucket === undefined) {
+      idsByType.set(link.targetType, [link.targetId]);
+    } else if (!bucket.includes(link.targetId)) {
+      bucket.push(link.targetId);
+    }
+  }
+
+  const readings = new Map<string, DreamTargetReading>();
+  const goalIds = idsByType.get('goal') ?? [];
+  if (goalIds.length > 0) {
+    for (const row of db
+      .select({ id: goals.id, title: goals.title, completedAt: goals.completedAt })
+      .from(goals)
+      .where(and(inArray(goals.id, goalIds), isNull(goals.deletedAt)))
+      .all()) {
+      readings.set(`goal:${row.id}`, {
+        title: row.title,
+        fulfilledDay: row.completedAt === null ? null : formatDay(row.completedAt, timeZone),
+      });
+    }
+  }
+
+  const projectIds = idsByType.get('project') ?? [];
+  if (projectIds.length > 0) {
+    for (const row of db
+      .select({ id: projects.id, name: projects.name, closedAt: projects.closedAt })
+      .from(projects)
+      .where(and(inArray(projects.id, projectIds), isNull(projects.deletedAt)))
+      .all()) {
+      readings.set(`project:${row.id}`, {
+        title: row.name,
+        fulfilledDay: row.closedAt === null ? null : formatDay(row.closedAt, timeZone),
+      });
+    }
+  }
+
+  const tripIds = idsByType.get('travel_trip') ?? [];
+  if (tripIds.length > 0) {
+    const today = formatDay(now, timeZone);
+    const tripRows = db
+      .select()
+      .from(travelTrips)
+      .where(and(inArray(travelTrips.id, tripIds), isNull(travelTrips.deletedAt)))
+      .all();
+    const stopRows = db
+      .select({
+        tripId: travelStops.tripId,
+        startDay: travelStops.startDay,
+        endDay: travelStops.endDay,
+      })
+      .from(travelStops)
+      .where(and(inArray(travelStops.tripId, tripIds), isNull(travelStops.deletedAt)))
+      .orderBy(asc(travelStops.position), asc(travelStops.id))
+      .all();
+    for (const trip of tripRows) {
+      const range = effectiveRange(
+        trip,
+        stopRows.filter((stop) => stop.tripId === trip.id),
+      );
+      const status = statusOf({
+        stored: trip.status,
+        range,
+        hasConfirmedReservation: false,
+        today,
+      });
+      readings.set(`travel_trip:${trip.id}`, {
+        title: trip.name,
+        fulfilledDay: status === 'done' && range !== null ? range.endDay : null,
+      });
+    }
+  }
+
+  const placeIds = idsByType.get('travel_place') ?? [];
+  if (placeIds.length > 0) {
+    for (const row of db
+      .select({
+        id: travelPlaces.id,
+        name: travelPlaces.name,
+        kind: travelPlaces.kind,
+        visitedDay: travelPlaces.visitedDay,
+      })
+      .from(travelPlaces)
+      .where(and(inArray(travelPlaces.id, placeIds), isNull(travelPlaces.deletedAt)))
+      .all()) {
+      readings.set(`travel_place:${row.id}`, {
+        title: row.name,
+        fulfilledDay: row.kind === 'visited' ? row.visitedDay : null,
+      });
+    }
+  }
+
+  let iterations = 0;
+  for (const link of linkRows) {
+    if (iterations >= iterationBudget) {
+      break;
+    }
+    iterations += 1;
+    scanned.add(`dream_realized:${link.id}`);
+    if (link.suggestionDismissedAt !== null) {
+      continue;
+    }
+    const dream = dreamById.get(link.dreamId);
+    const reading = readings.get(`${link.targetType}:${link.targetId}`);
+    if (dream === undefined || reading === undefined || reading.fulfilledDay === null) {
+      continue;
+    }
+    const dueDay = addDays(reading.fulfilledDay, 1);
+    const dueAt = zonedDateTimeToInstant(dueDay, DREAM_REVISIT_TIME, timeZone);
+    if (dueAt < now || dueAt >= horizonEnd) {
+      continue;
+    }
+    const want: DesiredReminder = {
+      entityType: 'dream_realized',
+      entityId: link.id,
+      occurrenceAt: dayStartMs(dueDay, timeZone),
+      dueAt,
+      title: dreamRealizedTitle(link.targetType, reading.title, dream.title),
+    };
+    desired.set(keyOf(want), want);
+  }
+  return iterations;
+}
+
 export function refreshReminderHorizon(
   core: Core,
   ctx: Ctx,
@@ -1301,6 +1612,43 @@ export function refreshReminderHorizon(
       iterationBudget - habitIterations - projectIterations - financeIterations - personIterations,
     ),
   );
+  const dreamRevisitIterations = collectDreamRevisitReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    timeZone,
+    desired,
+    scanned,
+    Math.max(
+      0,
+      iterationBudget -
+        habitIterations -
+        projectIterations -
+        financeIterations -
+        personIterations -
+        travelIterations,
+    ),
+  );
+  const dreamRealizedIterations = collectDreamRealizedReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    timeZone,
+    desired,
+    scanned,
+    Math.max(
+      0,
+      iterationBudget -
+        habitIterations -
+        projectIterations -
+        financeIterations -
+        personIterations -
+        travelIterations -
+        dreamRevisitIterations,
+    ),
+  );
   const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
     iterationBudget: Math.max(
       0,
@@ -1309,7 +1657,9 @@ export function refreshReminderHorizon(
         projectIterations -
         financeIterations -
         personIterations -
-        travelIterations,
+        travelIterations -
+        dreamRevisitIterations -
+        dreamRealizedIterations,
     ),
     after: options.after ?? null,
   });
@@ -1340,6 +1690,12 @@ export function refreshReminderHorizon(
       .filter((row) => row.entityType === 'travel_reservation' && row.entityId !== null)
       .map((row) => row.entityId as string),
   );
+  const liveRealized = liveDreamRealizedIds(
+    core,
+    existing
+      .filter((row) => row.entityType === 'dream_realized' && row.entityId !== null)
+      .map((row) => row.entityId as string),
+  );
   let removed = 0;
   const kept = new Set<string>();
   for (const row of existing) {
@@ -1352,6 +1708,15 @@ export function refreshReminderHorizon(
       row.entityType === 'travel_reservation' &&
       row.entityId !== null &&
       !liveTravel.has(row.entityId)
+    ) {
+      remindersService.discardPending(ctx, row.id);
+      removed += 1;
+      continue;
+    }
+    if (
+      row.entityType === 'dream_realized' &&
+      row.entityId !== null &&
+      !liveRealized.has(row.entityId)
     ) {
       remindersService.discardPending(ctx, row.id);
       removed += 1;
@@ -1406,6 +1771,8 @@ export function refreshReminderHorizon(
       financeIterations +
       personIterations +
       travelIterations +
+      dreamRevisitIterations +
+      dreamRealizedIterations +
       eventScan.iterations,
     nextCursor: eventScan.nextCursor,
   };

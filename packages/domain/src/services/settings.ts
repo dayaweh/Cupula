@@ -15,6 +15,8 @@ import { nextTimeOfDay } from '../time.ts';
 
 export const BACKUP_JOB_KIND = 'backup.daily';
 
+export const DREAMS_LAST_VISIT_KEY = 'dreams.lastVisitAt';
+
 const KEYS = [
   'theme',
   'density',
@@ -23,6 +25,7 @@ const KEYS = [
   'backup',
   'calendar',
   'online',
+  'dreams',
 ] as const;
 type SettingKey = (typeof KEYS)[number];
 
@@ -159,7 +162,13 @@ export function createSettingsService(core: Core): SettingsService {
   }
 
   function applyPatch(ctx: Ctx, current: DeepReadonly<Settings>, input: SettingsPatch): Settings {
-    const { backup: backupPatch, calendar: calendarPatch, online: onlinePatch, ...simple } = input;
+    const {
+      backup: backupPatch,
+      calendar: calendarPatch,
+      online: onlinePatch,
+      dreams: dreamsPatch,
+      ...simple
+    } = input;
     const next: Settings = { ...current };
     if (simple.theme !== undefined) next.theme = simple.theme;
     if (simple.density !== undefined) next.density = simple.density;
@@ -167,6 +176,9 @@ export function createSettingsService(core: Core): SettingsService {
     if (simple.autoLockMinutes !== undefined) next.autoLockMinutes = simple.autoLockMinutes;
     if (onlinePatch !== undefined) {
       next.online = { enabled: onlinePatch.enabled };
+    }
+    if (dreamsPatch !== undefined) {
+      next.dreams = { revisit: dreamsPatch.revisit ?? current.dreams.revisit };
     }
     if (backupPatch !== undefined) {
       next.backup = {

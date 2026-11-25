@@ -251,6 +251,23 @@ export const BUILTIN_NOTE_TEMPLATES: readonly BuiltinNoteTemplate[] = [
       taskList([{ text: 'O que vou colocar em prática' }]),
     ),
   },
+  {
+    ref: 'b.dream',
+    name: 'Sonho',
+    description: 'Por que você quer, como vai ser e os primeiros passos de um sonho.',
+    icon: '✨',
+    doc: doc(
+      heading(1, 'Por que eu quero'),
+      phrase('O que esse sonho resolve na sua vida e o que ele faz você sentir.'),
+      heading(1, 'Como vai ser'),
+      phrase('Descreva o dia em que ele se realiza: onde, com quem e como.'),
+      heading(1, 'Primeiros passos'),
+      taskList([
+        { text: 'O primeiro passo concreto' },
+        { text: 'O que dá para começar nesta semana' },
+      ]),
+    ),
+  },
 ];
 
 const templatesByRef = new Map<string, BuiltinNoteTemplate>(

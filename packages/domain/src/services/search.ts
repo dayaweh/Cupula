@@ -1,6 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import type { SearchQuery, SearchResult } from '@cupula/contracts';
 import {
+  dreamBoards,
+  dreams,
   eventExceptions,
   events,
   people,
@@ -20,6 +22,7 @@ import { NotFoundError } from '../errors.ts';
 import { defaultRecurrenceLimits, nextAfter } from '../recurrence.ts';
 import type { SeriesException, SeriesInput } from '../recurrence.ts';
 import { travelRoleOf } from '../travel/access.ts';
+import { boardRoleOf, dreamRoleOf } from '../dreams/access.ts';
 import { cupolaRoleOf, resolveLivePageAccess } from './page-access.ts';
 import { userTimeZone } from './settings.ts';
 
@@ -142,6 +145,20 @@ export function createSearchService(core: Core): SearchService {
         return false;
       }
       return cupolaRoleOf(db, row.cupolaId, ctx.userId) !== null;
+    }
+    if (entityType === 'dream') {
+      const row = db.select().from(dreams).where(eq(dreams.id, entityId)).get();
+      if (row === undefined || row.deletedAt !== null) {
+        return false;
+      }
+      return dreamRoleOf(db, ctx.userId, row) !== null;
+    }
+    if (entityType === 'dream_board') {
+      const row = db.select().from(dreamBoards).where(eq(dreamBoards.id, entityId)).get();
+      if (row === undefined || row.deletedAt !== null) {
+        return false;
+      }
+      return boardRoleOf(db, ctx.userId, row) !== null;
     }
     if (entityType === 'person') {
       const row = db

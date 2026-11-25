@@ -32,6 +32,7 @@ const BUILTIN_NAMES = [
   'Revisão semanal',
   'Diário',
   'Leitura',
+  'Sonho',
 ];
 
 function docWithText(value: string): EditorDoc {
@@ -100,9 +101,9 @@ function seedTemplates(count: number): void {
 }
 
 describe('catálogo de modelos', () => {
-  it('lista os sete embutidos na ordem do contrato e depois os próprios', () => {
+  it('lista os oito embutidos na ordem do contrato e depois os próprios', () => {
     const list = templates.list(ctx);
-    expect(list.items).toHaveLength(7);
+    expect(list.items).toHaveLength(8);
     expect(list.items.map((item) => item.ref)).toEqual([
       'b.meeting',
       'b.project',
@@ -111,6 +112,7 @@ describe('catálogo de modelos', () => {
       'b.weekly',
       'b.journal',
       'b.reading',
+      'b.dream',
     ]);
     expect(list.items.map((item) => item.name)).toEqual(BUILTIN_NAMES);
     expect(list.items.every((item) => item.builtin)).toBe(true);
@@ -123,7 +125,7 @@ describe('catálogo de modelos', () => {
       doc: docWithText('Rascunho do modelo'),
     });
     const withOwn = templates.list(ctx).items;
-    expect(withOwn).toHaveLength(8);
+    expect(withOwn).toHaveLength(9);
     expect(withOwn.at(-1)).toEqual({
       ref: created.ref,
       builtin: false,
@@ -188,7 +190,7 @@ describe('modelos próprios', () => {
 
     templates.delete(ctx, created.ref);
     expect(() => templates.get(ctx, created.ref)).toThrow(NotFoundError);
-    expect(templates.list(ctx).items).toHaveLength(7);
+    expect(templates.list(ctx).items).toHaveLength(8);
 
     const again = templates.create(ctx, {
       name: 'Meu processo',
@@ -250,7 +252,7 @@ describe('modelos próprios', () => {
     expect(() => templates.create(ctx, { name: 'Excedente', doc: docWithText('x') })).toThrow(
       ConflictError,
     );
-    expect(templates.list(ctx).items).toHaveLength(MAX_OWN_TEMPLATES + 7);
+    expect(templates.list(ctx).items).toHaveLength(MAX_OWN_TEMPLATES + 8);
   });
 
   it('isola modelos por usuário', () => {
@@ -272,7 +274,7 @@ describe('modelos próprios', () => {
     };
 
     const mine = templates.create(ctx, { name: 'Só meu', doc: docWithText('segredo') });
-    expect(templates.list(otherCtx).items).toHaveLength(7);
+    expect(templates.list(otherCtx).items).toHaveLength(8);
     expect(() => templates.get(otherCtx, mine.ref)).toThrow(NotFoundError);
     expect(() => {
       templates.delete(otherCtx, mine.ref);
@@ -313,6 +315,20 @@ describe('anexos do documento na criação (SEG-1-03)', () => {
 });
 
 describe('usar modelo', () => {
+  it('o modelo "Sonho" traz Por que eu quero, Como vai ser e Primeiros passos', () => {
+    const detail = templates.get(ctx, 'b.dream');
+    expect(detail).toMatchObject({ ref: 'b.dream', builtin: true, name: 'Sonho' });
+
+    const headings = detail.doc.content
+      .flatMap((block) => (block.type === 'heading' ? [block.content?.[0]] : []))
+      .map((node) => (node?.type === 'text' ? node.text : ''));
+    expect(headings).toEqual(['Por que eu quero', 'Como vai ser', 'Primeiros passos']);
+
+    const page = templates.createPage(ctx, 'b.dream');
+    expect(page.title).toBe('Sonho');
+    expect(page.doc).toEqual(builtinNoteTemplateDoc('b.dream'));
+  });
+
   it('cria página a partir de embutido e de próprio', () => {
     const builtinPage = templates.createPage(ctx, 'b.project');
     expect(builtinPage.title).toBe('Projeto');

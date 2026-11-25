@@ -20,6 +20,7 @@ import type {
   PageSummary,
   PageTrashQuery,
   PageUpdateInput,
+  DreamRef,
   Reminder,
   TaskSummary,
 } from '@cupula/contracts';
@@ -67,6 +68,11 @@ import { resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 import { createPageLinksService } from './page-links.ts';
 import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
+import {
+  assertDreamMentionsInScope,
+  listPageDreams,
+  reconcileDreamMentions,
+} from './dream-mentions.ts';
 import { findAny, findLive, pageRowById, subtreeRows } from './pages-tree.ts';
 import { reconcilePersonMentions } from './person-mentions.ts';
 import { toReminder } from './reminders.ts';
@@ -553,6 +559,7 @@ export interface PageAttached {
   readonly project: PageAttachedProject | null;
   readonly person: PageAttachedPerson | null;
   readonly travelTrip?: { readonly id: string; readonly name: string };
+  readonly dreams?: DreamRef[];
 }
 
 function unlinkPageItems(
@@ -833,6 +840,7 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     travelTripRow !== undefined && travelRoleOf(db, userId, travelTripRow) !== null
       ? { id: travelTripRow.id, name: travelTripRow.name }
       : null;
+  const pageDreams = listPageDreams(db, userId, pageId);
   return {
     tasks: taskRows.map(toTaskSummary),
     events: eventRows.map(toEventSummary),
@@ -870,6 +878,7 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     project: projectRow ?? null,
     person: personRow ?? null,
     ...(travelTrip === null ? {} : { travelTrip }),
+    ...(pageDreams.length === 0 ? {} : { dreams: pageDreams }),
   };
 }
 
@@ -1141,6 +1150,7 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           const now = ctx.now();
           const doc = initialDoc(ctx, input);
           assertDocumentFileRefs(db, ctx.userId, doc);
+          assertDreamMentionsInScope(db, { dataOwnerId: ctx.userId, cupolaId: null }, doc);
           const stored = storedPageContent(doc);
           const title = input.title ?? '';
           const titleKey = tagNameKey(title);
@@ -1191,6 +1201,7 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
 
           pageLinks.resolvePendingLinks(ctx, { id, title, titleKey });
           reconcilePersonMentions(db, ctx.userId, id, doc, now);
+          reconcileDreamMentions(db, { dataOwnerId: ctx.userId, cupolaId: null }, id, doc, now);
 
           return detailOf(db, ctx.userId, findLive(db, ctx.userId, id), null);
         },
