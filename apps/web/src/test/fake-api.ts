@@ -17,6 +17,27 @@
   cupolaMemberRoleInputSchema,
   cupolaRenameInputSchema,
   docToMarkdown,
+  dreamBoardBackgroundInputSchema,
+  dreamBoardCreateInputSchema,
+  dreamBoardItemCreateInputSchema,
+  dreamBoardItemUpdateInputSchema,
+  dreamBoardListQuerySchema,
+  dreamBoardOrderInputSchema,
+  dreamBoardUpdateInputSchema,
+  dreamCopyInputSchema,
+  dreamCreateInputSchema,
+  dreamFromTravelInputSchema,
+  dreamImageInputSchema,
+  dreamLayoutInputSchema,
+  dreamLinkInputSchema,
+  dreamListQuerySchema,
+  dreamMosaicMoveInputSchema,
+  dreamOpenverseQuerySchema,
+  dreamOrderInputSchema,
+  dreamRealizeInputSchema,
+  dreamRealizedQuerySchema,
+  dreamTransformInputSchema,
+  dreamUpdateInputSchema,
   editorDocSchema,
   eventCreateInputSchema,
   eventScopeQuerySchema,
@@ -157,6 +178,19 @@
   type CupolaMember,
   type CupolaRole,
   type CupolaSummary,
+  type Dream,
+  type DreamAppPhoto,
+  type DreamBoard,
+  type DreamBoardDetail,
+  type DreamBoardItem,
+  type DreamCredit,
+  type DreamDetail,
+  type DreamGeometry,
+  type DreamImagePair,
+  type DreamImageRef,
+  type DreamLink,
+  type DreamProgress,
+  type DreamTravelCandidates,
   type EditorDoc,
   type ErrorCode,
   type EventDetail,
@@ -1796,6 +1830,135 @@ interface FakeTravelCompanionRecord {
   deletedAt: number | null;
 }
 
+interface FakeDreamCreditRecord {
+  creator: string | null;
+  creatorUrl: string | null;
+  license: 'cc0' | 'by' | 'by-sa';
+  licenseVersion: string | null;
+  licenseUrl: string | null;
+  landingUrl: string | null;
+  sourceId: string;
+}
+
+interface FakeDreamBoardRecord {
+  id: string;
+  cupolaId: string | null;
+  name: string;
+  isMain: boolean;
+  background: 'paper' | 'lavender' | 'night' | 'mist' | 'image';
+  backgroundFileId: string | null;
+  backgroundThumbFileId: string | null;
+  layoutRevision: number;
+  position: number;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakeDreamRecord {
+  id: string;
+  cupolaId: string | null;
+  title: string;
+  phrase: string | null;
+  imageFileId: string | null;
+  imageThumbFileId: string | null;
+  imageSource: 'upload' | 'app' | 'openverse' | null;
+  credit: FakeDreamCreditRecord | null;
+  lifeAreaId: string | null;
+  horizonKind: 'year' | 'someday' | 'date';
+  horizonYear: number | null;
+  horizonDay: string | null;
+  status: 'dreaming' | 'on_the_way' | 'realized';
+  pageId: string | null;
+  realizedDay: string | null;
+  realizedNote: string | null;
+  realizedFileId: string | null;
+  realizedThumbFileId: string | null;
+  position: number;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakeDreamBoardItemRecord {
+  id: string;
+  boardId: string;
+  kind: 'dream' | 'text' | 'image';
+  dreamId: string | null;
+  text: string | null;
+  textStyle: 'title' | 'phrase' | null;
+  imageFileId: string | null;
+  imageThumbFileId: string | null;
+  imageSource: 'upload' | 'app' | 'openverse' | null;
+  credit: FakeDreamCreditRecord | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  z: number;
+  mosaicPosition: number;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeDreamLinkRecord {
+  id: string;
+  dreamId: string;
+  targetType: 'goal' | 'project' | 'travel_trip' | 'travel_place';
+  targetId: string;
+  suggestionDismissedAt: number | null;
+  revision: number;
+  deletedAt: number | null;
+}
+
+export interface FakeDreamOptions {
+  cupolaId?: string | null;
+  phrase?: string | null;
+  lifeAreaId?: string | null;
+  tagIds?: string[];
+  horizon?: {
+    kind: 'year' | 'someday' | 'date';
+    year?: number | null | undefined;
+    day?: string | null | undefined;
+  };
+  status?: 'dreaming' | 'on_the_way' | 'realized';
+  image?: {
+    fileId: string;
+    thumbFileId: string;
+    source: 'upload' | 'app' | 'openverse';
+    credit?: FakeDreamCreditRecord | null | undefined;
+  } | null;
+  realized?: { day: string; note?: string | null } | null;
+  pageId?: string | null;
+  position?: number;
+}
+
+export interface FakeDreamBoardOptions {
+  cupolaId?: string | null;
+  isMain?: boolean;
+  background?: 'paper' | 'lavender' | 'night' | 'mist' | 'image';
+  backgroundFileId?: string | null;
+  backgroundThumbFileId?: string | null;
+  position?: number;
+}
+
+export interface FakeDreamBoardItemOptions {
+  kind: 'dream' | 'text' | 'image';
+  dreamId?: string;
+  text?: string;
+  textStyle?: 'title' | 'phrase';
+  image?: {
+    fileId: string;
+    thumbFileId: string;
+    source: 'upload' | 'app' | 'openverse';
+    credit?: FakeDreamCreditRecord | null;
+  };
+  geometry?: Partial<DreamGeometry>;
+}
+
 export interface FakeTravelStopOptions {
   city: string;
   country: string;
@@ -2002,6 +2165,44 @@ function travelPickRate<T extends { day: string }>(rows: readonly T[], day: stri
   if (before !== undefined) return before;
   return sorted[0];
 }
+
+const FAKE_OPENVERSE_IMAGES: readonly {
+  id: string;
+  title: string;
+  creator: string;
+  license: 'cc0' | 'by' | 'by-sa';
+  licenseVersion: string;
+  width: number;
+  height: number;
+}[] = [
+  {
+    id: '11111111-1111-4111-8111-111111111111',
+    title: 'Farol na costa',
+    creator: 'Ana Prado',
+    license: 'by',
+    licenseVersion: '4.0',
+    width: 1_600,
+    height: 1_200,
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222222',
+    title: 'Casa de pedra',
+    creator: 'Bruno Lima',
+    license: 'by-sa',
+    licenseVersion: '4.0',
+    width: 1_920,
+    height: 1_080,
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333333',
+    title: 'Mar ao amanhecer',
+    creator: 'Domínio público',
+    license: 'cc0',
+    licenseVersion: '1.0',
+    width: 1_200,
+    height: 1_600,
+  },
+];
 
 const FAKE_TRAVEL_CURRENCY_RATES: Readonly<Record<string, number>> = {
   BRL: RATE_SCALE,
@@ -2228,6 +2429,12 @@ export class FakeApi {
   travelPhotos: FakeTravelPhotoRecord[] = [];
   travelPlaces: FakeTravelPlaceRecord[] = [];
   travelCompanions: FakeTravelCompanionRecord[] = [];
+  dreamBoards: FakeDreamBoardRecord[] = [];
+  dreams: FakeDreamRecord[] = [];
+  dreamBoardItems: FakeDreamBoardItemRecord[] = [];
+  dreamLinks: FakeDreamLinkRecord[] = [];
+  dreamOpenverseSearches = 0;
+  dreamsLastVisitAt: number | null = null;
   #travelTemplatesSeeded = false;
   #travelMoveUndo = new Map<
     string,
@@ -3571,6 +3778,7 @@ export class FakeApi {
       note: this.#projectNote(record),
       pageId: record.pageId,
       remindEnabled: record.remindEnabled,
+      dream: this.#dreamOfTarget('project', record.id),
     };
   }
 
@@ -6303,6 +6511,7 @@ export class FakeApi {
   #goalDetail(record: FakeGoalRecord): GoalDetail {
     return {
       ...this.#goalSummary(record),
+      dream: this.#dreamOfTarget('goal', record.id),
       milestones: this.#goalMilestonesOf(record.id).map((item) => ({
         id: item.id,
         goalId: item.goalId,
@@ -7313,6 +7522,7 @@ export class FakeApi {
         .map((item) => this.#travelCompanionOutput(item))
         .flatMap((item) => (item.person === null ? [] : [item.person])),
       wishPlace: wishPlace === undefined ? null : this.#travelPlaceOutput(wishPlace),
+      dream: this.#dreamOfTarget('travel_trip', trip.id),
     };
   }
 
@@ -7667,6 +7877,7 @@ export class FakeApi {
       itineraryItemId: record.itineraryItemId,
       visitedDay: record.visitedDay,
       revision: record.revision,
+      dream: this.#dreamOfTarget('travel_place', record.id),
     };
   }
 
@@ -8345,6 +8556,717 @@ export class FakeApi {
     return { ok: true };
   }
 
+  #dreamBoardReadable(cupolaId: string | null): boolean {
+    if (cupolaId === null) return true;
+    return this.#memberRecord(cupolaId, FAKE_USER_ID) !== undefined;
+  }
+
+  #dreamRole(cupolaId: string | null): CupolaRole | null {
+    if (cupolaId === null) return null;
+    return this.#memberRecord(cupolaId, FAKE_USER_ID)?.role ?? null;
+  }
+
+  #dreamCanEdit(cupolaId: string | null): boolean {
+    if (cupolaId === null) return true;
+    const role = this.#memberRecord(cupolaId, FAKE_USER_ID)?.role;
+    return role === 'owner' || role === 'editor';
+  }
+
+  #dreamCanOwn(cupolaId: string | null): boolean {
+    if (cupolaId === null) return true;
+    return this.#memberRecord(cupolaId, FAKE_USER_ID)?.role === 'owner';
+  }
+
+  #createDreamRecord(
+    title: string,
+    options: FakeDreamOptions & { credit?: FakeDreamCreditRecord | null } = {},
+  ): FakeDreamRecord {
+    const cupolaId = options.cupolaId ?? null;
+    const status = options.status ?? 'dreaming';
+    const record: FakeDreamRecord = {
+      id: this.id(),
+      cupolaId,
+      title,
+      phrase: options.phrase ?? null,
+      imageFileId: options.image?.fileId ?? null,
+      imageThumbFileId: options.image?.thumbFileId ?? null,
+      imageSource: options.image?.source ?? null,
+      credit: options.credit ?? options.image?.credit ?? null,
+      lifeAreaId: options.lifeAreaId ?? null,
+      horizonKind: options.horizon?.kind ?? 'someday',
+      horizonYear: options.horizon?.year ?? null,
+      horizonDay: options.horizon?.day ?? null,
+      status,
+      pageId: options.pageId ?? null,
+      realizedDay: status === 'realized' ? (options.realized?.day ?? dayOf(this.now)) : null,
+      realizedNote: status === 'realized' ? (options.realized?.note ?? null) : null,
+      realizedFileId: null,
+      realizedThumbFileId: null,
+      position:
+        options.position ??
+        this.dreams.filter((item) => item.deletedAt === null && item.cupolaId === cupolaId).length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.dreams.push(record);
+    if (options.tagIds !== undefined && options.tagIds.length > 0) {
+      this.#setDreamTags(record.id, options.tagIds);
+    }
+    return record;
+  }
+
+  addDream(title: string, options: FakeDreamOptions = {}): Dream {
+    return this.#dreamOutput(this.#createDreamRecord(title, options));
+  }
+
+  addDreamBoard(name: string, options: FakeDreamBoardOptions = {}): DreamBoard {
+    const record = this.#createDreamBoardRecord(name, options);
+    return this.#dreamBoardOutput(record);
+  }
+
+  ensureMainDreamBoard(cupolaId: string | null = null): DreamBoard {
+    return this.#dreamBoardOutput(this.#dreamEnsureMain(cupolaId));
+  }
+
+  addDreamMention(pageId: string, dreamId: string): void {
+    const page = this.pages.find((item) => item.id === pageId && item.deletedAt === null);
+    const dream = this.dreams.find((item) => item.id === dreamId && item.deletedAt === null);
+    if (page === undefined || dream === undefined) return;
+    page.doc = {
+      ...page.doc,
+      content: [
+        ...page.doc.content,
+        {
+          type: 'paragraph',
+          attrs: { blockId: this.id() },
+          content: [{ type: 'dreamMention', attrs: { dreamId, title: dream.title } }],
+        },
+      ],
+    };
+  }
+
+  addDreamBoardItem(boardId: string, options: FakeDreamBoardItemOptions): DreamBoardItem {
+    const board = this.#aliveDreamBoard(boardId);
+    if (board === undefined) throw new Error('Quadro inexistente no fake.');
+    const geometry = options.geometry ?? {};
+    const record: FakeDreamBoardItemRecord = {
+      id: this.id(),
+      boardId,
+      kind: options.kind,
+      dreamId: options.kind === 'dream' ? (options.dreamId ?? null) : null,
+      text: options.kind === 'text' ? (options.text ?? null) : null,
+      textStyle: options.kind === 'text' ? (options.textStyle ?? 'phrase') : null,
+      imageFileId: options.kind === 'image' ? (options.image?.fileId ?? null) : null,
+      imageThumbFileId: options.kind === 'image' ? (options.image?.thumbFileId ?? null) : null,
+      imageSource: options.kind === 'image' ? (options.image?.source ?? null) : null,
+      credit: options.kind === 'image' ? (options.image?.credit ?? null) : null,
+      x: geometry.x ?? 80,
+      y: geometry.y ?? 80,
+      width: geometry.width ?? 240,
+      height: geometry.height ?? 320,
+      rotation: geometry.rotation ?? 0,
+      z: geometry.z ?? this.#dreamNextZ(boardId),
+      mosaicPosition: this.#dreamItemsOf(boardId).length,
+      revision: 1,
+      deletedAt: null,
+    };
+    this.dreamBoardItems.push(record);
+    return this.#dreamItemOutput(record);
+  }
+
+  #createDreamBoardRecord(name: string, options: FakeDreamBoardOptions = {}): FakeDreamBoardRecord {
+    const cupolaId = options.cupolaId ?? null;
+    const alive = this.#dreamBoardsOf(cupolaId);
+    const record: FakeDreamBoardRecord = {
+      id: this.id(),
+      cupolaId,
+      name,
+      isMain: options.isMain ?? alive.every((item) => !item.isMain),
+      background: options.background ?? 'paper',
+      backgroundFileId: options.backgroundFileId ?? null,
+      backgroundThumbFileId: options.backgroundThumbFileId ?? null,
+      layoutRevision: 1,
+      position: options.position ?? alive.length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    if (record.isMain) {
+      for (const board of alive) board.isMain = false;
+    }
+    this.dreamBoards.push(record);
+    return record;
+  }
+
+  #aliveDreamBoard(id: string): FakeDreamBoardRecord | undefined {
+    return this.dreamBoards.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #dreamBoardsOf(cupolaId: string | null): FakeDreamBoardRecord[] {
+    return this.dreamBoards
+      .filter((item) => item.deletedAt === null && item.cupolaId === cupolaId)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  }
+
+  #dreamEnsureMain(cupolaId: string | null): FakeDreamBoardRecord {
+    const alive = this.#dreamBoardsOf(cupolaId);
+    const current = alive.find((item) => item.isMain);
+    if (current !== undefined) return current;
+    const oldest = alive[0];
+    if (oldest !== undefined) {
+      oldest.isMain = true;
+      oldest.revision += 1;
+      oldest.updatedAt = this.now;
+      return oldest;
+    }
+    return this.#createDreamBoardRecord('Meu quadro', { cupolaId, isMain: true });
+  }
+
+  #dreamItemsOf(boardId: string): FakeDreamBoardItemRecord[] {
+    return this.dreamBoardItems
+      .filter((item) => item.boardId === boardId && item.deletedAt === null)
+      .sort((a, b) => a.mosaicPosition - b.mosaicPosition || a.id.localeCompare(b.id));
+  }
+
+  #dreamNextZ(boardId: string): number {
+    return this.#dreamItemsOf(boardId).reduce((max, item) => Math.max(max, item.z + 1), 0);
+  }
+
+  #dreamCreditOutput(credit: FakeDreamCreditRecord | null): DreamCredit | null {
+    if (credit === null) return null;
+    return {
+      creator: credit.creator,
+      creatorUrl: credit.creatorUrl,
+      license: credit.license,
+      licenseVersion: credit.licenseVersion,
+      licenseUrl: credit.licenseUrl,
+      landingUrl: credit.landingUrl,
+      sourceId: credit.sourceId,
+    };
+  }
+
+  #dreamTagIds(dreamId: string): string[] {
+    return (
+      this.taggings.find((item) => item.entityType === 'dream' && item.entityId === dreamId)
+        ?.tagIds ?? []
+    );
+  }
+
+  #setDreamTags(dreamId: string, tagIds: readonly string[]): void {
+    this.taggings = this.taggings.filter(
+      (item) => !(item.entityType === 'dream' && item.entityId === dreamId),
+    );
+    this.taggings.push({ entityType: 'dream', entityId: dreamId, tagIds: [...tagIds] });
+  }
+
+  #dreamLinksOf(dreamId: string): FakeDreamLinkRecord[] {
+    return this.dreamLinks.filter((item) => item.dreamId === dreamId && item.deletedAt === null);
+  }
+
+  #dreamBoardsOfDream(dreamId: string): FakeDreamBoardRecord[] {
+    const ids = new Set(
+      this.dreamBoardItems
+        .filter((item) => item.dreamId === dreamId && item.deletedAt === null)
+        .map((item) => item.boardId),
+    );
+    return this.dreamBoards.filter(
+      (item) =>
+        item.deletedAt === null && ids.has(item.id) && this.#dreamBoardReadable(item.cupolaId),
+    );
+  }
+
+  #dreamImageRef(record: FakeDreamRecord): DreamImageRef | null {
+    if (record.imageFileId === null || record.imageThumbFileId === null) return null;
+    return {
+      fileId: record.imageFileId,
+      thumbFileId: record.imageThumbFileId,
+      source: record.imageSource ?? 'upload',
+    };
+  }
+
+  #dreamTravelLabel(status: TravelStatus): string {
+    const labels: Record<TravelStatus, string> = {
+      dream: 'viagem: sonho',
+      planning: 'viagem: planejando',
+      booked: 'viagem: reservada',
+      ongoing: 'viagem: em andamento',
+      done: 'viagem: concluída',
+      cancelled: 'viagem: cancelada',
+    };
+    return labels[status];
+  }
+
+  #dreamReading(link: FakeDreamLinkRecord): {
+    title: string;
+    label: string;
+    percent: number | null;
+    fulfilled: boolean;
+  } | null {
+    if (link.targetType === 'goal') {
+      const goal = this.#goalRecord(link.targetId);
+      if (goal === undefined) return null;
+      const percent = Math.round(this.#goalProgressOf(goal).percent);
+      return {
+        title: goal.title,
+        label: `meta ${String(percent)}%`,
+        percent,
+        fulfilled: goal.completedAt !== null,
+      };
+    }
+    if (link.targetType === 'project') {
+      const project = this.#projectRecord(link.targetId);
+      if (project === undefined) return null;
+      const percent = this.#projectCard(project).progress.percent;
+      return {
+        title: project.name,
+        label: `projeto ${String(percent)}%`,
+        percent,
+        fulfilled: project.closedAt !== null,
+      };
+    }
+    if (link.targetType === 'travel_trip') {
+      const trip = this.#travelTrip(link.targetId);
+      if (trip === undefined) return null;
+      const status = this.#travelStatus(trip);
+      return {
+        title: trip.name,
+        label: this.#dreamTravelLabel(status),
+        percent: null,
+        fulfilled: status === 'done',
+      };
+    }
+    const place = this.travelPlaces.find(
+      (item) => item.id === link.targetId && item.deletedAt === null,
+    );
+    if (place === undefined) return null;
+    if (place.kind === 'visited') {
+      return {
+        title: place.name,
+        label: `visitado em ${place.visitedDay ?? ''}`.trim(),
+        percent: null,
+        fulfilled: true,
+      };
+    }
+    return { title: place.name, label: 'quero conhecer', percent: null, fulfilled: false };
+  }
+
+  #dreamProgressOf(record: FakeDreamRecord): DreamProgress[] {
+    return this.#dreamLinksOf(record.id).flatMap((link) => {
+      const reading = this.#dreamReading(link);
+      if (reading === null) return [];
+      return [
+        {
+          linkId: link.id,
+          targetType: link.targetType,
+          targetId: link.targetId,
+          title: reading.title,
+          label: reading.label,
+          percent: reading.percent,
+          fulfilled: reading.fulfilled,
+        },
+      ];
+    });
+  }
+
+  #dreamSuggestion(record: FakeDreamRecord): Dream['realizedSuggestion'] {
+    if (record.status === 'realized') return null;
+    for (const link of this.#dreamLinksOf(record.id)) {
+      if (link.suggestionDismissedAt !== null) continue;
+      const reading = this.#dreamReading(link);
+      if (reading === null || !reading.fulfilled) continue;
+      return { targetType: link.targetType, targetId: link.targetId, title: reading.title };
+    }
+    return null;
+  }
+
+  #dreamOutput(record: FakeDreamRecord): Dream {
+    const page =
+      record.pageId === null
+        ? undefined
+        : this.pages.find((item) => item.id === record.pageId && item.deletedAt === null);
+    const realizedPhoto =
+      record.realizedFileId === null || record.realizedThumbFileId === null
+        ? null
+        : { fileId: record.realizedFileId, thumbFileId: record.realizedThumbFileId };
+    return {
+      id: record.id,
+      title: record.title,
+      phrase: record.phrase,
+      cupolaId: record.cupolaId,
+      myRole: this.#dreamRole(record.cupolaId),
+      status: record.status,
+      horizon: {
+        kind: record.horizonKind,
+        year: record.horizonYear,
+        day: record.horizonDay,
+      },
+      image: this.#dreamImageRef(record),
+      credit: this.#dreamCreditOutput(record.credit),
+      lifeAreaId: record.lifeAreaId,
+      tagIds: this.#dreamTagIds(record.id),
+      page: page === undefined ? null : { id: page.id, title: page.title },
+      boardIds: this.#dreamBoardsOfDream(record.id).map((item) => item.id),
+      progress: this.#dreamProgressOf(record),
+      realizedSuggestion: this.#dreamSuggestion(record),
+      realized:
+        record.realizedDay === null
+          ? null
+          : { day: record.realizedDay, note: record.realizedNote, photo: realizedPhoto },
+      position: record.position,
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  #dreamDetail(record: FakeDreamRecord): DreamDetail {
+    return {
+      ...this.#dreamOutput(record),
+      boards: this.#dreamBoardsOfDream(record.id).map((item) => ({
+        id: item.id,
+        name: item.name,
+        isMain: item.isMain,
+      })),
+    };
+  }
+
+  #dreamItemOutput(record: FakeDreamBoardItemRecord): DreamBoardItem {
+    const base = {
+      id: record.id,
+      x: record.x,
+      y: record.y,
+      width: record.width,
+      height: record.height,
+      rotation: record.rotation,
+      z: record.z,
+      mosaicPosition: record.mosaicPosition,
+      revision: record.revision,
+    };
+    if (record.kind === 'dream') {
+      return { ...base, kind: 'dream', dreamId: record.dreamId ?? '' };
+    }
+    if (record.kind === 'text') {
+      return {
+        ...base,
+        kind: 'text',
+        text: record.text ?? '',
+        textStyle: record.textStyle ?? 'phrase',
+      };
+    }
+    return {
+      ...base,
+      kind: 'image',
+      image: {
+        fileId: record.imageFileId ?? '',
+        thumbFileId: record.imageThumbFileId ?? '',
+        source: record.imageSource ?? 'upload',
+      },
+      credit: this.#dreamCreditOutput(record.credit),
+    };
+  }
+
+  #dreamBoardOutput(record: FakeDreamBoardRecord): DreamBoard {
+    const items = this.#dreamItemsOf(record.id);
+    return {
+      id: record.id,
+      name: record.name,
+      cupolaId: record.cupolaId,
+      myRole: this.#dreamRole(record.cupolaId),
+      isMain: record.isMain,
+      background: record.background,
+      backgroundImage:
+        record.background === 'image' &&
+        record.backgroundFileId !== null &&
+        record.backgroundThumbFileId !== null
+          ? { fileId: record.backgroundFileId, thumbFileId: record.backgroundThumbFileId }
+          : null,
+      layoutRevision: record.layoutRevision,
+      position: record.position,
+      counts: {
+        dreams: items.filter((item) => item.kind === 'dream' && item.dreamId !== null).length,
+        items: items.length,
+      },
+      revision: record.revision,
+    };
+  }
+
+  #dreamBoardActiveDreams(record: FakeDreamBoardRecord): FakeDreamRecord[] {
+    const ids = new Set(
+      this.#dreamItemsOf(record.id)
+        .filter((item) => item.kind === 'dream' && item.dreamId !== null)
+        .map((item) => item.dreamId as string),
+    );
+    return this.dreams.filter(
+      (item) =>
+        ids.has(item.id) &&
+        item.deletedAt === null &&
+        item.status !== 'realized' &&
+        this.#dreamBoardReadable(item.cupolaId),
+    );
+  }
+
+  #dreamBoardDetail(record: FakeDreamBoardRecord): DreamBoardDetail {
+    const activeDreamIds = new Set(this.#dreamBoardActiveDreams(record).map((item) => item.id));
+    return {
+      ...this.#dreamBoardOutput(record),
+      items: this.#dreamItemsOf(record.id)
+        .filter((item) => item.kind !== 'dream' || activeDreamIds.has(item.dreamId ?? ''))
+        .map((item) => this.#dreamItemOutput(item)),
+      dreams: this.#dreamBoardActiveDreams(record).map((item) => this.#dreamOutput(item)),
+    };
+  }
+
+  #dreamConflict(): Reply {
+    return fail(409, 'conflict', 'O sonho mudou desde que você abriu. Recarregue e tente de novo.');
+  }
+
+  #dreamGeometryOf(options: Partial<DreamGeometry> | undefined, boardId: string): DreamGeometry {
+    return {
+      x: options?.x ?? 80,
+      y: options?.y ?? 80,
+      width: options?.width ?? 240,
+      height: options?.height ?? 320,
+      rotation: options?.rotation ?? 0,
+      z: options?.z ?? this.#dreamNextZ(boardId),
+    };
+  }
+
+  #dreamCreditFromInput(
+    credit:
+      | {
+          creator?: string | null | undefined;
+          creatorUrl?: string | null | undefined;
+          license: 'cc0' | 'by' | 'by-sa';
+          licenseVersion?: string | null | undefined;
+          licenseUrl?: string | null | undefined;
+          landingUrl?: string | null | undefined;
+          sourceId: string;
+        }
+      | null
+      | undefined,
+  ): FakeDreamCreditRecord | null {
+    if (credit === undefined || credit === null) return null;
+    return {
+      creator: credit.creator ?? null,
+      creatorUrl: credit.creatorUrl ?? null,
+      license: credit.license,
+      licenseVersion: credit.licenseVersion ?? null,
+      licenseUrl: credit.licenseUrl ?? null,
+      landingUrl: credit.landingUrl ?? null,
+      sourceId: credit.sourceId,
+    };
+  }
+
+  #dreamSetImage(
+    record: FakeDreamRecord,
+    upload: {
+      fileId: string;
+      thumbFileId: string;
+      source: 'upload' | 'app' | 'openverse';
+      credit?:
+        | {
+            creator?: string | null | undefined;
+            creatorUrl?: string | null | undefined;
+            license: 'cc0' | 'by' | 'by-sa';
+            licenseVersion?: string | null | undefined;
+            licenseUrl?: string | null | undefined;
+            landingUrl?: string | null | undefined;
+            sourceId: string;
+          }
+        | null
+        | undefined;
+    } | null,
+  ): void {
+    if (upload === null) {
+      record.imageFileId = null;
+      record.imageThumbFileId = null;
+      record.imageSource = null;
+      record.credit = null;
+      return;
+    }
+    record.imageFileId = upload.fileId;
+    record.imageThumbFileId = upload.thumbFileId;
+    record.imageSource = upload.source;
+    record.credit =
+      upload.source === 'openverse' ? this.#dreamCreditFromInput(upload.credit) : null;
+  }
+
+  #dreamLinkReadingOr404(targetType: FakeDreamLinkRecord['targetType'], targetId: string) {
+    const probe: FakeDreamLinkRecord = {
+      id: this.id(),
+      dreamId: '',
+      targetType,
+      targetId,
+      suggestionDismissedAt: null,
+      revision: 1,
+      deletedAt: null,
+    };
+    return this.#dreamReading(probe);
+  }
+
+  #dreamHasLink(dreamId: string, targetType: string, targetId: string): boolean {
+    return this.dreamLinks.some(
+      (item) =>
+        item.dreamId === dreamId &&
+        item.targetType === targetType &&
+        item.targetId === targetId &&
+        item.deletedAt === null,
+    );
+  }
+
+  #dreamOfScopeWithLink(
+    cupolaId: string | null,
+    targetType: 'travel_trip' | 'travel_place',
+    targetId: string,
+  ): FakeDreamRecord | undefined {
+    return this.dreams.find(
+      (item) =>
+        item.deletedAt === null &&
+        item.cupolaId === cupolaId &&
+        this.#dreamHasLink(item.id, targetType, targetId),
+    );
+  }
+
+  #dreamFile(name: string, mime: string, size: number, width: number, height: number): FileMeta {
+    const meta: FileMeta = {
+      id: this.id(),
+      mime,
+      size,
+      sha256: 'a'.repeat(64),
+      originalName: name,
+      safeName: name.replace(/[^\w.\- ]/g, '_'),
+      disposition: 'inline',
+      width,
+      height,
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.files.push(meta);
+    return meta;
+  }
+
+  #dreamImageFromUpload(upload: {
+    fileId: string;
+    thumbFileId: string;
+    source: 'upload' | 'app' | 'openverse';
+    credit?:
+      | {
+          creator?: string | null | undefined;
+          creatorUrl?: string | null | undefined;
+          license: 'cc0' | 'by' | 'by-sa';
+          licenseVersion?: string | null | undefined;
+          licenseUrl?: string | null | undefined;
+          landingUrl?: string | null | undefined;
+          sourceId: string;
+        }
+      | null
+      | undefined;
+  }): DreamImageRef & { credit: FakeDreamCreditRecord | null } {
+    return {
+      fileId: upload.fileId,
+      thumbFileId: upload.thumbFileId,
+      source: upload.source,
+      credit: upload.source === 'openverse' ? this.#dreamCreditFromInput(upload.credit) : null,
+    };
+  }
+
+  #dreamTravelScope(cupolaId: string | null): boolean {
+    return this.#dreamBoardReadable(cupolaId);
+  }
+
+  #dreamTodayCandidate(): FakeDreamRecord | null {
+    const board = this.#dreamEnsureMain(null);
+    const candidates = this.#dreamBoardActiveDreams(board).filter(
+      (item) =>
+        item.imageFileId !== null || (item.phrase !== null && item.phrase.trim().length > 0),
+    );
+    const sorted = [...candidates].sort((a, b) => a.id.localeCompare(b.id));
+    if (sorted.length === 0) return null;
+    const key = `${dayOf(this.now)}:${FAKE_USER_ID}`;
+    let hash = 0;
+    for (const char of key) {
+      const code = char.codePointAt(0) ?? 0;
+      hash = (hash * 31 + code) >>> 0;
+    }
+    return sorted[hash % sorted.length] ?? null;
+  }
+
+  #dreamOfTarget(
+    targetType: FakeDreamLinkRecord['targetType'],
+    targetId: string,
+  ): { id: string; title: string } | null {
+    const link = this.dreamLinks.find(
+      (item) =>
+        item.targetType === targetType && item.targetId === targetId && item.deletedAt === null,
+    );
+    if (link === undefined) return null;
+    const dream = this.dreams.find(
+      (item) =>
+        item.id === link.dreamId &&
+        item.deletedAt === null &&
+        this.#dreamBoardReadable(item.cupolaId),
+    );
+    return dream === undefined ? null : { id: dream.id, title: dream.title };
+  }
+
+  #dreamSearchHits(term: string): FakeSearchHit[] {
+    const needle = term.trim().toLowerCase();
+    if (needle === '') return [];
+    const hits: FakeSearchHit[] = [];
+    for (const dream of this.dreams.filter(
+      (item) => item.deletedAt === null && this.#dreamBoardReadable(item.cupolaId),
+    )) {
+      const tagNames = this.#dreamTagIds(dream.id).flatMap((id) => {
+        const tag = this.tags.find((item) => item.id === id);
+        return tag === undefined ? [] : [tag.name];
+      });
+      const haystack = [dream.title, dream.phrase ?? '', ...tagNames].join(' ').toLowerCase();
+      if (haystack.includes(needle)) {
+        hits.push({
+          entityType: 'dream',
+          entityId: dream.id,
+          title: dream.title,
+          snippet: dream.phrase ?? '',
+          day: dream.horizonDay,
+        });
+      }
+    }
+    for (const board of this.dreamBoards.filter(
+      (item) => item.deletedAt === null && this.#dreamBoardReadable(item.cupolaId),
+    )) {
+      if (board.name.toLowerCase().includes(needle)) {
+        hits.push({
+          entityType: 'dream_board',
+          entityId: board.id,
+          title: board.name,
+          snippet: '',
+          day: null,
+        });
+      }
+    }
+    return hits;
+  }
+
+  #dreamMentionIds(doc: EditorDoc): string[] {
+    const ids = new Set<string>();
+    const visit = (node: unknown): void => {
+      if (!isRecord(node)) return;
+      if (node['type'] === 'dreamMention') {
+        const attrs = node['attrs'];
+        if (isRecord(attrs) && typeof attrs['dreamId'] === 'string') ids.add(attrs['dreamId']);
+      }
+      const content = node['content'];
+      if (Array.isArray(content)) {
+        for (const child of content) visit(child);
+      }
+    };
+    for (const block of doc.content) visit(block);
+    return [...ids];
+  }
+
   install(): this {
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
       this.#fetch(input, init),
@@ -8499,6 +9421,7 @@ export class FakeApi {
         : {};
       const backup = isRecord(patch.backup) ? patch.backup : {};
       const calendar = isRecord(patch.calendar) ? patch.calendar : {};
+      const dreamsPatch = isRecord(patch.dreams) ? patch.dreams : {};
       if (typeof backup.dir === 'string' && backup.dir.startsWith('\\\\')) {
         return fail(400, 'validation_error', 'A pasta de backup precisa ser um caminho absoluto.');
       }
@@ -8514,6 +9437,7 @@ export class FakeApi {
         ...patch,
         backup: { ...this.settings.backup, ...backup },
         calendar: { ...this.settings.calendar, ...calendar },
+        dreams: { ...this.settings.dreams, ...dreamsPatch },
       });
       return ok(this.settings);
     }
@@ -9276,7 +10200,22 @@ export class FakeApi {
       const linkedProject = this.projects.find(
         (item) => item.deletedAt === null && item.pageId === record.id,
       );
+      const mentionedDreams = new Set(this.#dreamMentionIds(record.doc));
+      for (const dream of this.dreams) {
+        if (dream.deletedAt === null && dream.pageId === record.id) mentionedDreams.add(dream.id);
+      }
       return ok({
+        dreams: [...mentionedDreams]
+          .flatMap((dreamId) => {
+            const dream = this.dreams.find(
+              (item) =>
+                item.id === dreamId &&
+                item.deletedAt === null &&
+                this.#dreamBoardReadable(item.cupolaId),
+            );
+            return dream === undefined ? [] : [{ id: dream.id, title: dream.title }];
+          })
+          .slice(0, PAGE_ATTACHED_LIMIT),
         tasks: this.tasks
           .filter((item) => item.deletedAt === null && item.pageId === record.id)
           .slice(0, PAGE_ATTACHED_LIMIT)
@@ -10698,6 +11637,7 @@ export class FakeApi {
         items: [
           ...this.searchHits.filter((hit) => hit.title.toLowerCase().includes(q)),
           ...this.#travelSearchHits(query.get('q') ?? ''),
+          ...this.#dreamSearchHits(query.get('q') ?? ''),
         ],
       });
     }
@@ -14666,6 +15606,1079 @@ export class FakeApi {
       const raw = Number(query.get('limit') ?? '50');
       const limit = Number.isFinite(raw) ? Math.min(50, Math.max(1, Math.trunc(raw))) : 50;
       return ok({ items: this.google.conflicts.slice(0, limit) });
+    }
+
+    if (route === 'GET /dreams/today') {
+      const candidate = this.#dreamTodayCandidate();
+      if (candidate === null) return ok(null);
+      const board = this.#dreamEnsureMain(null);
+      return ok({ dream: this.#dreamOutput(candidate), boardId: board.id });
+    }
+
+    if (route === 'GET /dreams/realized') {
+      const parsed = dreamRealizedQuerySchema.safeParse(Object.fromEntries(query.entries()));
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de realizados inválido.');
+      const data = parsed.data;
+      const found = this.dreams
+        .filter(
+          (item) =>
+            item.deletedAt === null &&
+            item.status === 'realized' &&
+            item.realizedDay !== null &&
+            this.#dreamBoardReadable(item.cupolaId) &&
+            (data.cupolaId === undefined || item.cupolaId === data.cupolaId) &&
+            (data.areaId === undefined || item.lifeAreaId === data.areaId),
+        )
+        .sort(
+          (a, b) =>
+            (b.realizedDay ?? '').localeCompare(a.realizedDay ?? '') || a.id.localeCompare(b.id),
+        );
+      const years = new Map<number, FakeDreamRecord[]>();
+      for (const dream of found) {
+        const year = Number((dream.realizedDay ?? '').slice(0, 4));
+        years.set(year, [...(years.get(year) ?? []), dream]);
+      }
+      return ok({
+        total: found.length,
+        years: [...years.entries()]
+          .sort((a, b) => b[0] - a[0])
+          .map(([year, dreams]) => ({
+            year,
+            dreams: dreams.map((item) => this.#dreamOutput(item)),
+          })),
+      });
+    }
+
+    if (route === 'PUT /dreams/order') {
+      const parsed = dreamOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de sonhos inválida.');
+      for (const [index, id] of parsed.data.ids.entries()) {
+        const dream = this.dreams.find((item) => item.id === id && item.deletedAt === null);
+        if (dream === undefined) return fail(404, 'not_found', 'Sonho não encontrado.');
+        dream.position = index;
+        dream.updatedAt = this.now;
+      }
+      return ok({ ok: true });
+    }
+
+    if (route === 'POST /dreams/visit') {
+      this.dreamsLastVisitAt = this.now;
+      return ok({ ok: true });
+    }
+
+    if (route === 'GET /dreams/boards') {
+      const parsed = dreamBoardListQuerySchema.safeParse(Object.fromEntries(query.entries()));
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de quadros inválido.');
+      const cupolaId = parsed.data.cupolaId;
+      if (cupolaId !== undefined) {
+        if (!this.#dreamBoardReadable(cupolaId)) {
+          return fail(404, 'not_found', 'Cúpula não encontrada.');
+        }
+      } else {
+        this.#dreamEnsureMain(null);
+      }
+      const boards = this.dreamBoards
+        .filter(
+          (item) =>
+            item.deletedAt === null &&
+            this.#dreamBoardReadable(item.cupolaId) &&
+            (cupolaId === undefined || item.cupolaId === cupolaId),
+        )
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      return ok({ items: boards.map((item) => this.#dreamBoardOutput(item)) });
+    }
+
+    if (route === 'POST /dreams/boards') {
+      const parsed = dreamBoardCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Quadro inválido.');
+      const data = parsed.data;
+      const cupolaId = data.cupolaId ?? null;
+      if (cupolaId !== null && this.#cupolaRecord(cupolaId) === undefined) {
+        return fail(404, 'not_found', 'Cúpula não encontrada.');
+      }
+      if (!this.#dreamCanEdit(cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      if (this.#dreamBoardsOf(cupolaId).length >= LIMITS.dreamBoards) {
+        return fail(409, 'conflict', 'Teto de quadros atingido.');
+      }
+      const record = this.#createDreamBoardRecord(data.name, {
+        cupolaId,
+        background: data.background,
+        backgroundFileId: data.upload?.fileId ?? null,
+        backgroundThumbFileId: data.upload?.thumbFileId ?? null,
+      });
+      this.log('create', 'dream_board', record.id, 'Quadro criado');
+      return ok(this.#dreamBoardDetail(record), 201);
+    }
+
+    if (route === 'PUT /dreams/boards/order') {
+      const parsed = dreamBoardOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de quadros inválida.');
+      for (const [index, id] of parsed.data.ids.entries()) {
+        const board = this.#aliveDreamBoard(id);
+        if (board === undefined) return fail(404, 'not_found', 'Quadro não encontrado.');
+        board.position = index;
+        board.updatedAt = this.now;
+      }
+      return ok({ ok: true });
+    }
+
+    if (route === 'GET /dreams/images/app-photos') {
+      const rawLimit = Number(query.get('limit') ?? '50');
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(50, Math.max(1, Math.trunc(rawLimit)))
+        : 50;
+      const items: DreamAppPhoto[] = [];
+      for (const photo of this.travelPhotos.filter((item) => item.deletedAt === null)) {
+        const trip = this.#travelTrip(photo.tripId);
+        if (trip === undefined || !this.#dreamTravelScope(trip.cupolaId)) continue;
+        items.push({
+          fileId: photo.fileId,
+          thumbFileId: photo.fileId,
+          group: 'travel',
+          title: trip.name,
+        });
+      }
+      for (const attachment of this.attachments) {
+        if (attachment.pageId === null) continue;
+        const page = this.pages.find(
+          (item) => item.id === attachment.pageId && item.deletedAt === null,
+        );
+        if (page === undefined || !this.#dreamBoardReadable(page.cupolaId)) continue;
+        const meta = this.files.find((item) => item.id === attachment.fileId);
+        if (meta === undefined || !meta.mime.startsWith('image/')) continue;
+        items.push({
+          fileId: attachment.fileId,
+          thumbFileId: attachment.fileId,
+          group: 'note',
+          title: page.title,
+        });
+      }
+      const start = Math.max(0, Number(query.get('cursor') ?? '0') || 0);
+      const pageItems = items.slice(start, start + limit);
+      const next = start + limit;
+      return ok({
+        items: pageItems,
+        nextCursor: next < items.length ? String(next) : null,
+      });
+    }
+
+    if (route === 'POST /dreams/images') {
+      const form = call.form ?? null;
+      if (form === null) return fail(400, 'validation_error', 'Arquivo inválido.');
+      const file = form.get('file');
+      const thumb = form.get('thumb');
+      if (!(file instanceof Blob) || !(thumb instanceof Blob)) {
+        return fail(400, 'validation_error', 'Arquivo inválido.');
+      }
+      if (file.size > LIMITS.dreamImageMaxBytes) {
+        return fail(413, 'payload_too_large', 'A imagem passa de 15 MB.');
+      }
+      if (thumb.size > LIMITS.dreamThumbMaxBytes) {
+        return fail(413, 'payload_too_large', 'A miniatura passa de 1 MB.');
+      }
+      const rawScope = form.get('scope');
+      const scope = typeof rawScope === 'string' ? rawScope : 'personal';
+      const cupolaId = scope === 'personal' ? null : scope;
+      if (cupolaId !== null && !this.#dreamBoardReadable(cupolaId)) {
+        return fail(404, 'not_found', 'Cúpula não encontrada.');
+      }
+      const rawSource = form.get('source');
+      const source = typeof rawSource === 'string' ? rawSource : 'upload';
+      if (source !== 'upload' && source !== 'app' && source !== 'openverse') {
+        return fail(400, 'validation_error', 'Fonte de imagem inválida.');
+      }
+      let credit: FakeDreamCreditRecord | null = null;
+      if (source === 'openverse') {
+        const rawOpenverseId = form.get('openverseId');
+        const openverseId = typeof rawOpenverseId === 'string' ? rawOpenverseId : '';
+        const found = FAKE_OPENVERSE_IMAGES.find((item) => item.id === openverseId);
+        if (found === undefined) return fail(404, 'not_found', 'Imagem não encontrada.');
+        credit = {
+          creator: found.creator,
+          creatorUrl: null,
+          license: found.license,
+          licenseVersion: found.licenseVersion,
+          licenseUrl: null,
+          landingUrl: null,
+          sourceId: found.id,
+        };
+      }
+      const fileMeta = this.#dreamFile(
+        file instanceof File ? file.name : 'imagem.webp',
+        file.type === '' ? 'image/webp' : file.type,
+        file.size,
+        LIMITS.dreamImageMaxSide,
+        1_440,
+      );
+      const thumbMeta = this.#dreamFile(
+        thumb instanceof File ? thumb.name : 'miniatura.webp',
+        thumb.type === '' ? 'image/webp' : thumb.type,
+        thumb.size,
+        LIMITS.dreamThumbSide,
+        270,
+      );
+      const pair: DreamImagePair = {
+        fileId: fileMeta.id,
+        thumbFileId: thumbMeta.id,
+        source,
+        credit,
+      };
+      return ok(pair, 201);
+    }
+
+    if (route === 'GET /dreams/openverse') {
+      if (!this.settings.online.enabled) {
+        return fail(409, 'invalid_state', 'A busca de imagens está desligada nos Ajustes.');
+      }
+      const parsed = dreamOpenverseQuerySchema.safeParse(Object.fromEntries(query.entries()));
+      if (!parsed.success) return fail(400, 'validation_error', 'Busca inválida.');
+      this.dreamOpenverseSearches += 1;
+      return ok({
+        items: FAKE_OPENVERSE_IMAGES.map((item) => ({
+          id: item.id,
+          title: item.title,
+          creator: item.creator,
+          license: item.license,
+          licenseVersion: item.licenseVersion,
+          width: item.width,
+          height: item.height,
+        })),
+        page: parsed.data.page,
+        hasMore: parsed.data.page < LIMITS.dreamSearchPage,
+      });
+    }
+
+    const dreamOpenverseImageMatch = /^\/dreams\/openverse\/([^/]+)\/(thumb|image)$/.exec(path);
+    if (dreamOpenverseImageMatch !== null && method === 'GET') {
+      if (!this.settings.online.enabled) {
+        return fail(409, 'invalid_state', 'A busca de imagens está desligada nos Ajustes.');
+      }
+      const found = FAKE_OPENVERSE_IMAGES.find((item) => item.id === dreamOpenverseImageMatch[1]);
+      if (found === undefined) return fail(404, 'not_found', 'Imagem não encontrada.');
+      return { status: 200, body: null, raw: { text: 'PNG', contentType: 'image/png' } };
+    }
+
+    const dreamTravelCandidatesMatch = /^\/dreams\/boards\/([^/]+)\/travel-candidates$/.exec(path);
+    if (dreamTravelCandidatesMatch !== null && method === 'GET') {
+      const board = this.#aliveDreamBoard(dreamTravelCandidatesMatch[1] ?? '');
+      if (board === undefined || !this.#dreamBoardReadable(board.cupolaId)) {
+        return fail(404, 'not_found', 'Quadro não encontrado.');
+      }
+      const trips = this.travelTrips
+        .filter(
+          (item) =>
+            item.deletedAt === null &&
+            item.status === 'dream' &&
+            this.#dreamTravelScope(item.cupolaId) &&
+            (board.cupolaId === item.cupolaId ||
+              (board.cupolaId === null && item.cupolaId === null)) &&
+            this.#dreamOfScopeWithLink(board.cupolaId, 'travel_trip', item.id) === undefined,
+        )
+        .map((item) => {
+          const range = this.#travelRange(item);
+          return {
+            id: item.id,
+            name: item.name,
+            status: 'dream' as const,
+            startDay: range?.startDay ?? null,
+            endDay: range?.endDay ?? null,
+            coverFileId: item.coverFileId,
+          };
+        });
+      const places =
+        board.cupolaId === null
+          ? this.travelPlaces
+              .filter(
+                (item) =>
+                  item.deletedAt === null &&
+                  item.kind === 'wish' &&
+                  this.#dreamOfScopeWithLink(null, 'travel_place', item.id) === undefined,
+              )
+              .map((item) => ({
+                id: item.id,
+                name: item.name,
+                city: item.city,
+                country: item.country,
+              }))
+          : [];
+      const candidates: DreamTravelCandidates = { trips, places };
+      return ok(candidates);
+    }
+
+    const dreamFromTravelMatch = /^\/dreams\/boards\/([^/]+)\/from-travel$/.exec(path);
+    if (dreamFromTravelMatch !== null && method === 'POST') {
+      const board = this.#aliveDreamBoard(dreamFromTravelMatch[1] ?? '');
+      if (board === undefined || !this.#dreamBoardReadable(board.cupolaId)) {
+        return fail(404, 'not_found', 'Quadro não encontrado.');
+      }
+      if (!this.#dreamCanEdit(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const parsed = dreamFromTravelInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Escolha inválida.');
+      let title: string;
+      let lifeAreaId: string | null = null;
+      let tagIds: string[] = [];
+      let imageFileId: string | null = null;
+      let linkType: 'travel_trip' | 'travel_place';
+      let linkId: string;
+      if ('tripId' in parsed.data) {
+        const trip = this.#travelTrip(parsed.data.tripId);
+        if (trip === undefined || !this.#dreamTravelScope(trip.cupolaId)) {
+          return fail(404, 'not_found', 'Viagem não encontrada.');
+        }
+        if (trip.cupolaId !== board.cupolaId) {
+          return fail(400, 'validation_error', 'A viagem é de outro escopo.');
+        }
+        if (this.#dreamOfScopeWithLink(board.cupolaId, 'travel_trip', trip.id) !== undefined) {
+          return fail(409, 'conflict', 'A viagem já virou sonho neste escopo.');
+        }
+        title = trip.name;
+        lifeAreaId = trip.lifeAreaId;
+        tagIds =
+          this.taggings.find(
+            (item) => item.entityType === 'travel_trip' && item.entityId === trip.id,
+          )?.tagIds ?? [];
+        imageFileId = trip.coverFileId;
+        linkType = 'travel_trip';
+        linkId = trip.id;
+      } else {
+        if (board.cupolaId !== null) {
+          return fail(400, 'validation_error', 'Lugares só entram em quadro pessoal.');
+        }
+        const place = this.travelPlaces.find(
+          (item) =>
+            'placeId' in parsed.data && item.id === parsed.data.placeId && item.deletedAt === null,
+        );
+        if (place === undefined || place.kind !== 'wish') {
+          return fail(404, 'not_found', 'Lugar não encontrado.');
+        }
+        if (this.#dreamOfScopeWithLink(null, 'travel_place', place.id) !== undefined) {
+          return fail(409, 'conflict', 'O lugar já virou sonho.');
+        }
+        title = `${place.name}, ${place.country}`;
+        linkType = 'travel_place';
+        linkId = place.id;
+      }
+      const dream = this.#createDreamRecord(title, {
+        cupolaId: board.cupolaId,
+        lifeAreaId,
+        tagIds,
+        image:
+          imageFileId === null
+            ? null
+            : { fileId: imageFileId, thumbFileId: imageFileId, source: 'app' },
+      });
+      this.dreamLinks.push({
+        id: this.id(),
+        dreamId: dream.id,
+        targetType: linkType,
+        targetId: linkId,
+        suggestionDismissedAt: null,
+        revision: 1,
+        deletedAt: null,
+      });
+      this.addDreamBoardItem(board.id, { kind: 'dream', dreamId: dream.id });
+      this.log('create', 'dream', dream.id, 'Sonho criado de Viagens');
+      return ok(this.#dreamDetail(dream), 201);
+    }
+
+    const dreamBoardByIdMatch = /^\/dreams\/boards\/([^/]+)$/.exec(path);
+    if (dreamBoardByIdMatch !== null) {
+      const board = this.#aliveDreamBoard(dreamBoardByIdMatch[1] ?? '');
+      if (board === undefined || !this.#dreamBoardReadable(board.cupolaId)) {
+        return fail(404, 'not_found', 'Quadro não encontrado.');
+      }
+      if (method === 'GET') return ok(this.#dreamBoardDetail(board));
+      if (method === 'PATCH') {
+        if (!this.#dreamCanEdit(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+        const parsed = dreamBoardUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Quadro inválido.');
+        if (parsed.data.baseRevision !== board.revision) return this.#dreamConflict();
+        board.name = parsed.data.name;
+        board.revision += 1;
+        board.updatedAt = this.now;
+        this.log('update', 'dream_board_edit', board.id, 'Quadro renomeado');
+        return ok(this.#dreamBoardDetail(board));
+      }
+      if (method === 'DELETE') {
+        if (!this.#dreamCanOwn(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+        const wasMain = board.isMain;
+        board.deletedAt = this.now;
+        board.isMain = false;
+        for (const item of this.dreamBoardItems) {
+          if (item.boardId === board.id) item.deletedAt = this.now;
+        }
+        if (wasMain) {
+          const next = this.#dreamBoardsOf(board.cupolaId)[0];
+          if (next !== undefined) {
+            next.isMain = true;
+            next.revision += 1;
+          }
+        }
+        this.log('delete', 'dream_board_delete', board.id, 'Quadro apagado');
+        return ok({ ok: true });
+      }
+    }
+
+    const dreamBoardActionMatch = /^\/dreams\/boards\/([^/]+)\/(main|background|layout)$/.exec(
+      path,
+    );
+    if (dreamBoardActionMatch !== null && method === 'PUT') {
+      const board = this.#aliveDreamBoard(dreamBoardActionMatch[1] ?? '');
+      if (board === undefined || !this.#dreamBoardReadable(board.cupolaId)) {
+        return fail(404, 'not_found', 'Quadro não encontrado.');
+      }
+      const action = dreamBoardActionMatch[2];
+      if (action === 'main') {
+        if (!this.#dreamCanOwn(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+        for (const item of this.#dreamBoardsOf(board.cupolaId)) item.isMain = false;
+        board.isMain = true;
+        board.revision += 1;
+        board.updatedAt = this.now;
+        this.log('update', 'dream_board_main', board.id, 'Quadro principal alterado');
+        return ok(this.#dreamBoardDetail(board));
+      }
+      if (!this.#dreamCanEdit(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      if (action === 'background') {
+        const parsed = dreamBoardBackgroundInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Fundo inválido.');
+        board.background = parsed.data.background;
+        board.backgroundFileId = parsed.data.upload?.fileId ?? null;
+        board.backgroundThumbFileId = parsed.data.upload?.thumbFileId ?? null;
+        board.revision += 1;
+        board.updatedAt = this.now;
+        this.log('update', 'dream_board_edit', board.id, 'Fundo do quadro alterado');
+        return ok(this.#dreamBoardDetail(board));
+      }
+      const parsed = dreamLayoutInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Layout inválido.');
+      if (parsed.data.layoutRevision !== board.layoutRevision) {
+        return fail(409, 'conflict', 'O quadro foi movido em outro lugar. Recarregue.');
+      }
+      for (const item of parsed.data.items) {
+        const record = this.dreamBoardItems.find(
+          (entry) => entry.id === item.id && entry.boardId === board.id && entry.deletedAt === null,
+        );
+        if (record === undefined) return fail(404, 'not_found', 'Item não encontrado.');
+        record.x = item.x;
+        record.y = item.y;
+        record.width = item.width;
+        record.height = item.height;
+        record.rotation = item.rotation;
+        record.z = item.z;
+        record.revision += 1;
+      }
+      board.layoutRevision += 1;
+      board.updatedAt = this.now;
+      this.log('update', 'dream_board_layout', board.id, 'Layout do quadro alterado');
+      return ok(this.#dreamBoardDetail(board));
+    }
+
+    const dreamBoardItemsMatch = /^\/dreams\/boards\/([^/]+)\/items$/.exec(path);
+    if (dreamBoardItemsMatch !== null && method === 'POST') {
+      const board = this.#aliveDreamBoard(dreamBoardItemsMatch[1] ?? '');
+      if (board === undefined || !this.#dreamBoardReadable(board.cupolaId)) {
+        return fail(404, 'not_found', 'Quadro não encontrado.');
+      }
+      if (!this.#dreamCanEdit(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const parsed = dreamBoardItemCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Item inválido.');
+      if (this.#dreamItemsOf(board.id).length >= LIMITS.dreamBoardItems) {
+        return fail(409, 'conflict', 'Teto de itens do quadro atingido.');
+      }
+      const data = parsed.data;
+      const geometry = this.#dreamGeometryOf(data.geometry, board.id);
+      let record: FakeDreamBoardItemRecord;
+      if (data.kind === 'dream') {
+        const dream = this.dreams.find(
+          (item) => item.id === data.dreamId && item.deletedAt === null,
+        );
+        if (dream === undefined) return fail(404, 'not_found', 'Sonho não encontrado.');
+        if (dream.cupolaId !== board.cupolaId) {
+          return fail(400, 'validation_error', 'Item de outro escopo. Use Copiar para…');
+        }
+        if (
+          this.dreamBoardItems.some(
+            (item) =>
+              item.boardId === board.id && item.dreamId === dream.id && item.deletedAt === null,
+          )
+        ) {
+          return fail(409, 'conflict', 'O sonho já está no quadro.');
+        }
+        record = {
+          id: this.id(),
+          boardId: board.id,
+          kind: 'dream',
+          dreamId: dream.id,
+          text: null,
+          textStyle: null,
+          imageFileId: null,
+          imageThumbFileId: null,
+          imageSource: null,
+          credit: null,
+          ...geometry,
+          mosaicPosition: this.#dreamItemsOf(board.id).length,
+          revision: 1,
+          deletedAt: null,
+        };
+      } else if (data.kind === 'text') {
+        record = {
+          id: this.id(),
+          boardId: board.id,
+          kind: 'text',
+          dreamId: null,
+          text: data.text,
+          textStyle: data.textStyle ?? 'phrase',
+          imageFileId: null,
+          imageThumbFileId: null,
+          imageSource: null,
+          credit: null,
+          ...geometry,
+          mosaicPosition: this.#dreamItemsOf(board.id).length,
+          revision: 1,
+          deletedAt: null,
+        };
+      } else {
+        const upload = data.upload;
+        const image = this.#dreamImageFromUpload(upload);
+        if (image.fileId === '') return fail(400, 'validation_error', 'Imagem inválida.');
+        record = {
+          id: this.id(),
+          boardId: board.id,
+          kind: 'image',
+          dreamId: null,
+          text: null,
+          textStyle: null,
+          imageFileId: image.fileId,
+          imageThumbFileId: image.thumbFileId,
+          imageSource: image.source,
+          credit: image.credit,
+          ...geometry,
+          mosaicPosition: this.#dreamItemsOf(board.id).length,
+          revision: 1,
+          deletedAt: null,
+        };
+      }
+      this.dreamBoardItems.push(record);
+      board.updatedAt = this.now;
+      this.log('create', 'dream_board_item', record.id, 'Item adicionado ao quadro');
+      return ok(this.#dreamItemOutput(record), 201);
+    }
+
+    const dreamMosaicMoveMatch = /^\/dreams\/boards\/([^/]+)\/items\/([^/]+)\/mosaic-move$/.exec(
+      path,
+    );
+    if (dreamMosaicMoveMatch !== null && method === 'POST') {
+      const board = this.#aliveDreamBoard(dreamMosaicMoveMatch[1] ?? '');
+      if (board === undefined || !this.#dreamBoardReadable(board.cupolaId)) {
+        return fail(404, 'not_found', 'Quadro não encontrado.');
+      }
+      if (!this.#dreamCanEdit(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const parsed = dreamMosaicMoveInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Movimento inválido.');
+      if (parsed.data.layoutRevision !== board.layoutRevision) {
+        return fail(409, 'conflict', 'O quadro mudou em outro lugar. Recarregue.');
+      }
+      const items = this.#dreamItemsOf(board.id);
+      const moving = items.find((item) => item.id === dreamMosaicMoveMatch[2]);
+      if (moving === undefined) return fail(404, 'not_found', 'Item não encontrado.');
+      const rest = items.filter((item) => item.id !== moving.id);
+      let index = rest.length;
+      if (parsed.data.beforeId !== null) {
+        const before = rest.findIndex((item) => item.id === parsed.data.beforeId);
+        if (before < 0) return fail(404, 'not_found', 'Item não encontrado.');
+        index = before;
+      }
+      rest.splice(index, 0, moving);
+      for (const [position, item] of rest.entries()) item.mosaicPosition = position;
+      board.layoutRevision += 1;
+      board.updatedAt = this.now;
+      this.log('update', 'dream_board_mosaic', board.id, 'Ordem do mosaico alterada');
+      return ok(this.#dreamBoardDetail(board));
+    }
+
+    const dreamBoardItemMatch = /^\/dreams\/boards\/([^/]+)\/items\/([^/]+)$/.exec(path);
+    if (dreamBoardItemMatch !== null) {
+      const board = this.#aliveDreamBoard(dreamBoardItemMatch[1] ?? '');
+      if (board === undefined || !this.#dreamBoardReadable(board.cupolaId)) {
+        return fail(404, 'not_found', 'Quadro não encontrado.');
+      }
+      if (!this.#dreamCanEdit(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const record = this.dreamBoardItems.find(
+        (item) =>
+          item.id === dreamBoardItemMatch[2] &&
+          item.boardId === board.id &&
+          item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Item não encontrado.');
+      if (method === 'PATCH') {
+        const parsed = dreamBoardItemUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Item inválido.');
+        if (parsed.data.baseRevision !== record.revision) return this.#dreamConflict();
+        if (parsed.data.text !== undefined) record.text = parsed.data.text;
+        if (parsed.data.textStyle !== undefined) record.textStyle = parsed.data.textStyle;
+        record.revision += 1;
+        board.updatedAt = this.now;
+        this.log('update', 'dream_board_item', record.id, 'Item do quadro alterado');
+        return ok(this.#dreamItemOutput(record));
+      }
+      if (method === 'DELETE') {
+        record.deletedAt = this.now;
+        board.updatedAt = this.now;
+        this.log('delete', 'dream_board_item_delete', record.id, 'Item apagado do quadro');
+        return ok({ ok: true });
+      }
+    }
+
+    const dreamImpactMatch = /^\/dreams\/([^/]+)\/impact$/.exec(path);
+    if (dreamImpactMatch !== null && method === 'GET') {
+      const dream = this.dreams.find(
+        (item) => item.id === dreamImpactMatch[1] && item.deletedAt === null,
+      );
+      if (dream === undefined) return fail(404, 'not_found', 'Sonho não encontrado.');
+      const mentions = this.pages.filter(
+        (page) => page.deletedAt === null && this.#dreamMentionIds(page.doc).includes(dream.id),
+      ).length;
+      return ok({
+        boards: this.#dreamBoardsOfDream(dream.id).length,
+        links: this.#dreamLinksOf(dream.id).length,
+        mentions,
+      });
+    }
+
+    const dreamImageMatch = /^\/dreams\/([^/]+)\/image$/.exec(path);
+    if (dreamImageMatch !== null && method === 'PUT') {
+      const dream = this.dreams.find(
+        (item) => item.id === dreamImageMatch[1] && item.deletedAt === null,
+      );
+      if (dream === undefined) return fail(404, 'not_found', 'Sonho não encontrado.');
+      if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const parsed = dreamImageInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Imagem inválida.');
+      this.#dreamSetImage(dream, parsed.data.upload);
+      dream.revision += 1;
+      dream.updatedAt = this.now;
+      this.log('update', 'dream_edit', dream.id, 'Imagem do sonho alterada');
+      return ok(this.#dreamDetail(dream));
+    }
+
+    const dreamActionMatch = /^\/dreams\/([^/]+)\/(realize|unrealize|copy)$/.exec(path);
+    if (dreamActionMatch !== null && method === 'POST') {
+      const dream = this.dreams.find(
+        (item) => item.id === dreamActionMatch[1] && item.deletedAt === null,
+      );
+      if (dream === undefined) return fail(404, 'not_found', 'Sonho não encontrado.');
+      const action = dreamActionMatch[2];
+      if (action === 'realize') {
+        if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+        const parsed = dreamRealizeInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Realizado inválido.');
+        if (parsed.data.day > dayOf(this.now)) {
+          return fail(400, 'validation_error', 'O dia do realizado não pode estar no futuro.');
+        }
+        dream.status = 'realized';
+        dream.realizedDay = parsed.data.day;
+        dream.realizedNote = parsed.data.note ?? null;
+        if (parsed.data.photo !== undefined && parsed.data.photo !== null) {
+          dream.realizedFileId = parsed.data.photo.fileId;
+          dream.realizedThumbFileId = parsed.data.photo.thumbFileId;
+        }
+        dream.revision += 1;
+        dream.updatedAt = this.now;
+        this.log('update', 'dream_realize', dream.id, 'Sonho realizado');
+        return ok(this.#dreamDetail(dream));
+      }
+      if (action === 'unrealize') {
+        if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+        dream.status = this.#dreamLinksOf(dream.id).length > 0 ? 'on_the_way' : 'dreaming';
+        dream.realizedDay = null;
+        dream.realizedNote = null;
+        dream.realizedFileId = null;
+        dream.realizedThumbFileId = null;
+        dream.revision += 1;
+        dream.updatedAt = this.now;
+        this.log('update', 'dream_unrealize', dream.id, 'Sonho levado de volta');
+        return ok(this.#dreamDetail(dream));
+      }
+      if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const parsed = dreamCopyInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Cópia inválida.');
+      const cupolaId = parsed.data.cupolaId;
+      if (cupolaId !== null && !this.#dreamBoardReadable(cupolaId)) {
+        return fail(404, 'not_found', 'Cúpula não encontrada.');
+      }
+      if (!this.#dreamCanEdit(cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const copyImage =
+        dream.imageFileId === null || dream.imageThumbFileId === null
+          ? null
+          : {
+              fileId: this.#dreamFile('copia.webp', 'image/webp', 2_048, 2_560, 1_440).id,
+              thumbFileId: this.#dreamFile('copia-thumb.webp', 'image/webp', 512, 480, 270).id,
+              source: dream.imageSource ?? 'upload',
+            };
+      const copy = this.#createDreamRecord(dream.title, {
+        cupolaId,
+        phrase: dream.phrase,
+        lifeAreaId: cupolaId === null ? dream.lifeAreaId : null,
+        tagIds: this.#dreamTagIds(dream.id),
+        horizon: {
+          kind: dream.horizonKind,
+          year: dream.horizonYear,
+          day: dream.horizonDay,
+        },
+        image: copyImage,
+        credit: dream.credit,
+      });
+      this.log('create', 'dream_copy', copy.id, 'Sonho copiado');
+      return ok(this.#dreamDetail(copy), 201);
+    }
+
+    const dreamLinksMatch = /^\/dreams\/([^/]+)\/links$/.exec(path);
+    if (dreamLinksMatch !== null) {
+      const dream = this.dreams.find(
+        (item) => item.id === dreamLinksMatch[1] && item.deletedAt === null,
+      );
+      if (dream === undefined || !this.#dreamBoardReadable(dream.cupolaId)) {
+        return fail(404, 'not_found', 'Sonho não encontrado.');
+      }
+      if (method === 'GET') {
+        const items: DreamLink[] = this.#dreamLinksOf(dream.id).flatMap((link) => {
+          const reading = this.#dreamReading(link);
+          if (reading === null) return [];
+          return [
+            {
+              id: link.id,
+              targetType: link.targetType,
+              targetId: link.targetId,
+              title: reading.title,
+              label: reading.label,
+              percent: reading.percent,
+              fulfilled: reading.fulfilled,
+              suggestionDismissedAt: link.suggestionDismissedAt,
+            },
+          ];
+        });
+        return ok({ items });
+      }
+      if (method === 'POST') {
+        if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+        const parsed = dreamLinkInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Ligação inválida.');
+        const reading = this.#dreamLinkReadingOr404(parsed.data.targetType, parsed.data.targetId);
+        if (reading === null) return fail(404, 'not_found', 'Alvo não encontrado.');
+        if (this.#dreamHasLink(dream.id, parsed.data.targetType, parsed.data.targetId)) {
+          return fail(409, 'conflict', 'Essa ligação já existe.');
+        }
+        if (this.#dreamLinksOf(dream.id).length >= LIMITS.dreamLinksPerDream) {
+          return fail(409, 'conflict', 'Teto de ligações atingido.');
+        }
+        this.dreamLinks.push({
+          id: this.id(),
+          dreamId: dream.id,
+          targetType: parsed.data.targetType,
+          targetId: parsed.data.targetId,
+          suggestionDismissedAt: null,
+          revision: 1,
+          deletedAt: null,
+        });
+        if (dream.status === 'dreaming') dream.status = 'on_the_way';
+        dream.revision += 1;
+        dream.updatedAt = this.now;
+        this.log('update', 'dream_link', dream.id, 'Sonho ligado a um alvo');
+        return ok(this.#dreamDetail(dream));
+      }
+    }
+
+    const dreamLinkMatch = /^\/dreams\/([^/]+)\/links\/([^/]+)$/.exec(path);
+    if (dreamLinkMatch !== null && method === 'DELETE') {
+      const dream = this.dreams.find(
+        (item) => item.id === dreamLinkMatch[1] && item.deletedAt === null,
+      );
+      if (dream === undefined) return fail(404, 'not_found', 'Sonho não encontrado.');
+      if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const link = this.#dreamLinksOf(dream.id).find((item) => item.id === dreamLinkMatch[2]);
+      if (link === undefined) return fail(404, 'not_found', 'Ligação não encontrada.');
+      link.deletedAt = this.now;
+      dream.revision += 1;
+      dream.updatedAt = this.now;
+      this.log('update', 'dream_link', dream.id, 'Ligação desfeita');
+      return ok(this.#dreamDetail(dream));
+    }
+
+    const dreamDismissMatch = /^\/dreams\/([^/]+)\/links\/([^/]+)\/dismiss$/.exec(path);
+    if (dreamDismissMatch !== null && method === 'POST') {
+      const dream = this.dreams.find(
+        (item) => item.id === dreamDismissMatch[1] && item.deletedAt === null,
+      );
+      if (dream === undefined) return fail(404, 'not_found', 'Sonho não encontrado.');
+      if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const link = this.#dreamLinksOf(dream.id).find((item) => item.id === dreamDismissMatch[2]);
+      if (link === undefined) return fail(404, 'not_found', 'Ligação não encontrada.');
+      link.suggestionDismissedAt = this.now;
+      this.log('update', 'dream_link', dream.id, 'Sugestão de realizado dispensada');
+      return ok(this.#dreamDetail(dream));
+    }
+
+    const dreamTransformMatch = /^\/dreams\/([^/]+)\/transform$/.exec(path);
+    if (dreamTransformMatch !== null && method === 'POST') {
+      const dream = this.dreams.find(
+        (item) => item.id === dreamTransformMatch[1] && item.deletedAt === null,
+      );
+      if (dream === undefined) return fail(404, 'not_found', 'Sonho não encontrado.');
+      if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      const parsed = dreamTransformInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Transformação inválida.');
+      const input = parsed.data;
+      let targetId: string;
+      let targetType: 'goal' | 'project' | 'travel_trip' | 'travel_place';
+      if (input.target === 'goal') {
+        const goalOptions: FakeGoalOptions = {
+          kind: input.fields.kind,
+          lifeAreaId: dream.lifeAreaId,
+        };
+        if (input.fields.unit !== undefined) goalOptions.unit = input.fields.unit;
+        if (input.fields.startValue !== undefined) goalOptions.startValue = input.fields.startValue;
+        if (input.fields.targetValue !== undefined)
+          goalOptions.targetValue = input.fields.targetValue;
+        if (input.fields.dueDay !== undefined) goalOptions.dueDay = input.fields.dueDay;
+        const goal = this.addGoal(dream.title, goalOptions);
+        targetId = goal.id;
+        targetType = 'goal';
+      } else if (input.target === 'project') {
+        const projectOptions: FakeProjectOptions = {};
+        if (dream.cupolaId !== null) projectOptions.cupolaId = dream.cupolaId;
+        if (dream.lifeAreaId !== null) projectOptions.lifeAreaId = dream.lifeAreaId;
+        const project = this.addProject(dream.title, projectOptions);
+        targetId = project.id;
+        targetType = 'project';
+      } else if (input.target === 'travel_trip') {
+        const trip = this.addTravelTrip(dream.title, {
+          cupolaId: dream.cupolaId,
+          lifeAreaId: dream.lifeAreaId,
+          tagIds: this.#dreamTagIds(dream.id),
+          status: 'dream',
+          startDay: input.fields.startDay ?? null,
+          endDay: input.fields.endDay ?? null,
+          ...(input.fields.timeZone === undefined || input.fields.timeZone === null
+            ? {}
+            : { timeZone: input.fields.timeZone }),
+        });
+        targetId = trip.id;
+        targetType = 'travel_trip';
+      } else {
+        const place = this.addTravelPlace(dream.title, {
+          city: input.fields.city,
+          country: input.fields.country,
+          kind: 'wish',
+        });
+        targetId = place.id;
+        targetType = 'travel_place';
+      }
+      this.dreamLinks.push({
+        id: this.id(),
+        dreamId: dream.id,
+        targetType,
+        targetId,
+        suggestionDismissedAt: null,
+        revision: 1,
+        deletedAt: null,
+      });
+      if (dream.status === 'dreaming') dream.status = 'on_the_way';
+      dream.revision += 1;
+      dream.updatedAt = this.now;
+      this.log('create', 'dream_transform', dream.id, 'Sonho transformado');
+      return ok(this.#dreamDetail(dream));
+    }
+
+    if (route === 'GET /dreams') {
+      const rawQuery = Object.fromEntries(query.entries());
+      const parsed = dreamListQuerySchema.safeParse(rawQuery);
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de sonhos inválido.');
+      const data = parsed.data;
+      const needle = data.q?.toLowerCase() ?? null;
+      const candidates = this.dreams
+        .filter((item) => {
+          if (item.deletedAt !== null) return false;
+          if (!this.#dreamBoardReadable(item.cupolaId)) return false;
+          if (data.status !== undefined && item.status !== data.status) return false;
+          if (data.areaId !== undefined && item.lifeAreaId !== data.areaId) return false;
+          if (data.horizon !== undefined && item.horizonKind !== data.horizon) return false;
+          if (data.cupolaId !== undefined && item.cupolaId !== data.cupolaId) return false;
+          if (data.tagId !== undefined && !this.#dreamTagIds(item.id).includes(data.tagId)) {
+            return false;
+          }
+          if (data.boardId !== undefined) {
+            const board = this.#aliveDreamBoard(data.boardId);
+            if (board === undefined) return false;
+            if (
+              !this.dreamBoardItems.some(
+                (entry) =>
+                  entry.boardId === board.id &&
+                  entry.dreamId === item.id &&
+                  entry.deletedAt === null,
+              )
+            ) {
+              return false;
+            }
+          }
+          if (needle !== null) {
+            const haystack = [item.title, item.phrase ?? ''].join(' ').toLowerCase();
+            if (!haystack.includes(needle)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          if (data.sort === 'name') return a.title.localeCompare(b.title, 'pt-BR');
+          if (data.sort === 'created') return b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+          if (data.sort === 'horizon') {
+            const keyA = a.horizonDay ?? String(a.horizonYear ?? '9999');
+            const keyB = b.horizonDay ?? String(b.horizonYear ?? '9999');
+            return keyA.localeCompare(keyB) || a.position - b.position;
+          }
+          return a.position - b.position || a.id.localeCompare(b.id);
+        });
+      const start = Math.max(0, Number(data.cursor ?? '0') || 0);
+      const page = candidates.slice(start, start + data.limit);
+      const next = start + data.limit;
+      return ok({
+        items: page.map((item) => this.#dreamOutput(item)),
+        nextCursor: next < candidates.length ? String(next) : null,
+      });
+    }
+
+    if (route === 'POST /dreams') {
+      const parsed = dreamCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Sonho inválido.');
+      const data = parsed.data;
+      const cupolaId = data.cupolaId ?? null;
+      if (cupolaId !== null && this.#cupolaRecord(cupolaId) === undefined) {
+        return fail(404, 'not_found', 'Cúpula não encontrada.');
+      }
+      if (!this.#dreamCanEdit(cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+      if (
+        this.dreams.filter((item) => item.deletedAt === null && item.cupolaId === cupolaId)
+          .length >= LIMITS.dreams
+      ) {
+        return fail(409, 'conflict', 'Teto de sonhos atingido.');
+      }
+      if (
+        data.lifeAreaId !== undefined &&
+        data.lifeAreaId !== null &&
+        !this.lifeAreas.some((item) => item.id === data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      let board: FakeDreamBoardRecord | undefined;
+      if (data.boardId !== undefined) {
+        board = this.#aliveDreamBoard(data.boardId);
+        if (board === undefined) return fail(404, 'not_found', 'Quadro não encontrado.');
+        if (board.cupolaId !== cupolaId) {
+          return fail(400, 'validation_error', 'Quadro de outro escopo.');
+        }
+      }
+      const dream = this.#createDreamRecord(data.title, {
+        cupolaId,
+        phrase: data.phrase ?? null,
+        lifeAreaId: data.lifeAreaId ?? null,
+        tagIds: data.tagIds ?? [],
+        ...(data.horizon === undefined ? {} : { horizon: data.horizon }),
+        ...(data.image === undefined
+          ? {}
+          : {
+              image:
+                data.image === null
+                  ? null
+                  : {
+                      fileId: data.image.fileId,
+                      thumbFileId: data.image.thumbFileId,
+                      source: data.image.source,
+                      credit: this.#dreamCreditFromInput(data.image.credit),
+                    },
+            }),
+      });
+      if (board !== undefined) {
+        const geometry = this.#dreamGeometryOf(data.at, board.id);
+        const record: FakeDreamBoardItemRecord = {
+          id: this.id(),
+          boardId: board.id,
+          kind: 'dream',
+          dreamId: dream.id,
+          text: null,
+          textStyle: null,
+          imageFileId: null,
+          imageThumbFileId: null,
+          imageSource: null,
+          credit: null,
+          ...geometry,
+          mosaicPosition: this.#dreamItemsOf(board.id).length,
+          revision: 1,
+          deletedAt: null,
+        };
+        this.dreamBoardItems.push(record);
+      }
+      this.log('create', 'dream', dream.id, 'Sonho criado');
+      return ok(this.#dreamDetail(dream), 201);
+    }
+
+    const dreamByIdMatch = /^\/dreams\/([^/]+)$/.exec(path);
+    if (dreamByIdMatch !== null) {
+      const dream = this.dreams.find(
+        (item) => item.id === dreamByIdMatch[1] && item.deletedAt === null,
+      );
+      if (dream === undefined || !this.#dreamBoardReadable(dream.cupolaId)) {
+        return fail(404, 'not_found', 'Sonho não encontrado.');
+      }
+      if (method === 'GET') return ok(this.#dreamDetail(dream));
+      if (method === 'PATCH') {
+        if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+        const parsed = dreamUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Sonho inválido.');
+        const data = parsed.data;
+        if (data.baseRevision !== dream.revision) return this.#dreamConflict();
+        if (data.title !== undefined) dream.title = data.title;
+        if (data.phrase !== undefined) dream.phrase = data.phrase;
+        if (data.lifeAreaId !== undefined) {
+          if (
+            data.lifeAreaId !== null &&
+            !this.lifeAreas.some((item) => item.id === data.lifeAreaId)
+          ) {
+            return fail(404, 'not_found', 'Área da vida não encontrada.');
+          }
+          dream.lifeAreaId = data.lifeAreaId;
+        }
+        if (data.horizon !== undefined) {
+          dream.horizonKind = data.horizon.kind;
+          dream.horizonYear = data.horizon.year ?? null;
+          dream.horizonDay = data.horizon.day ?? null;
+        }
+        if (data.tagIds !== undefined) this.#setDreamTags(dream.id, data.tagIds);
+        if (data.pageId !== undefined) {
+          if (data.pageId !== null) {
+            const page = this.pages.find(
+              (item) => item.id === data.pageId && item.deletedAt === null,
+            );
+            if (page === undefined) return fail(404, 'not_found', 'Página não encontrada.');
+          }
+          dream.pageId = data.pageId;
+        }
+        if (data.status !== undefined) dream.status = data.status;
+        if (data.position !== undefined) dream.position = data.position;
+        dream.revision += 1;
+        dream.updatedAt = this.now;
+        this.log('update', 'dream_edit', dream.id, 'Sonho atualizado');
+        return ok(this.#dreamDetail(dream));
+      }
+      if (method === 'DELETE') {
+        if (!this.#dreamCanEdit(dream.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
+        dream.deletedAt = this.now;
+        for (const item of this.dreamBoardItems) {
+          if (item.dreamId === dream.id) item.deletedAt = this.now;
+        }
+        for (const link of this.dreamLinks) {
+          if (link.dreamId === dream.id) link.deletedAt = this.now;
+        }
+        this.log('delete', 'dream_delete', dream.id, 'Sonho apagado');
+        return ok({ ok: true });
+      }
     }
 
     if (route === 'GET /travel/trips/overview') return ok(this.#travelOverview());
