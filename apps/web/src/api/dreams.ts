@@ -29,6 +29,7 @@ import {
   type DreamLinkInput,
   type DreamLinks,
   type DreamList,
+  type DreamListQuery,
   type DreamRealizeInput,
   type DreamRealizedTimeline,
   type DreamSort,
@@ -49,7 +50,7 @@ export interface DreamsRequest {
   readonly areaId?: string;
   readonly tagId?: string;
   readonly horizon?: DreamHorizonKind;
-  readonly boardId?: string;
+  readonly boardId?: DreamListQuery['boardId'];
   readonly cupolaId?: string;
   readonly q?: string;
   readonly sort?: DreamSort;

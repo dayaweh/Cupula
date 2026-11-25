@@ -4,6 +4,7 @@ import { Button, EmptyState } from '@cupula/ui';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { travelMapOpenUrl } from '../../../api/map.ts';
 import { formatDayShort } from '../travel-format.ts';
+import { PlaceDream } from './place-dream.tsx';
 
 export interface PlaceListProps {
   readonly places: readonly TravelPlace[];
@@ -71,6 +72,8 @@ export function PlaceList({
                 </Button>
               ) : null}
             </div>
+
+            <PlaceDream dream={place.dream ?? null} />
 
             {located ? (
               <a

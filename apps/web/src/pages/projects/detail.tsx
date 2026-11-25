@@ -12,6 +12,7 @@ import { DetailHeader } from './detail-header.tsx';
 import { DetailMilestones } from './detail-milestones.tsx';
 import { DetailNote } from './detail-note.tsx';
 import { DetailTasks } from './detail-tasks.tsx';
+import { ProjectDream } from './project-dream.tsx';
 
 export function ProjectDetailPage() {
   const t = useT();
@@ -65,6 +66,8 @@ export function ProjectDetailPage() {
         statuses={statuses.data?.items ?? [project.status]}
         areas={areas.data?.items ?? []}
       />
+
+      <ProjectDream dream={project.dream ?? null} />
 
       <Tabs defaultValue="tasks">
         <TabsList aria-label={t('projetos.detail.tabsLabel')}>

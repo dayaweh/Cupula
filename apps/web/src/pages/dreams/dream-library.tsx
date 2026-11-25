@@ -120,16 +120,14 @@ export function DreamLibraryPage() {
     ...(areaId === '' ? {} : { areaId }),
     ...(tagId === '' ? {} : { tagId }),
     ...(horizon === '' ? {} : { horizon }),
-    ...(boardId === '' || boardId === 'none' ? {} : { boardId }),
+    ...(boardId === '' ? {} : { boardId }),
     ...(cupolaId === '' ? {} : { cupolaId }),
     ...(search === '' ? {} : { q: search }),
     sort,
   });
 
   const pages = list.data?.pages.flatMap((page) => page.items) ?? [];
-  const visible = status === '' ? pages.filter((dream) => dream.status !== 'realized') : pages;
-  const items =
-    boardId === 'none' ? visible.filter((dream) => dream.boardIds.length === 0) : visible;
+  const items = status === '' ? pages.filter((dream) => dream.status !== 'realized') : pages;
   const hasFilters =
     search !== '' ||
     status !== '' ||

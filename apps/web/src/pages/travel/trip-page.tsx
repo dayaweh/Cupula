@@ -9,6 +9,7 @@ import { GlobeTrip } from './globe/globe-trip.tsx';
 import { useNewTripShortcut } from './travel-form.tsx';
 import { TripBudget } from './trip-budget.tsx';
 import { TripChecklists } from './trip-checklists.tsx';
+import { TripDream } from './trip-dream.tsx';
 import { TripHeader } from './trip-header.tsx';
 import { TripItinerary } from './trip-itinerary.tsx';
 import { TripOverview } from './trip-overview.tsx';
@@ -98,6 +99,8 @@ export function TripPage() {
   return (
     <div data-area="travel" className="grid min-w-0 gap-6">
       <TripHeader trip={trip.data} />
+
+      <TripDream dream={trip.data.dream ?? null} />
 
       <Tabs value={active} onValueChange={changeTab} className="min-w-0">
         <TabsList aria-label={t('travel.tabs.label')}>

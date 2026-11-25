@@ -48,6 +48,7 @@ import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { accountKindLabel } from '../finance/finance-labels.ts';
 import { GoalCheckins } from './goal-checkins.tsx';
+import { GoalDetailOrigin } from './goal-detail-origin.tsx';
 import { useGoalFinanceAccounts } from './goal-finance-accounts.ts';
 import { GoalForm } from './goal-form.tsx';
 import { GoalMilestones } from './goal-milestones.tsx';
@@ -337,6 +338,8 @@ export function GoalDetailPage() {
           </Button>
         </div>
       </header>
+
+      <GoalDetailOrigin dream={goal.dream ?? null} />
 
       {goal.habitRemoved ? (
         <section
