@@ -67,6 +67,29 @@ function mentionsIn(doc: unknown): { personId: string; name: string }[] {
   return found;
 }
 
+function dreamMentionsIn(doc: unknown): { dreamId: string; title: string }[] {
+  const found: { dreamId: string; title: string }[] = [];
+  const visit = (node: unknown): void => {
+    if (!isRecord(node)) return;
+    if (node['type'] === 'dreamMention') {
+      const attrs = node['attrs'];
+      if (
+        isRecord(attrs) &&
+        typeof attrs['dreamId'] === 'string' &&
+        typeof attrs['title'] === 'string'
+      ) {
+        found.push({ dreamId: attrs['dreamId'], title: attrs['title'] });
+      }
+    }
+    const content = node['content'];
+    if (Array.isArray(content)) {
+      for (const child of content) visit(child);
+    }
+  };
+  visit(doc);
+  return found;
+}
+
 function savedDoc(api: FakeApi, pageId: string): EditorDoc | null {
   const body = api.callsTo('PATCH', `/pages/${pageId}/content`).at(-1)?.body;
   if (!isRecord(body)) return null;
@@ -248,9 +271,81 @@ describe('menção de pessoa na nota', () => {
       window.setTimeout(resolve, 300);
     });
 
-    expect(screen.queryByRole('listbox', { name: 'Sugestões de pessoas' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Pessoas' })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Helena Prado/ })).toBeNull();
     expect(api.callsTo('GET', '/people/mention-targets')).toHaveLength(0);
     expect(api.callsTo('GET', `/pages/${page.id}/mentions`)).toHaveLength(0);
     expect(editor.textContent).toContain('@Hel');
+  });
+});
+
+describe('menção de sonho na nota (2.16)', () => {
+  it('digitar @ numa nota pessoal abre o grupo Sonhos e insere o sonho', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const dream = api.addDream('Casa de pedra', {
+      phrase: 'Acordar com o mar ao fundo.',
+      image: { fileId: api.id(), thumbFileId: api.id(), source: 'upload' },
+    });
+    const page = api.addPage('Sonhos da casa');
+    const { editor } = await openNote(api, page.id, 'Sonhos da casa');
+
+    await user.click(editor);
+    await user.keyboard('Quero @Casa');
+
+    const dreams = await screen.findByRole('group', { name: 'Sonhos' });
+    const option = within(dreams).getByRole('option', { name: /Casa de pedra/ });
+    expect(option).toBeInTheDocument();
+    await user.click(option);
+
+    expect(
+      await screen.findByRole('link', { name: 'Abrir o sonho Casa de pedra' }),
+    ).toHaveAttribute('href', `/sonhos/sonho/${dream.id}`);
+    await waitFor(
+      () => {
+        const doc = savedDoc(api, page.id);
+        expect(doc === null ? [] : dreamMentionsIn(doc)).toEqual([
+          { dreamId: dream.id, title: 'Casa de pedra' },
+        ]);
+      },
+      { timeout: 3_000 },
+    );
+  });
+
+  it('a nota pessoal só oferece sonhos pessoais', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.addDream('Casa de pedra', { phrase: 'Sonho pessoal.' });
+    const cupola = api.addCupola('Casa');
+    api.addDream('Casa da cúpula', { cupolaId: cupola.id });
+    const page = api.addPage('Sonhos pessoais');
+    const { editor } = await openNote(api, page.id, 'Sonhos pessoais');
+
+    await user.click(editor);
+    await user.keyboard('Quero @Casa');
+
+    const dreams = await screen.findByRole('group', { name: 'Sonhos' });
+    expect(within(dreams).getByText('Casa de pedra')).toBeInTheDocument();
+    expect(within(dreams).queryByText('Casa da cúpula')).toBeNull();
+  });
+
+  it('a nota de cúpula só oferece sonhos da mesma cúpula', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.addDream('Casa de pedra', { phrase: 'Sonho pessoal.' });
+    const cupola = api.addCupola('Casa');
+    api.addDream('Casa da cúpula', { cupolaId: cupola.id });
+    const page = api.addPage('Nota da cúpula');
+    const record = api.pages.find((item) => item.id === page.id);
+    if (record === undefined) throw new Error('Página do teste não encontrada no fake.');
+    record.cupolaId = cupola.id;
+    const { editor } = await openNote(api, page.id, 'Nota da cúpula');
+
+    await user.click(editor);
+    await user.keyboard('Quero @Casa');
+
+    const dreams = await screen.findByRole('group', { name: 'Sonhos' });
+    expect(within(dreams).getByText('Casa da cúpula')).toBeInTheDocument();
+    expect(within(dreams).queryByText('Casa de pedra')).toBeNull();
   });
 });

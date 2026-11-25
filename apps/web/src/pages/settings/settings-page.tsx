@@ -13,6 +13,7 @@ import {
   Palette,
   Settings,
   ShieldCheck,
+  Sparkles,
   Tags,
   UserRoundCheck,
   type LucideIcon,
@@ -29,6 +30,7 @@ import { PrivacySection, SystemSection } from './about.tsx';
 import { LifeAreasSection } from './areas.tsx';
 import { BackupSection, ExportSection } from './backup.tsx';
 import { CalendarSettingsSection } from './calendar.tsx';
+import { DreamsSection } from './dreams.tsx';
 import { AppearanceSection, SecuritySection } from './general.tsx';
 import { IntegrationsSection } from './integrations.tsx';
 import { OnlineSection } from './online.tsx';
@@ -46,6 +48,7 @@ export const SETTINGS_SECTIONS = [
   { slug: 'calendario', icon: CalendarClock, labelKey: 'settings.sections.calendar' },
   { slug: 'integracoes', icon: Cloud, labelKey: 'settings.sections.integrations' },
   { slug: 'online', icon: Globe, labelKey: 'settings.online.title' },
+  { slug: 'sonhos', icon: Sparkles, labelKey: 'settings.dreams.title' },
   { slug: 'seguranca', icon: ShieldCheck, labelKey: 'settings.sections.security' },
   { slug: 'backup', icon: DatabaseBackup, labelKey: 'settings.sections.backup' },
   { slug: 'exportar', icon: FileOutput, labelKey: 'settings.sections.export' },
@@ -99,6 +102,8 @@ function SectionBody({ slug }: { slug: SectionSlug }) {
       return <IntegrationsSection />;
     case 'online':
       return <WithSettings>{(settings) => <OnlineSection settings={settings} />}</WithSettings>;
+    case 'sonhos':
+      return <WithSettings>{(settings) => <DreamsSection settings={settings} />}</WithSettings>;
     case 'seguranca':
       return <WithSettings>{(settings) => <SecuritySection settings={settings} />}</WithSettings>;
     case 'backup':

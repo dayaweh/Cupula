@@ -11620,6 +11620,10 @@ export class FakeApi {
           }
         }
       }
+      if (entry.entityType === 'dream_board_item_delete' && entry.action === 'delete') {
+        const item = this.dreamBoardItems.find((row) => row.id === entry.entityId);
+        if (item !== undefined) item.deletedAt = null;
+      }
       const undo = this.log(
         'delete',
         entry.entityType,
@@ -13967,7 +13971,23 @@ export class FakeApi {
       for (let month = parsed.data.from; month <= parsed.data.to; month = shiftMonth(month, 1)) {
         items.push(this.#lifeWheelMonth(month));
       }
-      return ok({ items });
+      const counts = new Map<string, { active: number; realized: number }>();
+      for (const dream of this.dreams) {
+        if (dream.deletedAt !== null || dream.lifeAreaId === null) continue;
+        const current = counts.get(dream.lifeAreaId) ?? { active: 0, realized: 0 };
+        if (dream.status === 'realized') current.realized += 1;
+        else current.active += 1;
+        counts.set(dream.lifeAreaId, current);
+      }
+      const dreamCounts = [...this.lifeAreas]
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .filter((area) => counts.has(area.id))
+        .map((area) => ({
+          lifeAreaId: area.id,
+          active: counts.get(area.id)?.active ?? 0,
+          realized: counts.get(area.id)?.realized ?? 0,
+        }));
+      return ok({ items, dreamCounts });
     }
 
     const lifeWheelMatch = /^\/life-wheel\/([^/]+)$/.exec(path);
@@ -16507,17 +16527,27 @@ export class FakeApi {
             return false;
           }
           if (data.boardId !== undefined) {
-            const board = this.#aliveDreamBoard(data.boardId);
-            if (board === undefined) return false;
-            if (
-              !this.dreamBoardItems.some(
+            if (data.boardId === 'none') {
+              const inAnyBoard = this.dreamBoardItems.some(
                 (entry) =>
-                  entry.boardId === board.id &&
                   entry.dreamId === item.id &&
-                  entry.deletedAt === null,
-              )
-            ) {
-              return false;
+                  entry.deletedAt === null &&
+                  this.#aliveDreamBoard(entry.boardId) !== undefined,
+              );
+              if (inAnyBoard) return false;
+            } else {
+              const board = this.#aliveDreamBoard(data.boardId);
+              if (board === undefined) return false;
+              if (
+                !this.dreamBoardItems.some(
+                  (entry) =>
+                    entry.boardId === board.id &&
+                    entry.dreamId === item.id &&
+                    entry.deletedAt === null,
+                )
+              ) {
+                return false;
+              }
             }
           }
           if (needle !== null) {

@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { AREAS } from '../areas.ts';
 import { FakeApi } from '../test/fake-api.ts';
 import { renderApp } from '../test/render-app.tsx';
 import { SIDEBAR_STORAGE_KEY } from './app-shell.tsx';
@@ -181,28 +180,6 @@ describe('rotas', () => {
     const card = screen.getByRole('region', { name: 'Lembretes' });
     expect(
       await within(card).findByRole('heading', { name: 'Nenhum lembrete pendente' }),
-    ).toBeInTheDocument();
-  });
-
-  it.each(
-    AREAS.filter(
-      (area) =>
-        area.id !== 'home' &&
-        area.id !== 'notes' &&
-        area.id !== 'calendar' &&
-        area.id !== 'goals' &&
-        area.id !== 'finance' &&
-        area.id !== 'projects' &&
-        area.id !== 'people' &&
-        area.id !== 'travel',
-    ).map((area) => [area.path]),
-  )('%s diz que a área chega em uma fase futura', async (path) => {
-    renderApp(path);
-    expect(
-      await screen.findByRole('heading', { level: 1 }, { timeout: 5_000 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { name: 'Esta área chega em uma fase futura' }),
     ).toBeInTheDocument();
   });
 

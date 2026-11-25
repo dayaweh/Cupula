@@ -9,6 +9,7 @@ import {
   Plane,
   ReceiptText,
   Repeat,
+  Sparkles,
   Target,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -43,6 +44,7 @@ export function AttachedLists({ attached }: AttachedListsProps) {
     financeRecurrences,
   } = attached;
   const travelTrip = attached.travelTrip ?? null;
+  const dreams = attached.dreams ?? [];
 
   return (
     <>
@@ -61,6 +63,27 @@ export function AttachedLists({ attached }: AttachedListsProps) {
                 </span>
               </Link>
             </li>
+          </ul>
+        </AttachedGroup>
+      )}
+
+      {dreams.length === 0 ? null : (
+        <AttachedGroup title={t('notes.attached.dreams')}>
+          <ul className="grid gap-1.5">
+            {dreams.map((dream) => (
+              <li key={dream.id} className="min-w-0">
+                <Link
+                  to={`/sonhos/sonho/${encodeURIComponent(dream.id)}`}
+                  aria-label={t('notes.attached.openDream', { title: dream.title })}
+                  className={LINK_CLASS}
+                >
+                  <Sparkles aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                  <span className="min-w-0 flex-1 truncate">
+                    <bdi>{dream.title}</bdi>
+                  </span>
+                </Link>
+              </li>
+            ))}
           </ul>
         </AttachedGroup>
       )}

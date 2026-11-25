@@ -11,7 +11,7 @@ import {
   type PageDetail,
 } from '@cupula/contracts';
 import { NoteEditor, SaveStatus, fileContentUrl, type NoteFileInfo } from '@cupula/editor';
-import type { NoteDatabaseApi } from '@cupula/editor';
+import type { NoteDatabaseApi, NoteDreamMentionTargetSearch } from '@cupula/editor';
 import type { MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
@@ -71,6 +71,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useCreateTaskFromChecklist } from '../../api/agenda-hooks.ts';
 import { apiRequest, isApiError } from '../../api/client.ts';
+import { listDreams } from '../../api/dreams.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
   useCreatePage,
@@ -747,6 +748,26 @@ function CupolaNoteBanner({
   );
 }
 
+function useDreamMentionSearch(cupolaId: string | null): NoteDreamMentionTargetSearch {
+  return useCallback(
+    async (term: string, signal?: AbortSignal) => {
+      const result = await listDreams(
+        { q: term, ...(cupolaId === null ? {} : { cupolaId }) },
+        signal,
+      );
+      return result.items
+        .filter((dream) => dream.cupolaId === cupolaId)
+        .slice(0, 8)
+        .map((dream) => ({
+          id: dream.id,
+          title: dream.title,
+          thumbFileId: dream.image?.thumbFileId ?? null,
+        }));
+    },
+    [cupolaId],
+  );
+}
+
 function NotePage({ page }: { page: PageDetail }) {
   const t = useT();
   const navigate = useNavigate();
@@ -772,6 +793,7 @@ function NotePage({ page }: { page: PageDetail }) {
   const attached = useAttachedItems(page.id, cupolaNote);
   const project = attached.data?.project ?? null;
   const searchMentionTargets = usePersonMentionSearch();
+  const searchDreamMentionTargets = useDreamMentionSearch(page.cupolaId);
   const resolveMention = usePersonMentionResolver(page.id, !cupolaNote);
   const [mentionCreate, setMentionCreate] = useState<PersonMentionCreateRequest | null>(null);
   const requestCreatePerson = useCallback(
@@ -1197,6 +1219,7 @@ function NotePage({ page }: { page: PageDetail }) {
                 resolveFile={resolveFile}
                 searchLinkTargets={searchLinkTargets}
                 searchMentionTargets={cupolaNote ? undefined : searchMentionTargets}
+                searchDreamMentionTargets={searchDreamMentionTargets}
                 resolveMention={cupolaNote ? undefined : resolveMention}
                 databaseApi={databaseApi}
                 onOpenPage={(pageId) => {

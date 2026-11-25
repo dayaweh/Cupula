@@ -6,7 +6,12 @@ import { TextSelection } from '@tiptap/pm/state';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fileContentUrl } from './nodes/file-info.ts';
-import type { NoteMentionTargetSearch } from './nodes/live-options.ts';
+import { isSafeDreamMentionTitle } from './nodes/dream-mention.ts';
+import type {
+  NoteDreamMentionTarget,
+  NoteDreamMentionTargetSearch,
+  NoteMentionTargetSearch,
+} from './nodes/live-options.ts';
 import { isSafePersonMentionName, personInitials } from './nodes/person-mention.ts';
 
 export const PERSON_MENTION_MENU_ID = 'note-person-mention-menu';
@@ -80,23 +85,54 @@ export function insertPersonMention(
   }
 }
 
+export function insertDreamMention(
+  editor: Editor,
+  trigger: PersonMentionTrigger,
+  attrs: { readonly dreamId: string; readonly title: string },
+): boolean {
+  const title = attrs.title.trim();
+  if (!isSafeDreamMentionTitle(title)) return false;
+  if (attrs.dreamId.length === 0) return false;
+
+  const type = editor.schema.nodes['dreamMention'];
+  if (type === undefined) return false;
+
+  const node = type.create({ dreamId: attrs.dreamId, title });
+  const { state } = editor;
+
+  try {
+    const tr = state.tr.replaceWith(trigger.from, trigger.to, node);
+    tr.setSelection(TextSelection.create(tr.doc, trigger.from + node.nodeSize));
+    tr.scrollIntoView();
+    editor.view.dispatch(tr);
+    editor.commands.focus();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface PersonMentionOffer {
   readonly id: string;
-  readonly kind: 'target' | 'create';
+  readonly kind: 'target' | 'create' | 'dream';
+  readonly group: 'people' | 'dreams';
   readonly name: string;
   readonly nickname: string | null;
   readonly personId: string | null;
   readonly photoFileId: string | null;
+  readonly thumbFileId: string | null;
 }
 
 function targetOffer(target: PersonMentionTarget): PersonMentionOffer {
   return {
     id: target.id,
     kind: 'target',
+    group: 'people',
     name: target.name,
     nickname: target.nickname,
     personId: target.id,
     photoFileId: target.photoFileId,
+    thumbFileId: null,
   };
 }
 
@@ -104,10 +140,25 @@ function createOffer(name: string): PersonMentionOffer {
   return {
     id: 'create',
     kind: 'create',
+    group: 'people',
     name,
     nickname: null,
     personId: null,
     photoFileId: null,
+    thumbFileId: null,
+  };
+}
+
+function dreamOffer(target: NoteDreamMentionTarget): PersonMentionOffer {
+  return {
+    id: target.id,
+    kind: 'dream',
+    group: 'dreams',
+    name: target.title,
+    nickname: null,
+    personId: null,
+    photoFileId: null,
+    thumbFileId: target.thumbFileId,
   };
 }
 
@@ -127,7 +178,8 @@ function sameName(offer: PersonMentionOffer, term: string): boolean {
 export interface PersonMentionMenuProps {
   readonly editor: Editor;
   readonly trigger: PersonMentionTrigger;
-  readonly searchMentionTargets: NoteMentionTargetSearch;
+  readonly searchMentionTargets?: NoteMentionTargetSearch | undefined;
+  readonly searchDreamMentionTargets?: NoteDreamMentionTargetSearch | undefined;
   readonly onDismiss: () => void;
   readonly onCreatePerson?:
     ((name: string, onCreated: (person: PersonMentionTarget) => void) => void) | undefined;
@@ -137,6 +189,7 @@ export function PersonMentionMenu({
   editor,
   trigger,
   searchMentionTargets,
+  searchDreamMentionTargets,
   onDismiss,
   onCreatePerson,
 }: PersonMentionMenuProps) {
@@ -146,18 +199,23 @@ export function PersonMentionMenu({
     readonly term: string;
     readonly items: readonly PersonMentionTarget[];
   } | null>(null);
+  const [settledDreams, setSettledDreams] = useState<{
+    readonly term: string;
+    readonly items: readonly NoteDreamMentionTarget[];
+  } | null>(null);
   const [activeState, setActiveState] = useState<{
     readonly query: string;
     readonly index: number;
   }>({ query: trigger.query, index: 0 });
   const boxRef = useRef<HTMLDivElement | null>(null);
   const request = useRef(0);
+  const dreamRequest = useRef(0);
 
   useEffect(() => {
     request.current += 1;
     const id = request.current;
 
-    if (term.length === 0) return;
+    if (term.length === 0 || searchMentionTargets === undefined) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -178,17 +236,49 @@ export function PersonMentionMenu({
     };
   }, [searchMentionTargets, term]);
 
+  useEffect(() => {
+    dreamRequest.current += 1;
+    const id = dreamRequest.current;
+
+    if (term.length === 0 || searchDreamMentionTargets === undefined) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void searchDreamMentionTargets(term, controller.signal)
+        .then((targets) => {
+          if (dreamRequest.current !== id) return;
+          setSettledDreams({ term, items: targets });
+        })
+        .catch(() => {
+          if (dreamRequest.current !== id) return;
+          setSettledDreams({ term, items: [] });
+        });
+    }, PERSON_MENTION_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [searchDreamMentionTargets, term]);
+
   const items = settled !== null && settled.term === term ? settled.items : [];
-  const loading = term.length > 0 && settled?.term !== term;
+  const dreamItems =
+    settledDreams !== null && settledDreams.term === term ? settledDreams.items : [];
+  const loading =
+    term.length > 0 &&
+    ((searchMentionTargets !== undefined && settled?.term !== term) ||
+      (searchDreamMentionTargets !== undefined && settledDreams?.term !== term));
 
   const exact = items.some((item) => sameName(targetOffer(item), term));
   const showCreate =
     term.length > 0 && onCreatePerson !== undefined && isSafePersonMentionName(term) && !exact;
 
-  const offers: readonly PersonMentionOffer[] = [
+  const personOffers: readonly PersonMentionOffer[] = [
     ...items.map(targetOffer),
     ...(showCreate ? [createOffer(term)] : []),
   ];
+  const dreamOffers: readonly PersonMentionOffer[] = dreamItems.map(dreamOffer);
+  const offers: readonly PersonMentionOffer[] = [...personOffers, ...dreamOffers];
 
   if (activeState.query !== trigger.query) {
     setActiveState({ query: trigger.query, index: 0 });
@@ -206,6 +296,12 @@ export function PersonMentionMenu({
             onDismiss();
           }
         });
+        return;
+      }
+      if (offer.kind === 'dream') {
+        if (insertDreamMention(editor, current, { dreamId: offer.id, title: offer.name })) {
+          onDismiss();
+        }
         return;
       }
       if (offer.personId === null) return;
@@ -303,6 +399,60 @@ export function PersonMentionMenu({
         ? translate('editor.personMention.suggestionsLoading')
         : translate('editor.personMention.suggestionsEmpty');
 
+  const renderOption = (offer: PersonMentionOffer, index: number) => (
+    <div
+      key={optionId(offer)}
+      id={optionId(offer)}
+      role="option"
+      aria-selected={index === safeIndex}
+      className="note-slash__option"
+      data-active={index === safeIndex}
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
+      onMouseEnter={() => {
+        setActiveState({ query: trigger.query, index });
+      }}
+      onClick={() => {
+        choose(offer);
+      }}
+    >
+      <span className="note-slash__label">
+        {offer.kind === 'create' ? (
+          translate('editor.personMention.createOption', { name: offer.name })
+        ) : (
+          <>
+            <span className="note-person-mention__avatar" aria-hidden="true">
+              {offer.kind === 'dream' ? (
+                offer.thumbFileId === null ? (
+                  '✦'
+                ) : (
+                  <img src={fileContentUrl(offer.thumbFileId)} alt="" />
+                )
+              ) : offer.photoFileId === null ? (
+                personInitials(offer.name)
+              ) : (
+                <img src={fileContentUrl(offer.photoFileId)} alt="" />
+              )}
+            </span>
+            <bdi>{offer.name}</bdi>
+          </>
+        )}
+      </span>
+      {offer.kind === 'create' ? (
+        <span className="note-slash__description">
+          {translate('editor.personMention.createOptionHint')}
+        </span>
+      ) : offer.kind === 'dream' ? (
+        <span className="note-slash__description">{translate('editor.dreamMention.kind')}</span>
+      ) : offer.nickname === null || offer.nickname.trim().length === 0 ? null : (
+        <span className="note-slash__description">
+          <bdi>{offer.nickname}</bdi>
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <div className="note-slash note-person-mention-menu" ref={boxRef}>
       <p className="note-editor__sr-only" role="status" aria-live="polite">
@@ -314,54 +464,29 @@ export function PersonMentionMenu({
         role="listbox"
         aria-label={translate('editor.personMention.suggestionsLabel')}
       >
-        {offers.length === 0 ? (
+        {personOffers.length === 0 && dreamOffers.length === 0 ? (
           <p className="note-slash__empty">{emptyMessage}</p>
         ) : (
-          offers.map((offer, index) => (
-            <div
-              key={optionId(offer)}
-              id={optionId(offer)}
-              role="option"
-              aria-selected={index === safeIndex}
-              className="note-slash__option"
-              data-active={index === safeIndex}
-              onMouseDown={(event) => {
-                event.preventDefault();
-              }}
-              onMouseEnter={() => {
-                setActiveState({ query: trigger.query, index });
-              }}
-              onClick={() => {
-                choose(offer);
-              }}
-            >
-              <span className="note-slash__label">
-                {offer.kind === 'create' ? (
-                  translate('editor.personMention.createOption', { name: offer.name })
-                ) : (
-                  <>
-                    <span className="note-person-mention__avatar" aria-hidden="true">
-                      {offer.photoFileId === null ? (
-                        personInitials(offer.name)
-                      ) : (
-                        <img src={fileContentUrl(offer.photoFileId)} alt="" />
-                      )}
-                    </span>
-                    <bdi>{offer.name}</bdi>
-                  </>
+          <>
+            {personOffers.length === 0 ? null : (
+              <div role="group" aria-label={translate('editor.dreamMention.peopleGroup')}>
+                <p className="note-slash__hint" aria-hidden="true">
+                  {translate('editor.dreamMention.peopleGroup')}
+                </p>
+                {personOffers.map((offer, index) => renderOption(offer, index))}
+              </div>
+            )}
+            {dreamOffers.length === 0 ? null : (
+              <div role="group" aria-label={translate('editor.dreamMention.group')}>
+                <p className="note-slash__hint" aria-hidden="true">
+                  {translate('editor.dreamMention.group')}
+                </p>
+                {dreamOffers.map((offer, index) =>
+                  renderOption(offer, personOffers.length + index),
                 )}
-              </span>
-              {offer.kind === 'create' ? (
-                <span className="note-slash__description">
-                  {translate('editor.personMention.createOptionHint')}
-                </span>
-              ) : offer.nickname === null || offer.nickname.trim().length === 0 ? null : (
-                <span className="note-slash__description">
-                  <bdi>{offer.nickname}</bdi>
-                </span>
-              )}
-            </div>
-          ))
+              </div>
+            )}
+          </>
         )}
       </div>
       <p className="note-slash__hint">{translate('editor.personMention.suggestionsHint')}</p>

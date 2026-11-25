@@ -26,6 +26,7 @@ import { readStringAttribute } from './nodes/attributes.ts';
 import { createNoteNodeLiveOptions } from './nodes/live-options.ts';
 import type {
   NoteDatabaseApi,
+  NoteDreamMentionTargetSearch,
   NoteLinkTargetSearch,
   NoteMentionTargetSearch,
 } from './nodes/live-options.ts';
@@ -57,6 +58,7 @@ export interface NoteEditorProps {
   readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
   readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
   readonly searchMentionTargets?: NoteMentionTargetSearch | undefined;
+  readonly searchDreamMentionTargets?: NoteDreamMentionTargetSearch | undefined;
   readonly resolveMention?: ((personId: string) => PersonMentionResolved | null) | undefined;
   readonly onOpenPerson?: ((personId: string) => void) | undefined;
   readonly onCreatePerson?:
@@ -216,6 +218,7 @@ function NoteEditorSurface(props: NoteEditorProps) {
     renderPdfPreview,
     searchLinkTargets,
     searchMentionTargets,
+    searchDreamMentionTargets,
     resolveMention,
     onOpenPerson,
     onCreatePerson,
@@ -440,7 +443,9 @@ function NoteEditorSurface(props: NoteEditorProps) {
       const slashNext = detectSlashTrigger(editor);
       const wikilinkNext = searchLinkTargets === undefined ? null : detectWikilinkTrigger(editor);
       const mentionNext =
-        searchMentionTargets === undefined ? null : detectPersonMentionTrigger(editor);
+        searchMentionTargets === undefined && searchDreamMentionTargets === undefined
+          ? null
+          : detectPersonMentionTrigger(editor);
 
       let winner: 'slash' | 'wikilink' | 'mention' | null = null;
       let winnerFrom = -1;
@@ -477,7 +482,14 @@ function NoteEditorSurface(props: NoteEditorProps) {
       editor.off('update', sync);
       editor.off('selectionUpdate', sync);
     };
-  }, [editor, readOnly, searchLinkTargets, searchMentionTargets, supported]);
+  }, [
+    editor,
+    readOnly,
+    searchLinkTargets,
+    searchMentionTargets,
+    searchDreamMentionTargets,
+    supported,
+  ]);
 
   const dismissSlash = useCallback(() => {
     setSlash((current) => {
@@ -677,11 +689,14 @@ function NoteEditorSurface(props: NoteEditorProps) {
           onDismiss={dismissWikilink}
         />
       )}
-      {readOnly || mention === null || searchMentionTargets === undefined ? null : (
+      {readOnly ||
+      mention === null ||
+      (searchMentionTargets === undefined && searchDreamMentionTargets === undefined) ? null : (
         <PersonMentionMenu
           editor={editor}
           trigger={mention}
-          searchMentionTargets={searchMentionTargets}
+          {...(searchMentionTargets === undefined ? {} : { searchMentionTargets })}
+          {...(searchDreamMentionTargets === undefined ? {} : { searchDreamMentionTargets })}
           onDismiss={dismissMention}
           {...(onCreatePerson === undefined ? {} : { onCreatePerson })}
         />

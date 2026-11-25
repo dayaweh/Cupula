@@ -19,6 +19,7 @@ import { readNumberAttribute } from './nodes/attributes.ts';
 import { Callout } from './nodes/callout.ts';
 import { Column, Columns } from './nodes/columns.ts';
 import { DatabaseBlock } from './nodes/database-block.tsx';
+import { DreamMention } from './nodes/dream-mention.ts';
 import { FileBlock } from './nodes/file-block.ts';
 import type { PdfPreviewRenderer } from './nodes/file-block.ts';
 import type { NoteFileResolver } from './nodes/file-info.ts';
@@ -250,6 +251,7 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
       onOpenPerson: options.onOpenPerson,
       liveOptions: live,
     }),
+    DreamMention.configure({}),
     createDocumentVersionExtension(),
     Placeholder.configure({
       placeholder: () => t('editor.placeholder'),

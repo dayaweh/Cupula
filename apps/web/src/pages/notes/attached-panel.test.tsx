@@ -178,6 +178,33 @@ describe('painel de itens da nota', () => {
     ).toHaveAttribute('href', '/viagens/00000000-0000-7000-8000-0000000000d1');
   });
 
+  it('lista os sonhos mencionados e o sonho da nota ligada (2.16)', () => {
+    const pageId = '00000000-0000-7000-8000-0000000000f4';
+    const attached = attachedFixture(pageId);
+    const panel = renderAttachedLists({
+      ...attached,
+      dreams: [
+        { id: '00000000-0000-7000-8000-0000000000e1', title: 'Casa de pedra' },
+        { id: '00000000-0000-7000-8000-0000000000e2', title: 'Morar perto de um farol' },
+      ],
+    });
+
+    expect(within(panel).getByRole('heading', { name: 'Sonhos' })).toBeInTheDocument();
+    expect(
+      within(panel).getByRole('link', { name: 'Abrir o sonho Casa de pedra' }),
+    ).toHaveAttribute('href', '/sonhos/sonho/00000000-0000-7000-8000-0000000000e1');
+    expect(
+      within(panel).getByRole('link', { name: 'Abrir o sonho Morar perto de um farol' }),
+    ).toHaveAttribute('href', '/sonhos/sonho/00000000-0000-7000-8000-0000000000e2');
+  });
+
+  it('sem sonhos, o grupo Sonhos não aparece', () => {
+    const pageId = '00000000-0000-7000-8000-0000000000f5';
+    const panel = renderAttachedLists({ ...attachedFixture(pageId), dreams: [] });
+
+    expect(within(panel).queryByRole('heading', { name: 'Sonhos' })).toBeNull();
+  });
+
   it('lista tarefas, eventos e lembretes presos à nota (I5)', async () => {
     const api = new FakeApi();
     const page = api.addPage('Reforma da cozinha');

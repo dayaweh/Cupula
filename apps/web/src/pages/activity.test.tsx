@@ -123,3 +123,40 @@ describe('Atividades: rótulos dos tipos de Pessoas (fase 7, 2.12)', () => {
     }
   });
 });
+
+const DREAM_TYPES: readonly (readonly [string, string])[] = [
+  ['dream', 'Sonho'],
+  ['dream_edit', 'Sonho alterado'],
+  ['dream_delete', 'Sonho excluído'],
+  ['dream_realize', 'Sonho realizado'],
+  ['dream_unrealize', 'Sonho levado de volta'],
+  ['dream_transform', 'Sonho transformado'],
+  ['dream_link', 'Ligação do sonho'],
+  ['dream_copy', 'Sonho copiado'],
+  ['dream_board', 'Quadro dos Sonhos'],
+  ['dream_board_edit', 'Quadro renomeado'],
+  ['dream_board_delete', 'Quadro excluído'],
+  ['dream_board_main', 'Quadro principal'],
+  ['dream_board_item', 'Item do quadro'],
+  ['dream_board_item_delete', 'Item do quadro excluído'],
+  ['dream_board_layout', 'Layout do quadro'],
+  ['dream_board_mosaic', 'Ordem do mosaico'],
+];
+
+describe('Atividades: rótulos dos tipos do Quadro dos Sonhos (fase 9, 2.16)', () => {
+  it('traduz os dezesseis tipos dream*, sem identificador cru', async () => {
+    const api = new FakeApi().install();
+    for (const [type, label] of DREAM_TYPES) {
+      api.log('create', type, `id-${type}`, `Resumo de ${label}`);
+    }
+    renderActivity(api);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Sonho').length).toBeGreaterThan(0);
+    });
+    for (const [type, label] of DREAM_TYPES) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+      expect(screen.queryByText(type)).not.toBeInTheDocument();
+    }
+  });
+});

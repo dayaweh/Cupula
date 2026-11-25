@@ -1,9 +1,9 @@
 import {
-  type LifeWheelList,
   type LifeWheelMonth,
   type LifeWheelSaveInput,
-  lifeWheelListSchema,
+  type LifeWheelWithDreams,
   lifeWheelMonthSchema,
+  lifeWheelWithDreamsSchema,
 } from '@cupula/contracts';
 import { apiRequest } from './client.ts';
 
@@ -13,11 +13,11 @@ export const listLifeWheel = (
   from: string,
   to: string,
   signal?: AbortSignal,
-): Promise<LifeWheelList> =>
+): Promise<LifeWheelWithDreams> =>
   apiRequest({
     path: '/life-wheel',
     query: { from, to },
-    schema: lifeWheelListSchema,
+    schema: lifeWheelWithDreamsSchema,
     ...(signal ? { signal } : {}),
   });
 

@@ -24,6 +24,7 @@ import {
   Rows3,
   Rows4,
   Settings,
+  Sparkles,
   SquareCheck,
   Sun,
   Target,
@@ -89,6 +90,8 @@ function hitDestination(hit: SearchHit): string | null {
     return `/viagens/${encodeURIComponent(tripId)}?aba=reservas&reserva=${id}`;
   }
   if (hit.entityType === 'travel_place') return `/viagens/quero-conhecer?lugar=${id}`;
+  if (hit.entityType === 'dream') return `/sonhos/sonho/${id}`;
+  if (hit.entityType === 'dream_board') return `/sonhos/quadros/${id}`;
   return null;
 }
 
@@ -113,6 +116,9 @@ function hitIcon(hit: SearchHit) {
   if (hit.entityType === 'travel_trip') return <Plane aria-hidden="true" />;
   if (hit.entityType === 'travel_reservation') return <Ticket aria-hidden="true" />;
   if (hit.entityType === 'travel_place') return <MapPin aria-hidden="true" />;
+  if (hit.entityType === 'dream' || hit.entityType === 'dream_board') {
+    return <Sparkles aria-hidden="true" />;
+  }
   return <FileText aria-hidden="true" />;
 }
 
@@ -146,6 +152,10 @@ function hitTypeLabel(hit: SearchHit, t: Translate): string {
       return t('travel.activity.reservation');
     case 'travel_place':
       return t('travel.activity.place');
+    case 'dream':
+      return t('palette.hitTypes.dream');
+    case 'dream_board':
+      return t('palette.hitTypes.dreamBoard');
     default:
       return t('palette.hitTypes.item');
   }

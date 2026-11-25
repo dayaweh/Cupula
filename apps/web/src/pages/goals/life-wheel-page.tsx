@@ -9,6 +9,7 @@ import { SETTINGS_PATH } from '../../areas.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { LifeWheelEvolution, LifeWheelRadar } from './life-wheel-charts.tsx';
+import { LifeWheelDreams } from './life-wheel-dreams.tsx';
 import { LifeWheelEvaluation } from './life-wheel-evaluation.tsx';
 import { currentMonth, monthLabel, monthOptions, shiftMonth } from './life-wheel-months.ts';
 import { useUserTimeZone } from './habit-time-zone.ts';
@@ -138,6 +139,7 @@ export function LifeWheelPage() {
                 areas={areas}
                 scores={current?.scores ?? []}
               />
+              <LifeWheelDreams areas={areas} counts={monthQuery.data.dreamCounts} />
               <LifeWheelRadar
                 month={month}
                 previousMonth={previousMonth}

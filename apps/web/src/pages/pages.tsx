@@ -21,6 +21,7 @@ import { useCreatePage } from '../api/notes-hooks.ts';
 import { useDocumentTitle } from '../shell/document-title.ts';
 import { RemindersCard } from './reminders-card.tsx';
 import { dayKeyOf, TodayAgenda, useUserTimeZone } from './home/today-agenda.tsx';
+import { TodayDream } from './home/today-dream.tsx';
 import { TodayHabits } from './home/today-habits.tsx';
 import { TodayPeople } from './home/today-people.tsx';
 import { TodayProjects } from './home/today-projects.tsx';
@@ -179,6 +180,7 @@ export function HomePage() {
       <div className="grid max-w-3xl gap-5">
         <HomeQuickCapture />
         <TodayTrip />
+        <TodayDream />
         <TodayAgenda />
         <TodayTasks />
         <TodayHabits />

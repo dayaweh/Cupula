@@ -45,6 +45,8 @@ export type { NoteFileInfo, NoteFileResolver } from './nodes/file-info.ts';
 export { createNoteNodeLiveOptions } from './nodes/live-options.ts';
 export type {
   NoteDatabaseApi,
+  NoteDreamMentionTarget,
+  NoteDreamMentionTargetSearch,
   NoteLinkTargetSearch,
   NoteMentionTargetSearch,
   NoteNodeLiveOptions,
@@ -74,9 +76,12 @@ export {
   PERSON_MENTION_TRIGGER,
   PersonMentionMenu,
   detectPersonMentionTrigger,
+  insertDreamMention,
   insertPersonMention,
 } from './person-mention-menu.tsx';
 export type { PersonMentionMenuProps, PersonMentionTrigger } from './person-mention-menu.tsx';
+export { DreamMention, dreamHref, isSafeDreamMentionTitle } from './nodes/dream-mention.ts';
+export type { DreamMentionOptions } from './nodes/dream-mention.ts';
 export {
   PersonMention,
   isSafePersonMentionName,

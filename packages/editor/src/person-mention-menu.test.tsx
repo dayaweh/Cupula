@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createEmptyNoteDoc } from './extensions.ts';
 import { NoteEditor } from './note-editor.tsx';
-import type { NoteMentionTargetSearch } from './nodes/live-options.ts';
+import type { NoteDreamMentionTarget, NoteMentionTargetSearch } from './nodes/live-options.ts';
 
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
@@ -36,8 +36,24 @@ const TOMAS: PersonMentionTarget = {
   photoFileId: null,
 };
 
+const DREAM: NoteDreamMentionTarget = {
+  id: blockId(12),
+  title: 'Casa de pedra',
+  thumbFileId: null,
+};
+
+const DREAM_WITH_THUMB: NoteDreamMentionTarget = {
+  id: blockId(13),
+  title: 'Aurora na Patagônia',
+  thumbFileId: blockId(14),
+};
+
 interface RenderOptions {
   readonly search?: NoteMentionTargetSearch;
+  readonly searchDreams?: (
+    term: string,
+    signal?: AbortSignal,
+  ) => Promise<readonly NoteDreamMentionTarget[]>;
   readonly onOpenPerson?: (personId: string) => void;
   readonly onCreatePerson?: (
     name: string,
@@ -56,6 +72,9 @@ function renderEditor(options: RenderOptions = {}) {
       onUpload={() => undefined}
       labelledBy="titulo-da-nota"
       searchMentionTargets={options.search ?? (() => Promise.resolve([]))}
+      {...(options.searchDreams === undefined
+        ? {}
+        : { searchDreamMentionTargets: options.searchDreams })}
       {...(options.onOpenPerson === undefined ? {} : { onOpenPerson: options.onOpenPerson })}
       {...(options.onCreatePerson === undefined ? {} : { onCreatePerson: options.onCreatePerson })}
       {...(options.resolveMention === undefined ? {} : { resolveMention: options.resolveMention })}
@@ -76,6 +95,14 @@ function mentionOf(doc: EditorDoc): { personId: string; name: string } | null {
   if (paragraph?.type !== 'paragraph') return null;
   const node = paragraph.content?.find((item) => item.type === 'personMention');
   if (node?.type !== 'personMention') return null;
+  return node.attrs;
+}
+
+function dreamMentionOf(doc: EditorDoc): { dreamId: string; title: string } | null {
+  const paragraph = doc.content[0];
+  if (paragraph?.type !== 'paragraph') return null;
+  const node = paragraph.content?.find((item) => item.type === 'dreamMention');
+  if (node?.type !== 'dreamMention') return null;
   return node.attrs;
 }
 
@@ -234,5 +261,105 @@ describe('autocomplete da menção de pessoa', () => {
     await waitFor(() => {
       expect(screen.queryByRole('listbox', { name: 'Sugestões de pessoas' })).toBeNull();
     });
+  });
+});
+
+describe('autocomplete da menção de sonho no mesmo @', () => {
+  it('mostra o grupo Sonhos abaixo de Pessoas, com miniatura e título', async () => {
+    const user = userEvent.setup();
+    const { textbox } = renderEditor({
+      search: () => Promise.resolve([HELENA]),
+      searchDreams: () => Promise.resolve([DREAM_WITH_THUMB]),
+    });
+
+    await user.click(textbox);
+    await user.type(textbox, '@a');
+
+    const groups = await screen.findAllByRole('group');
+    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Pessoas', 'Sonhos']);
+    const dreams = screen.getByRole('group', { name: 'Sonhos' });
+    expect(dreams).toHaveTextContent('Aurora na Patagônia');
+    const thumb = dreams.querySelector('img');
+    expect(thumb).toHaveAttribute('src', `/api/v1/files/${DREAM_WITH_THUMB.thumbFileId}`);
+  });
+
+  it('consulta as duas buscas com o mesmo termo digitado', async () => {
+    const user = userEvent.setup();
+    const search = vi.fn<NoteMentionTargetSearch>(() => Promise.resolve([]));
+    const searchDreams = vi.fn(() => Promise.resolve<readonly NoteDreamMentionTarget[]>([]));
+    const { textbox } = renderEditor({ search, searchDreams });
+
+    await user.click(textbox);
+    await user.type(textbox, '@Casa');
+
+    await waitFor(() => {
+      expect(searchDreams).toHaveBeenLastCalledWith('Casa', expect.anything());
+    });
+    expect(search).toHaveBeenLastCalledWith('Casa', expect.anything());
+  });
+
+  it('Enter insere o chip do sonho escolhido', async () => {
+    const user = userEvent.setup();
+    const { onSave, textbox } = renderEditor({
+      search: () => Promise.resolve([]),
+      searchDreams: () => Promise.resolve([DREAM]),
+    });
+
+    await user.click(textbox);
+    await user.type(textbox, '@Casa');
+    await screen.findByRole('option', { name: /Casa de pedra/ });
+    await user.keyboard('{Enter}');
+
+    expect(dreamMentionOf(lastSaved(onSave))).toEqual({
+      dreamId: DREAM.id,
+      title: 'Casa de pedra',
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox', { name: 'Sugestões de pessoas' })).toBeNull();
+    });
+  });
+
+  it('as setas atravessam pessoas e sonhos e Tab insere o sonho', async () => {
+    const user = userEvent.setup();
+    const { onSave, textbox } = renderEditor({
+      search: () => Promise.resolve([HELENA]),
+      searchDreams: () => Promise.resolve([DREAM]),
+    });
+
+    await user.click(textbox);
+    await user.type(textbox, '@a');
+    await screen.findByRole('option', { name: /Helena Prado/ });
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findByRole('option', { name: /Casa de pedra/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.keyboard('{Tab}');
+
+    expect(dreamMentionOf(lastSaved(onSave))?.dreamId).toBe(DREAM.id);
+  });
+
+  it('só lista os sonhos que a busca do escopo da nota devolveu', async () => {
+    const user = userEvent.setup();
+    const searchDreams = vi.fn(() => Promise.resolve<readonly NoteDreamMentionTarget[]>([DREAM]));
+    const { textbox } = renderEditor({ searchDreams });
+
+    await user.click(textbox);
+    await user.type(textbox, '@Casa');
+
+    const dreams = await screen.findByRole('group', { name: 'Sonhos' });
+    expect(dreams).toHaveTextContent('Casa de pedra');
+    expect(screen.queryByText('Sonho de outra cúpula')).toBeNull();
+  });
+
+  it('sem busca de sonhos injetada, o grupo Sonhos não aparece', async () => {
+    const user = userEvent.setup();
+    const { textbox } = renderEditor({ search: () => Promise.resolve([HELENA]) });
+
+    await user.click(textbox);
+    await user.type(textbox, '@Hel');
+    await screen.findByRole('option', { name: /Helena Prado/ });
+
+    expect(screen.queryByRole('group', { name: 'Sonhos' })).toBeNull();
   });
 });

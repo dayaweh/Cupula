@@ -23,6 +23,17 @@ export type NoteMentionTargetSearch = (
   signal?: AbortSignal,
 ) => Promise<readonly PersonMentionTarget[]>;
 
+export interface NoteDreamMentionTarget {
+  readonly id: string;
+  readonly title: string;
+  readonly thumbFileId: string | null;
+}
+
+export type NoteDreamMentionTargetSearch = (
+  term: string,
+  signal?: AbortSignal,
+) => Promise<readonly NoteDreamMentionTarget[]>;
+
 export interface NoteDatabaseApi {
   readonly listFields: (blockId: string) => Promise<NoteDbFieldList>;
   readonly saveFields: (
@@ -47,6 +58,7 @@ export interface NoteNodeLiveValues {
   readonly loadBlob?: ((fileId: string) => Promise<Blob>) | undefined;
   readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
   readonly searchMentionTargets?: NoteMentionTargetSearch | undefined;
+  readonly searchDreamMentionTargets?: NoteDreamMentionTargetSearch | undefined;
   readonly resolveMention?: ((personId: string) => PersonMentionResolved | null) | undefined;
   readonly onOpenPerson?: ((personId: string) => void) | undefined;
   readonly onCreateFromWikilink?: ((title: string) => void) | undefined;

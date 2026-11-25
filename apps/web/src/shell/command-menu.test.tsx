@@ -468,4 +468,44 @@ describe('paleta: destino por tipo da busca (I8)', () => {
       { timeout: 10_000 },
     );
   });
+
+  it('sonho encontrado abre o detalhe, com o ícone de sonhos e o tipo Sonho (7.9 e 2.16)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'dream',
+      entityId: '00000000-0000-7000-8000-0000000000c1',
+      title: 'Casa de pedra',
+    });
+    expect(within(option).getByText('Sonho')).toBeInTheDocument();
+    expect(option.querySelector('.lucide-sparkles')).not.toBeNull();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(
+          '/sonhos/sonho/00000000-0000-7000-8000-0000000000c1',
+        );
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('quadro encontrado abre o quadro, com o ícone de sonhos e o tipo Quadro dos Sonhos (7.9 e 2.16)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'dream_board',
+      entityId: '00000000-0000-7000-8000-0000000000c2',
+      title: 'Família dos sonhos',
+    });
+    expect(within(option).getByText('Quadro dos Sonhos')).toBeInTheDocument();
+    expect(option.querySelector('.lucide-sparkles')).not.toBeNull();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(
+          '/sonhos/quadros/00000000-0000-7000-8000-0000000000c2',
+        );
+      },
+      { timeout: 10_000 },
+    );
+  });
 });

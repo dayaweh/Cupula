@@ -16,6 +16,54 @@ function setup(): FakeApi {
   return api;
 }
 
+describe('Roda da Vida: sonhos por área (fase 9, 2.16)', () => {
+  it('mostra "N sonhos" por área e abre a biblioteca filtrada', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const lar = addArea(api, 'Lar', 0);
+    const saude = addArea(api, 'Saúde', 1);
+    api.addDream('Casa de pedra', { lifeAreaId: lar.id });
+    api.addDream('Cozinha nova', { lifeAreaId: lar.id, status: 'on_the_way' });
+    api.addDream('Reforma pronta', { lifeAreaId: lar.id, status: 'realized' });
+    api.addDream('Correr 10 km', { lifeAreaId: saude.id });
+    api.addDream('Sem área');
+    api.install();
+    renderPage(api);
+
+    await screen.findByRole('heading', { name: 'Avaliação do mês' });
+    const region = await screen.findByRole('region', { name: 'Sonhos por área' });
+    expect(within(region).getByRole('link', { name: /Lar.*3 sonhos/ })).toHaveAttribute(
+      'href',
+      `/sonhos/todos?area=${lar.id}`,
+    );
+    expect(within(region).getByRole('link', { name: /Saúde.*1 sonho/ })).toHaveAttribute(
+      'href',
+      `/sonhos/todos?area=${saude.id}`,
+    );
+    expect(within(region).getByText('3 sonhos')).toBeInTheDocument();
+    expect(within(region).getByText('1 sonho')).toBeInTheDocument();
+  });
+
+  it('mostra zero para a área sem sonhos e nenhum item para sonho sem área', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const lar = addArea(api, 'Lar', 0);
+    const saude = addArea(api, 'Saúde', 1);
+    api.addDream('Casa de pedra', { lifeAreaId: lar.id });
+    api.addDream('Sem área');
+    api.install();
+    renderPage(api);
+
+    await screen.findByRole('heading', { name: 'Avaliação do mês' });
+    const region = await screen.findByRole('region', { name: 'Sonhos por área' });
+    expect(within(region).getByRole('link', { name: /Saúde.*0 sonhos/ })).toHaveAttribute(
+      'href',
+      `/sonhos/todos?area=${saude.id}`,
+    );
+    expect(within(region).queryByText('Sem área')).toBeNull();
+  });
+});
+
 function renderPage(api: FakeApi) {
   const router = createMemoryRouter([{ path: '/metas/roda-da-vida', element: <LifeWheelPage /> }], {
     initialEntries: ['/metas/roda-da-vida'],

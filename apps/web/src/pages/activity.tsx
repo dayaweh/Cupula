@@ -147,6 +147,22 @@ const ENTITY_LABELS = {
   travel_cover: 'travel.activity.cover',
   travel_place: 'travel.activity.place',
   travel_companion: 'travel.activity.companion',
+  dream: 'activity.dream.entity',
+  dream_edit: 'activity.dream.edit',
+  dream_delete: 'activity.dream.delete',
+  dream_realize: 'activity.dream.realize',
+  dream_unrealize: 'activity.dream.unrealize',
+  dream_transform: 'activity.dream.transform',
+  dream_link: 'activity.dream.link',
+  dream_copy: 'activity.dream.copy',
+  dream_board: 'activity.dream.board',
+  dream_board_edit: 'activity.dream.boardEdit',
+  dream_board_delete: 'activity.dream.boardDelete',
+  dream_board_main: 'activity.dream.boardMain',
+  dream_board_item: 'activity.dream.boardItem',
+  dream_board_item_delete: 'activity.dream.boardItemDelete',
+  dream_board_layout: 'activity.dream.boardLayout',
+  dream_board_mosaic: 'activity.dream.boardMosaic',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
 
 function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
