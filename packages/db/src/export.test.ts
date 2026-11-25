@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { dumpTable, listTables, loadTable, UnknownTableError } from './export.ts';
+import {
+  DreamImportError,
+  DREAM_IMPORT_TABLES,
+  dumpTable,
+  listTables,
+  loadTable,
+  settleDreamImport,
+  UnknownTableError,
+} from './export.ts';
 import type { DatabaseHandle } from './open.ts';
 import { seedPersonalCupola } from './projects-seed.ts';
 import { settings, tags } from './schema/index.ts';
@@ -44,6 +52,10 @@ describe('exportação genérica', () => {
       'cupolas',
       'custom_field_defs',
       'custom_field_values',
+      'dream_board_items',
+      'dream_boards',
+      'dream_links',
+      'dreams',
       'event_exceptions',
       'event_people',
       'events',
@@ -857,6 +869,530 @@ describe('exportação genérica', () => {
     expect(dumpTable(target, 'travel_checklists')).toEqual([
       expect.objectContaining({ id: checklistId, checked_count: 1, item_count: 2 }),
     ]);
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('leva as tabelas do Quadro dos Sonhos com filhos, arquivos e ligações', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(source, 'Sonhadora');
+    const cupolaId = seedPersonalCupola(source, { userId, now });
+    const lifeAreaId = '018f0000-0000-7000-8000-000000000300';
+    const pageId = '018f0000-0000-7000-8000-000000000301';
+    const imageFileId = '018f0000-0000-7000-8000-000000000302';
+    const imageThumbFileId = '018f0000-0000-7000-8000-000000000303';
+    const realizedFileId = '018f0000-0000-7000-8000-000000000304';
+    const realizedThumbFileId = '018f0000-0000-7000-8000-000000000305';
+    const backgroundFileId = '018f0000-0000-7000-8000-000000000306';
+    const backgroundThumbFileId = '018f0000-0000-7000-8000-000000000307';
+    const goalId = '018f0000-0000-7000-8000-000000000308';
+    const projectId = '018f0000-0000-7000-8000-000000000309';
+    const boardId = '018f0000-0000-7000-8000-00000000030a';
+    const cupolaBoardId = '018f0000-0000-7000-8000-00000000030b';
+    const dreamId = '018f0000-0000-7000-8000-00000000030c';
+    const realizedDreamId = '018f0000-0000-7000-8000-00000000030d';
+    const dreamItemId = '018f0000-0000-7000-8000-00000000030e';
+    const textItemId = '018f0000-0000-7000-8000-00000000030f';
+    const imageItemId = '018f0000-0000-7000-8000-000000000310';
+    const goalLinkId = '018f0000-0000-7000-8000-000000000311';
+    const projectLinkId = '018f0000-0000-7000-8000-000000000312';
+
+    source.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Lar', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    const insertFile = source.sqlite.prepare(
+      `INSERT INTO files
+         (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+       VALUES (?, ?, ?, ?, ?, ?, 'image/webp', 2048, ?)`,
+    );
+    for (const [index, fileId] of [
+      imageFileId,
+      imageThumbFileId,
+      realizedFileId,
+      realizedThumbFileId,
+      backgroundFileId,
+      backgroundThumbFileId,
+    ].entries()) {
+      insertFile.run(fileId, userId, now, now, `k${index}`, `h${index}`, `foto-${index}.webp`);
+    }
+    source.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Casa de pedra', 'casa de pedra')`,
+      )
+      .run(pageId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, start_day)
+         VALUES (?, ?, ?, ?, 'Entrada da casa', 'numeric', '2026-01-01')`,
+      )
+      .run(goalId, userId, now, now);
+    const statusId = String(
+      source.sqlite
+        .prepare('SELECT id FROM project_statuses WHERE cupola_id = ? ORDER BY position LIMIT 1')
+        .pluck()
+        .get(cupolaId),
+    );
+    source.sqlite
+      .prepare(
+        `INSERT INTO projects
+           (id, user_id, created_at, updated_at, cupola_id, status_id, name, palette, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 'Reforma', 'amber', 1)`,
+      )
+      .run(projectId, userId, now, now, cupolaId, statusId);
+
+    const insertBoard = source.sqlite.prepare(
+      `INSERT INTO dream_boards
+         (id, user_id, created_at, updated_at, cupola_id, name, is_main, background,
+          background_file_id, background_thumb_file_id, layout_revision, position, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
+    );
+    insertBoard.run(
+      boardId,
+      userId,
+      now,
+      now,
+      null,
+      'Meu quadro',
+      1,
+      'image',
+      backgroundFileId,
+      backgroundThumbFileId,
+      4,
+    );
+    insertBoard.run(cupolaBoardId, userId, now, now, cupolaId, 'Casa', 1, 'night', null, null, 2);
+
+    source.sqlite
+      .prepare(
+        `INSERT INTO dreams
+           (id, user_id, created_at, updated_at, cupola_id, title, phrase, image_file_id,
+            image_thumb_file_id, image_source, credit_creator, credit_creator_url, credit_license,
+            credit_license_version, credit_license_url, credit_landing_url, credit_source_id,
+            life_area_id, horizon_kind, horizon_year, status, page_id, position, revision)
+         VALUES (?, ?, ?, ?, NULL, 'Casa de pedra', 'Acordar com o mar', ?, ?, 'openverse',
+                 'Autora', 'https://exemplo.com/autora', 'by-sa', '4.0',
+                 'https://exemplo.com/licenca', 'https://exemplo.com/origem',
+                 '018f0000-0000-7000-8000-000000000313', ?, 'year', 2027, 'dreaming', ?, 0, 3)`,
+      )
+      .run(dreamId, userId, now, now, imageFileId, imageThumbFileId, lifeAreaId, pageId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO dreams
+           (id, user_id, created_at, updated_at, cupola_id, title, horizon_kind, horizon_day,
+            status, realized_day, realized_note, realized_file_id, realized_thumb_file_id,
+            position, revision)
+         VALUES (?, ?, ?, ?, ?, 'Sintra', 'date', '2027-03-15', 'realized', '2026-11-20',
+                 'Foi lindo', ?, ?, 1, 2)`,
+      )
+      .run(realizedDreamId, userId, now, now, cupolaId, realizedFileId, realizedThumbFileId);
+
+    const insertItem = source.sqlite.prepare(
+      `INSERT INTO dream_board_items
+         (id, user_id, created_at, updated_at, board_id, kind, dream_id, text, text_style,
+          image_file_id, image_thumb_file_id, image_source, x, y, width, height, rotation, z,
+          mosaic_position, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertItem.run(
+      dreamItemId,
+      userId,
+      now,
+      now,
+      boardId,
+      'dream',
+      dreamId,
+      null,
+      null,
+      null,
+      null,
+      null,
+      -120,
+      80,
+      320,
+      240,
+      8,
+      2,
+      0,
+      3,
+    );
+    insertItem.run(
+      textItemId,
+      userId,
+      now,
+      now,
+      boardId,
+      'text',
+      null,
+      '2027 é o ano da casa',
+      'title',
+      null,
+      null,
+      null,
+      200,
+      40,
+      400,
+      120,
+      -4,
+      1,
+      1,
+      2,
+    );
+    insertItem.run(
+      imageItemId,
+      userId,
+      now,
+      now,
+      boardId,
+      'image',
+      null,
+      null,
+      null,
+      imageFileId,
+      imageThumbFileId,
+      'openverse',
+      0,
+      0,
+      480,
+      360,
+      0,
+      0,
+      2,
+      1,
+    );
+
+    source.sqlite
+      .prepare(
+        `INSERT INTO dream_links
+           (id, user_id, created_at, updated_at, dream_id, target_type, target_id,
+            suggestion_dismissed_at, revision)
+         VALUES (?, ?, ?, ?, ?, 'goal', ?, ?, 2)`,
+      )
+      .run(goalLinkId, userId, now, now, dreamId, goalId, now + 10);
+    source.sqlite
+      .prepare(
+        `INSERT INTO dream_links
+           (id, user_id, created_at, updated_at, dream_id, target_type, target_id, revision)
+         VALUES (?, ?, ?, ?, ?, 'project', ?, 1)`,
+      )
+      .run(projectLinkId, userId, now, now, dreamId, projectId);
+
+    const tables = listTables(source);
+    const dump = new Map(tables.map((table) => [table, dumpTable(source, table)]));
+
+    expect(dump.get('dream_boards')).toHaveLength(2);
+    expect(dump.get('dream_boards')?.[0]).toMatchObject({
+      id: boardId,
+      cupola_id: null,
+      is_main: 1,
+      background: 'image',
+      background_file_id: backgroundFileId,
+      background_thumb_file_id: backgroundThumbFileId,
+      layout_revision: 4,
+    });
+    expect(dump.get('dreams')).toHaveLength(2);
+    expect(dump.get('dreams')?.[0]).toMatchObject({
+      id: dreamId,
+      image_source: 'openverse',
+      credit_license: 'by-sa',
+      horizon_kind: 'year',
+      horizon_year: 2027,
+      status: 'dreaming',
+      page_id: pageId,
+      revision: 3,
+    });
+    expect(dump.get('dreams')?.find((row) => row['id'] === realizedDreamId)).toMatchObject({
+      status: 'realized',
+      realized_day: '2026-11-20',
+      realized_file_id: realizedFileId,
+      realized_thumb_file_id: realizedThumbFileId,
+    });
+    expect(dump.get('dream_board_items')).toHaveLength(3);
+    expect(dump.get('dream_board_items')?.[0]).toMatchObject({
+      id: dreamItemId,
+      kind: 'dream',
+      dream_id: dreamId,
+      x: -120,
+      y: 80,
+      width: 320,
+      height: 240,
+      rotation: 8,
+      z: 2,
+      mosaic_position: 0,
+      revision: 3,
+    });
+    expect(dump.get('dream_links')).toHaveLength(2);
+    expect(dump.get('dream_links')?.[0]).toMatchObject({
+      id: goalLinkId,
+      target_type: 'goal',
+      target_id: goalId,
+      suggestion_dismissed_at: now + 10,
+      revision: 2,
+    });
+
+    const loadAll = target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      for (const table of tables) {
+        loadTable(target, table, dump.get(table) ?? []);
+      }
+    });
+    loadAll();
+
+    for (const table of tables) {
+      expect(dumpTable(target, table), table).toEqual(dump.get(table));
+    }
+    expect(settleDreamImport(target)).toEqual({ droppedLinks: 0 });
+    expect(dumpTable(target, 'dream_links')).toHaveLength(2);
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('importa exportação anterior à fase 9 sem criar quadro nem sonho', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(source, 'Antiga');
+    source.db
+      .insert(tags)
+      .values({ userId, name: 'casa', nameKey: 'casa', createdAt: now, updatedAt: now })
+      .run();
+
+    const tables = listTables(source).filter((table) => !DREAM_IMPORT_TABLES.includes(table));
+    const dump = new Map(tables.map((table) => [table, dumpTable(source, table)]));
+
+    const loadAll = target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      for (const table of tables) {
+        loadTable(target, table, dump.get(table) ?? []);
+      }
+    });
+    loadAll();
+
+    expect(settleDreamImport(target)).toEqual({ droppedLinks: 0 });
+    expect(dumpTable(target, 'dream_boards')).toEqual([]);
+    expect(dumpTable(target, 'dreams')).toEqual([]);
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('recusa lista fechada, dia irreal, par de arquivos e geometria na importação', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(target, 'Alvo');
+    const boardId = '018f0000-0000-7000-8000-000000000320';
+    const dreamRow = (overrides: Record<string, string | number | null>) => ({
+      id: '018f0000-0000-7000-8000-000000000321',
+      user_id: userId,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      title: 'Casa de pedra',
+      horizon_kind: 'someday',
+      horizon_year: null,
+      horizon_day: null,
+      status: 'dreaming',
+      position: 0,
+      revision: 1,
+      ...overrides,
+    });
+
+    expect(() =>
+      loadTable(target, 'dreams', [dreamRow({ horizon_kind: 'year', horizon_year: 1999 })]),
+    ).toThrow(DreamImportError);
+    expect(() =>
+      loadTable(target, 'dreams', [dreamRow({ horizon_kind: 'date', horizon_day: '2026-02-30' })]),
+    ).toThrow(DreamImportError);
+    expect(() =>
+      loadTable(target, 'dreams', [dreamRow({ status: 'realized', realized_day: null })]),
+    ).toThrow(DreamImportError);
+    expect(() =>
+      loadTable(target, 'dreams', [
+        dreamRow({ image_file_id: 'arquivo', image_thumb_file_id: null }),
+      ]),
+    ).toThrow(DreamImportError);
+    expect(() =>
+      loadTable(target, 'dreams', [dreamRow({ image_source: 'upload', credit_creator: 'Autora' })]),
+    ).toThrow(DreamImportError);
+    expect(() => loadTable(target, 'dreams', [dreamRow({ credit_license: 'by-nc' })])).toThrow(
+      DreamImportError,
+    );
+    expect(() => loadTable(target, 'dreams', [dreamRow({ status: 'feito' })])).toThrow(
+      DreamImportError,
+    );
+
+    const boardRow = (overrides: Record<string, string | number | null>) => ({
+      id: boardId,
+      user_id: userId,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      cupola_id: null,
+      name: 'Meu quadro',
+      is_main: 0,
+      background: 'paper',
+      background_file_id: null,
+      layout_revision: 1,
+      position: 0,
+      revision: 1,
+      ...overrides,
+    });
+    expect(() => loadTable(target, 'dream_boards', [boardRow({ background: 'bogus' })])).toThrow(
+      DreamImportError,
+    );
+    expect(() => loadTable(target, 'dream_boards', [boardRow({ background: 'image' })])).toThrow(
+      DreamImportError,
+    );
+    expect(() => loadTable(target, 'dream_boards', [boardRow({ is_main: 2 })])).toThrow(
+      DreamImportError,
+    );
+
+    const itemRow = (overrides: Record<string, string | number | null>) => ({
+      id: '018f0000-0000-7000-8000-000000000322',
+      user_id: userId,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      board_id: boardId,
+      kind: 'text',
+      dream_id: null,
+      text: 'Frase',
+      text_style: 'phrase',
+      image_file_id: null,
+      image_thumb_file_id: null,
+      image_source: null,
+      credit_license: null,
+      x: 0,
+      y: 0,
+      width: 240,
+      height: 180,
+      rotation: 0,
+      z: 0,
+      mosaic_position: 0,
+      revision: 1,
+      ...overrides,
+    });
+    expect(() => loadTable(target, 'dream_board_items', [itemRow({ x: 20001 })])).toThrow(
+      DreamImportError,
+    );
+    expect(() => loadTable(target, 'dream_board_items', [itemRow({ width: 39 })])).toThrow(
+      DreamImportError,
+    );
+    expect(() => loadTable(target, 'dream_board_items', [itemRow({ rotation: 181 })])).toThrow(
+      DreamImportError,
+    );
+    expect(() =>
+      loadTable(target, 'dream_board_items', [itemRow({ text_style: 'bogus' })]),
+    ).toThrow(DreamImportError);
+    expect(() => loadTable(target, 'dream_board_items', [itemRow({ dream_id: 'sonho' })])).toThrow(
+      DreamImportError,
+    );
+    expect(() =>
+      loadTable(target, 'dream_board_items', [itemRow({ text: 'a'.repeat(281) })]),
+    ).toThrow(DreamImportError);
+
+    expect(() =>
+      loadTable(target, 'dream_links', [
+        {
+          id: '018f0000-0000-7000-8000-000000000323',
+          user_id: userId,
+          created_at: now,
+          updated_at: now,
+          deleted_at: null,
+          dream_id: '018f0000-0000-7000-8000-000000000321',
+          target_type: 'bogus',
+          target_id: 'alvo',
+          revision: 1,
+        },
+      ]),
+    ).toThrow(DreamImportError);
+
+    expect(dumpTable(target, 'dreams')).toEqual([]);
+    expect(dumpTable(target, 'dream_boards')).toEqual([]);
+    expect(dumpTable(target, 'dream_board_items')).toEqual([]);
+    expect(dumpTable(target, 'dream_links')).toEqual([]);
+  });
+
+  it('recusa dois principais no mesmo escopo na importação', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(target, 'Principais');
+    const row = (id: string, cupolaId: string | null, isMain: number) => ({
+      id,
+      user_id: userId,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      cupola_id: cupolaId,
+      name: 'Quadro',
+      is_main: isMain,
+      background: 'paper',
+      background_file_id: null,
+      layout_revision: 1,
+      position: 0,
+      revision: 1,
+    });
+
+    expect(() =>
+      loadTable(target, 'dream_boards', [
+        row('018f0000-0000-7000-8000-000000000330', null, 1),
+        row('018f0000-0000-7000-8000-000000000331', null, 1),
+      ]),
+    ).toThrow(DreamImportError);
+    expect(() =>
+      loadTable(target, 'dream_boards', [
+        row('018f0000-0000-7000-8000-000000000332', '018f0000-0000-7000-8000-00000000033a', 1),
+        row('018f0000-0000-7000-8000-000000000333', '018f0000-0000-7000-8000-00000000033a', 1),
+      ]),
+    ).toThrow(DreamImportError);
+    expect(dumpTable(target, 'dream_boards')).toEqual([]);
+  });
+
+  it('recusa item de sonho de outro escopo e descarta ligação órfã com aviso', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(target, 'Escopos');
+    const cupolaId = seedPersonalCupola(target, { userId, now });
+    const boardId = '018f0000-0000-7000-8000-000000000340';
+    const dreamId = '018f0000-0000-7000-8000-000000000341';
+    const goalId = '018f0000-0000-7000-8000-000000000342';
+
+    target.sqlite
+      .prepare(
+        `INSERT INTO dream_boards (id, user_id, created_at, updated_at, name, is_main, position)
+         VALUES (?, ?, ?, ?, 'Meu quadro', 1, 0)`,
+      )
+      .run(boardId, userId, now, now);
+    target.sqlite
+      .prepare(
+        `INSERT INTO dreams
+           (id, user_id, created_at, updated_at, cupola_id, title, horizon_kind, status, position,
+            revision)
+         VALUES (?, ?, ?, ?, ?, 'Sintra', 'someday', 'dreaming', 0, 1)`,
+      )
+      .run(dreamId, userId, now, now, cupolaId);
+    target.sqlite
+      .prepare(
+        `INSERT INTO dream_board_items
+           (id, user_id, created_at, updated_at, board_id, kind, dream_id)
+         VALUES (?, ?, ?, ?, ?, 'dream', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000343', userId, now, now, boardId, dreamId);
+
+    expect(() => settleDreamImport(target)).toThrow(DreamImportError);
+
+    target.sqlite
+      .prepare('UPDATE dream_board_items SET deleted_at = ? WHERE board_id = ?')
+      .run(now + 1, boardId);
+    target.sqlite
+      .prepare(
+        `INSERT INTO goals (id, user_id, created_at, updated_at, deleted_at, title, kind, start_day)
+         VALUES (?, ?, ?, ?, ?, 'Entrada', 'numeric', '2026-01-01')`,
+      )
+      .run(goalId, userId, now, now, now + 2);
+    target.sqlite
+      .prepare(
+        `INSERT INTO dream_links
+           (id, user_id, created_at, updated_at, dream_id, target_type, target_id, revision)
+         VALUES (?, ?, ?, ?, ?, 'goal', ?, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000344', userId, now, now, dreamId, goalId);
+
+    expect(settleDreamImport(target)).toEqual({ droppedLinks: 1 });
+    expect(dumpTable(target, 'dream_links')).toEqual([]);
     expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 

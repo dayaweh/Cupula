@@ -107,6 +107,10 @@ const CONTRACT_TABLES = [
   'travel_photos',
   'travel_places',
   'travel_companions',
+  'dream_boards',
+  'dreams',
+  'dream_board_items',
+  'dream_links',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -211,7 +215,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 16 });
+    expect(migrate(handle)).toEqual({ applied: 17 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -250,7 +254,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 14 });
+    expect(migrate(handle)).toEqual({ applied: 15 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     expect(handle.sqlite.prepare('SELECT name FROM tags WHERE id = ?').pluck().get(tagId)).toBe(
@@ -411,7 +415,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 12 });
+    expect(migrate(handle)).toEqual({ applied: 13 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     const expectedCounts: Record<string, number> = {
@@ -5454,7 +5458,7 @@ describe('migrate', () => {
         .get(newUserId),
     ).toBe(2);
 
-    expect(migrate(handle)).toEqual({ applied: 0 });
+    expect(migrate(handle)).toEqual({ applied: 1 });
     expect(countRows(handle, 'travel_checklist_templates')).toBe(6);
     expect(countRows(handle, 'travel_checklist_template_items')).toBe(27);
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
@@ -6594,6 +6598,1471 @@ describe('migrate', () => {
         now,
       ),
     ).not.toThrow();
+
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('aplica 0016 (Quadro dos Sonhos) sobre banco 0015 com dados de todas as áreas sem perder linha e sem criar quadro', () => {
+    applyMigrationsUpTo(handle, 16);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000005000';
+    const otherUserId = '018f0000-0000-7000-8000-000000005001';
+    const lifeAreaId = '018f0000-0000-7000-8000-000000005002';
+    const coverFileId = '018f0000-0000-7000-8000-000000005003';
+    const photoFileId = '018f0000-0000-7000-8000-000000005004';
+    const pageId = '018f0000-0000-7000-8000-000000005005';
+    const tagId = '018f0000-0000-7000-8000-000000005006';
+    const calendarId = '018f0000-0000-7000-8000-000000005007';
+    const eventId = '018f0000-0000-7000-8000-000000005008';
+    const taskId = '018f0000-0000-7000-8000-000000005009';
+    const routineId = '018f0000-0000-7000-8000-00000000500a';
+    const stepId = '018f0000-0000-7000-8000-00000000500b';
+    const habitId = '018f0000-0000-7000-8000-00000000500c';
+    const goalId = '018f0000-0000-7000-8000-00000000500d';
+    const accountId = '018f0000-0000-7000-8000-00000000500e';
+    const categoryId = '018f0000-0000-7000-8000-00000000500f';
+    const transactionId = '018f0000-0000-7000-8000-000000005010';
+    const projectId = '018f0000-0000-7000-8000-000000005011';
+    const milestoneId = '018f0000-0000-7000-8000-000000005012';
+    const personId = '018f0000-0000-7000-8000-000000005013';
+    const tripId = '018f0000-0000-7000-8000-000000005014';
+    const stopId = '018f0000-0000-7000-8000-000000005015';
+    const placeId = '018f0000-0000-7000-8000-000000005016';
+    const travelPhotoId = '018f0000-0000-7000-8000-000000005017';
+    const reminderId = '018f0000-0000-7000-8000-000000005018';
+    const worksheetId = '018f0000-0000-7000-8000-000000005019';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Sonhadora', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, deleted_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, ?, 'Excluída', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(otherUserId, now, now, now - 1);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Lar', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    const insertFile = handle.sqlite.prepare(
+      `INSERT INTO files
+         (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+       VALUES (?, ?, ?, ?, ?, ?, 'image/webp', 2048, ?)`,
+    );
+    insertFile.run(coverFileId, userId, now, now, 'capa', 'h-capa', 'capa.webp');
+    insertFile.run(photoFileId, userId, now, now, 'foto', 'h-foto', 'lisboa.webp');
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages
+           (id, user_id, created_at, updated_at, title, title_key, cover_file_id)
+         VALUES (?, ?, ?, ?, 'Casa de pedra', 'casa de pedra', ?)`,
+      )
+      .run(pageId, userId, now, now, coverFileId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text,
+            content_bytes, content_hash, revision)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto', 5, 'hash-1', 1)`,
+      )
+      .run(worksheetId, userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO attachments (id, user_id, created_at, updated_at, file_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000501a', userId, now, now, photoFileId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'Lar', 'lar')`,
+      )
+      .run(tagId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO taggings (id, user_id, created_at, updated_at, tag_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000501b', userId, now, now, tagId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id,
+            relation)
+         VALUES (?, ?, ?, ?, 'page', ?, 'tag', ?, 'related')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000501c', userId, now, now, pageId, tagId);
+
+    const cupolaId = seedPersonalCupola(handle, { userId, now });
+    const statusId = String(
+      handle.sqlite
+        .prepare('SELECT id FROM project_statuses WHERE cupola_id = ? ORDER BY position LIMIT 1')
+        .pluck()
+        .get(cupolaId),
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO projects
+           (id, user_id, created_at, updated_at, cupola_id, status_id, name, palette, page_id,
+            remind_enabled, manual_progress, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 'Reforma', 'amber', ?, 1, 40, 2)`,
+      )
+      .run(projectId, userId, now, now, cupolaId, statusId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO project_milestones
+           (id, user_id, created_at, updated_at, project_id, title, day, revision)
+         VALUES (?, ?, ?, ?, ?, 'Comprar tinta', '2026-12-01', 2)`,
+      )
+      .run(milestoneId, userId, now, now, projectId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, due_date, status, priority, position,
+            revision, due_key, priority_rank, project_id, milestone_id)
+         VALUES (?, ?, ?, ?, 'Orçamento', '2026-11-20', 'open', 'high', 0, 2, ?, 3, ?, ?)`,
+      )
+      .run(taskId, userId, now, now, now, projectId, milestoneId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO task_completions
+           (id, user_id, created_at, updated_at, task_id, occurrence_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000501d', userId, now, now, taskId, now, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'green')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone)
+         VALUES (?, ?, ?, ?, ?, 'Visita ao terreno', ?, ?, 'America/Sao_Paulo')`,
+      )
+      .run(eventId, userId, now, now, calendarId, now + 3_600_000, now + 7_200_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO event_exceptions
+           (id, user_id, created_at, updated_at, event_id, recurrence_at, kind, title)
+         VALUES (?, ?, ?, ?, ?, ?, 'override', 'Outro')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000501e', userId, now, now, eventId, now + 3_600_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routines
+           (id, user_id, created_at, updated_at, title, start_time, duration_minutes, days_of_week,
+            position)
+         VALUES (?, ?, ?, ?, 'Manhã', '07:00', 60, '1,2,3,4,5', 0)`,
+      )
+      .run(routineId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_steps (id, user_id, created_at, updated_at, routine_id, title, position)
+         VALUES (?, ?, ?, ?, ?, 'Alongar', 0)`,
+      )
+      .run(stepId, userId, now, now, routineId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_checks
+           (id, user_id, created_at, updated_at, routine_id, step_id, day, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?, '2026-11-16', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000501f', userId, now, now, routineId, stepId, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
+         VALUES (?, ?, ?, ?, 'Água', 'quantity', 'daily', '2026-01-01')`,
+      )
+      .run(habitId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habit_logs (id, user_id, created_at, updated_at, habit_id, day, value)
+         VALUES (?, ?, ?, ?, ?, '2026-11-16', 2.5)`,
+      )
+      .run('018f0000-0000-7000-8000-000000005020', userId, now, now, habitId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goals
+           (id, user_id, created_at, updated_at, title, life_area_id, kind, unit, start_value,
+            target_value, source, start_day, due_day, page_id, position, revision)
+         VALUES (?, ?, ?, ?, 'Juntar a entrada', ?, 'numeric', 'R$', 0, 50000, 'manual',
+                 '2026-01-01', '2027-12-31', ?, 0, 3)`,
+      )
+      .run(goalId, userId, now, now, lifeAreaId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_checkins (id, user_id, created_at, updated_at, goal_id, day, value, note)
+         VALUES (?, ?, ?, ?, ?, '2026-11-10', 2000, 'de manhã')`,
+      )
+      .run('018f0000-0000-7000-8000-000000005021', userId, now, now, goalId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_milestones
+           (id, user_id, created_at, updated_at, goal_id, title, due_day, done_at, position)
+         VALUES (?, ?, ?, ?, ?, 'Primeiro depósito', '2026-03-01', ?, 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000005022', userId, now, now, goalId, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_accounts
+           (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day,
+            color)
+         VALUES (?, ?, ?, ?, 'Poupança', 'savings', 0, '2026-01-01', '#5b7f6a')`,
+      )
+      .run(accountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_categories (id, user_id, created_at, updated_at, name, kind, color)
+         VALUES (?, ?, ?, ?, 'Casa', 'expense', '#8f9eb0')`,
+      )
+      .run(categoryId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_transactions
+           (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+            description, status, revision)
+         VALUES (?, ?, ?, ?, 'expense', '2026-11-15', 4200, ?, ?, 'Tinta', 'cleared', 2)`,
+      )
+      .run(transactionId, userId, now, now, accountId, categoryId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_finance_accounts (id, user_id, created_at, updated_at, goal_id, account_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000005023', userId, now, now, goalId, accountId);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO people (id, user_id, created_at, updated_at, name, name_key, page_id, revision)
+         VALUES (?, ?, ?, ?, 'Helena Prado', 'helena prado', ?, 2)`,
+      )
+      .run(personId, userId, now, now, pageId);
+    expect(ensureDefaultCircles(handle, { userId, now })).toHaveLength(4);
+    const circleId = String(
+      handle.sqlite
+        .prepare('SELECT id FROM circles WHERE user_id = ? ORDER BY position LIMIT 1')
+        .pluck()
+        .get(userId),
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO person_circles (id, user_id, created_at, updated_at, person_id, circle_id, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000005024', userId, now, now, personId, circleId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO person_interactions
+           (id, user_id, created_at, updated_at, person_id, kind, occurred_on, summary, revision)
+         VALUES (?, ?, ?, ?, ?, 'call', '2026-11-10', 'Falamos da casa', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000005025', userId, now, now, personId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO person_dates
+           (id, user_id, created_at, updated_at, person_id, label, month, day, year, yearly, revision)
+         VALUES (?, ?, ?, ?, ?, 'Aniversário', 11, 12, 1992, 1, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000005026', userId, now, now, personId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO person_emails
+           (id, user_id, created_at, updated_at, person_id, label, address, address_key, revision)
+         VALUES (?, ?, ?, ?, ?, 'Pessoal', 'helena@exemplo.com', 'helena@exemplo.com', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000005027', userId, now, now, personId);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO travel_trips
+           (id, user_id, created_at, updated_at, cupola_id, name, cover_file_id, life_area_id,
+            page_id, status, start_day, end_day, time_zone, goal_id, position, revision)
+         VALUES (?, ?, ?, ?, ?, 'Sintra 2027', ?, ?, ?, 'dream', NULL, NULL, 'Europe/Lisbon', ?,
+                 0, 3)`,
+      )
+      .run(tripId, userId, now, now, cupolaId, coverFileId, lifeAreaId, pageId, goalId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO travel_stops
+           (id, user_id, created_at, updated_at, trip_id, city, country, country_code, start_day,
+            end_day, time_zone, lat_e6, lon_e6, position, revision)
+         VALUES (?, ?, ?, ?, ?, 'Sintra', 'Portugal', 'PT', '2027-03-03', '2027-03-06',
+                 'Europe/Lisbon', 38800000, -9380000, 0, 2)`,
+      )
+      .run(stopId, userId, now, now, tripId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO travel_photos
+           (id, user_id, created_at, updated_at, trip_id, file_id, position, caption, taken_day, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 0, 'Palácio', '2027-03-04', 2)`,
+      )
+      .run(travelPhotoId, userId, now, now, tripId, photoFileId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO travel_places
+           (id, user_id, created_at, updated_at, name, city, country, country_code, lat_e6, lon_e6,
+            note, kind, trip_id, visited_day, revision)
+         VALUES (?, ?, ?, ?, 'Sintra', 'Sintra', 'Portugal', 'PT', 38800000, -9380000,
+                 'Quero voltar', 'visited', ?, '2027-03-04', 2)`,
+      )
+      .run(placeId, userId, now, now, tripId);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title,
+            due_at, status)
+         VALUES (?, ?, ?, ?, 'event', ?, ?, 'Visita', ?, 'pending')`,
+      )
+      .run(reminderId, userId, now, now, eventId, now + 3_600_000, now + 3_000_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts)
+         VALUES (?, ?, ?, ?, 'agenda.reminder_horizon', ?, 'pending', 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000005028', userId, now, now, now + 1000);
+
+    const populated = [
+      'users',
+      'life_areas',
+      'files',
+      'pages',
+      'page_contents',
+      'attachments',
+      'tags',
+      'taggings',
+      'links',
+      'cupolas',
+      'cupola_members',
+      'project_statuses',
+      'projects',
+      'project_milestones',
+      'tasks',
+      'task_completions',
+      'calendars',
+      'events',
+      'event_exceptions',
+      'routines',
+      'routine_steps',
+      'routine_checks',
+      'habits',
+      'habit_logs',
+      'goals',
+      'goal_checkins',
+      'goal_milestones',
+      'finance_accounts',
+      'finance_categories',
+      'finance_transactions',
+      'goal_finance_accounts',
+      'people',
+      'circles',
+      'person_circles',
+      'person_interactions',
+      'person_dates',
+      'person_emails',
+      'travel_trips',
+      'travel_stops',
+      'travel_photos',
+      'travel_places',
+      'reminders',
+      'jobs',
+    ];
+    const rowsBefore = new Map(
+      populated.map((table) => [
+        table,
+        handle.sqlite.prepare(`SELECT * FROM "${table}" ORDER BY id`).all(),
+      ]),
+    );
+    const tablesBefore = tableSqlMap(handle);
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrateUpTo(handle, 17)).toEqual({ applied: 1 });
+
+    for (const [table, rows] of rowsBefore) {
+      expect(handle.sqlite.prepare(`SELECT * FROM "${table}" ORDER BY id`).all(), table).toEqual(
+        rows,
+      );
+    }
+
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      expect(tablesAfter.get(name), name).toBe(sql);
+    }
+
+    for (const table of ['dream_boards', 'dreams', 'dream_board_items', 'dream_links']) {
+      expect(columnNames(handle, table), table).toEqual(
+        expect.arrayContaining(['id', 'user_id', 'created_at', 'updated_at', 'deleted_at']),
+      );
+      expect(countRows(handle, table), table).toBe(0);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect(migrate(handle)).toEqual({ applied: 0 });
+    expect(countRows(handle, 'dream_boards')).toBe(0);
+  });
+
+  it('quadro dos sonhos: os índices únicos recusam duplicata e liberam depois da exclusão lógica', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle, 'Únicos do sonho');
+    const otherUserId = insertUser(handle, 'Outra dona');
+    const cupolaId = '018f0000-0000-7000-8000-000000006000';
+    const otherCupolaId = '018f0000-0000-7000-8000-000000006001';
+    const pageId = '018f0000-0000-7000-8000-000000006002';
+    const otherPageId = '018f0000-0000-7000-8000-000000006003';
+
+    const insertCupola = handle.sqlite.prepare(
+      `INSERT INTO cupolas (id, user_id, created_at, updated_at, name, is_personal, revision)
+       VALUES (?, ?, ?, ?, ?, 0, 1)`,
+    );
+    insertCupola.run(cupolaId, userId, now, now, 'Casa');
+    insertCupola.run(otherCupolaId, userId, now, now, 'Família');
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Casa de pedra', 'casa de pedra')`,
+      )
+      .run(pageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Família', 'familia')`,
+      )
+      .run(otherPageId, userId, now, now);
+
+    const insertBoard = handle.sqlite.prepare(
+      `INSERT INTO dream_boards
+         (id, user_id, created_at, updated_at, cupola_id, name, is_main, background, position, revision)
+       VALUES (?, ?, ?, ?, ?, 'Meu quadro', ?, 'paper', 0, 1)`,
+    );
+    insertBoard.run('018f0000-0000-7000-8000-000000006010', userId, now, now, null, 1);
+    expect(() =>
+      insertBoard.run('018f0000-0000-7000-8000-000000006011', userId, now, now, null, 1),
+    ).toThrow(/UNIQUE/);
+    insertBoard.run('018f0000-0000-7000-8000-000000006011', userId, now, now, null, 0);
+    expect(() =>
+      insertBoard.run('018f0000-0000-7000-8000-000000006012', otherUserId, now, now, null, 1),
+    ).not.toThrow();
+    handle.sqlite
+      .prepare('UPDATE dream_boards SET deleted_at = ? WHERE id = ?')
+      .run(now + 1, '018f0000-0000-7000-8000-000000006010');
+    expect(() =>
+      insertBoard.run('018f0000-0000-7000-8000-000000006013', userId, now, now, null, 1),
+    ).not.toThrow();
+
+    insertBoard.run('018f0000-0000-7000-8000-000000006014', userId, now, now, cupolaId, 1);
+    expect(() =>
+      insertBoard.run('018f0000-0000-7000-8000-000000006015', userId, now, now, cupolaId, 1),
+    ).toThrow(/UNIQUE/);
+    insertBoard.run('018f0000-0000-7000-8000-000000006015', userId, now, now, cupolaId, 0);
+    expect(() =>
+      insertBoard.run('018f0000-0000-7000-8000-000000006016', userId, now, now, otherCupolaId, 1),
+    ).not.toThrow();
+
+    const insertDream = handle.sqlite.prepare(
+      `INSERT INTO dreams
+         (id, user_id, created_at, updated_at, cupola_id, title, horizon_kind, status, page_id,
+          position, revision)
+       VALUES (?, ?, ?, ?, ?, 'Casa de pedra', 'someday', 'dreaming', ?, 0, 1)`,
+    );
+    insertDream.run('018f0000-0000-7000-8000-000000006020', userId, now, now, null, pageId);
+    expect(() =>
+      insertDream.run('018f0000-0000-7000-8000-000000006021', userId, now, now, null, pageId),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertDream.run('018f0000-0000-7000-8000-000000006021', userId, now, now, null, null),
+    ).not.toThrow();
+    handle.sqlite
+      .prepare('UPDATE dreams SET deleted_at = ? WHERE id = ?')
+      .run(now + 2, '018f0000-0000-7000-8000-000000006020');
+    expect(() =>
+      insertDream.run('018f0000-0000-7000-8000-000000006022', userId, now, now, null, pageId),
+    ).not.toThrow();
+
+    const boardId = '018f0000-0000-7000-8000-000000006014';
+    const dreamId = '018f0000-0000-7000-8000-000000006021';
+    const insertItem = handle.sqlite.prepare(
+      `INSERT INTO dream_board_items
+         (id, user_id, created_at, updated_at, board_id, kind, dream_id, text, text_style,
+          mosaic_position, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 1)`,
+    );
+    insertItem.run(
+      '018f0000-0000-7000-8000-000000006030',
+      userId,
+      now,
+      now,
+      boardId,
+      'dream',
+      dreamId,
+    );
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000006031',
+        userId,
+        now,
+        now,
+        boardId,
+        'dream',
+        dreamId,
+      ),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite
+      .prepare('UPDATE dream_board_items SET deleted_at = ? WHERE id = ?')
+      .run(now + 3, '018f0000-0000-7000-8000-000000006030');
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000006031',
+        userId,
+        now,
+        now,
+        boardId,
+        'dream',
+        dreamId,
+      ),
+    ).not.toThrow();
+
+    const insertLink = handle.sqlite.prepare(
+      `INSERT INTO dream_links
+         (id, user_id, created_at, updated_at, dream_id, target_type, target_id, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+    );
+    insertLink.run(
+      '018f0000-0000-7000-8000-000000006040',
+      userId,
+      now,
+      now,
+      dreamId,
+      'goal',
+      '018f0000-0000-7000-8000-000000006041',
+    );
+    expect(() =>
+      insertLink.run(
+        '018f0000-0000-7000-8000-000000006042',
+        userId,
+        now,
+        now,
+        dreamId,
+        'goal',
+        '018f0000-0000-7000-8000-000000006041',
+      ),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertLink.run(
+        '018f0000-0000-7000-8000-000000006042',
+        userId,
+        now,
+        now,
+        dreamId,
+        'project',
+        '018f0000-0000-7000-8000-000000006041',
+      ),
+    ).not.toThrow();
+    handle.sqlite
+      .prepare('UPDATE dream_links SET deleted_at = ? WHERE id = ?')
+      .run(now + 4, '018f0000-0000-7000-8000-000000006040');
+    expect(() =>
+      insertLink.run(
+        '018f0000-0000-7000-8000-000000006043',
+        userId,
+        now,
+        now,
+        dreamId,
+        'goal',
+        '018f0000-0000-7000-8000-000000006041',
+      ),
+    ).not.toThrow();
+
+    expect(indexSql(handle, 'dream_boards_main_personal_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'dream_boards_main_personal_uq')).toContain(
+      '(`user_id`) WHERE "cupola_id" is null and "is_main" = 1 and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'dream_boards_main_cupola_uq')).toContain(
+      '(`cupola_id`) WHERE "cupola_id" is not null and "is_main" = 1 and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'dreams_page_uq')).toContain(
+      'WHERE "page_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'dream_board_items_uq')).toContain(
+      '(`board_id`,`dream_id`) WHERE "dream_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'dream_links_uq')).toContain(
+      '(`dream_id`,`target_type`,`target_id`) WHERE "deleted_at" is null',
+    );
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('quadro dos sonhos: as chaves estrangeiras recusam id inexistente e os CHECK recusam valor fora da faixa', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle, 'Chaves do sonho');
+    const missingId = '018f0000-0000-7000-8000-0000000070ff';
+    const cupolaId = '018f0000-0000-7000-8000-000000007000';
+    const fileId = '018f0000-0000-7000-8000-000000007001';
+    const thumbId = '018f0000-0000-7000-8000-000000007002';
+    const pageId = '018f0000-0000-7000-8000-000000007003';
+    const lifeAreaId = '018f0000-0000-7000-8000-000000007004';
+    const boardId = '018f0000-0000-7000-8000-000000007005';
+    const dreamId = '018f0000-0000-7000-8000-000000007006';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO cupolas (id, user_id, created_at, updated_at, name, is_personal, revision)
+         VALUES (?, ?, ?, ?, 'Casa', 0, 1)`,
+      )
+      .run(cupolaId, userId, now, now);
+    const insertFile = handle.sqlite.prepare(
+      `INSERT INTO files
+         (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+       VALUES (?, ?, ?, ?, ?, ?, 'image/webp', 1024, 'foto.webp')`,
+    );
+    insertFile.run(fileId, userId, now, now, 'k1', 'h1');
+    insertFile.run(thumbId, userId, now, now, 'k2', 'h2');
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Casa', 'casa')`,
+      )
+      .run(pageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Lar', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+
+    const insertBoard = handle.sqlite.prepare(
+      `INSERT INTO dream_boards
+         (id, user_id, created_at, updated_at, cupola_id, name, is_main, background,
+          background_file_id, background_thumb_file_id, layout_revision, position, revision)
+       VALUES (?, ?, ?, ?, ?, 'Meu quadro', ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    expect(() =>
+      insertBoard.run(
+        '018f0000-0000-7000-8000-000000007010',
+        userId,
+        now,
+        now,
+        null,
+        0,
+        'bogus',
+        null,
+        null,
+        1,
+        0,
+        1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBoard.run(
+        '018f0000-0000-7000-8000-000000007011',
+        userId,
+        now,
+        now,
+        null,
+        2,
+        'paper',
+        null,
+        null,
+        1,
+        0,
+        1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBoard.run(
+        '018f0000-0000-7000-8000-000000007012',
+        userId,
+        now,
+        now,
+        null,
+        0,
+        'image',
+        null,
+        null,
+        1,
+        0,
+        1,
+      ),
+    ).toThrow(/CHECK/);
+    insertBoard.run(boardId, userId, now, now, null, 0, 'paper', null, null, 5, 3, 2);
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT is_main, background, layout_revision, position, revision FROM dream_boards
+            WHERE id = ?`,
+        )
+        .get(boardId),
+    ).toEqual({
+      is_main: 0,
+      background: 'paper',
+      layout_revision: 5,
+      position: 3,
+      revision: 2,
+    });
+    insertBoard.run(
+      '018f0000-0000-7000-8000-000000007013',
+      userId,
+      now,
+      now,
+      cupolaId,
+      0,
+      'image',
+      fileId,
+      thumbId,
+      1,
+      0,
+      1,
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO dream_boards
+           (id, user_id, created_at, updated_at, name)
+         VALUES (?, ?, ?, ?, 'Padrão')`,
+      )
+      .run('018f0000-0000-7000-8000-000000007014', userId, now, now);
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT is_main, background, layout_revision, position, revision FROM dream_boards
+            WHERE id = ?`,
+        )
+        .get('018f0000-0000-7000-8000-000000007014'),
+    ).toEqual({
+      is_main: 0,
+      background: 'paper',
+      layout_revision: 1,
+      position: 0,
+      revision: 1,
+    });
+
+    const insertDream = handle.sqlite.prepare(
+      `INSERT INTO dreams
+         (id, user_id, created_at, updated_at, cupola_id, title, phrase, image_file_id,
+          image_thumb_file_id, image_source, credit_creator, credit_license, life_area_id,
+          horizon_kind, horizon_year, horizon_day, status, page_id, realized_day, realized_note,
+          realized_file_id, realized_thumb_file_id, position, revision)
+       VALUES (?, ?, ?, ?, ?, 'Casa de pedra', NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?,
+               ?, NULL, NULL, NULL, NULL, NULL, 0, 1)`,
+    );
+    expect(() =>
+      insertDream.run(
+        '018f0000-0000-7000-8000-000000007020',
+        userId,
+        now,
+        now,
+        null,
+        'year',
+        1999,
+        null,
+        'dreaming',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDream.run(
+        '018f0000-0000-7000-8000-000000007021',
+        userId,
+        now,
+        now,
+        null,
+        'year',
+        2201,
+        null,
+        'dreaming',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDream.run(
+        '018f0000-0000-7000-8000-000000007022',
+        userId,
+        now,
+        now,
+        null,
+        'someday',
+        2027,
+        null,
+        'dreaming',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDream.run(
+        '018f0000-0000-7000-8000-000000007023',
+        userId,
+        now,
+        now,
+        null,
+        'date',
+        null,
+        null,
+        'dreaming',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDream.run(
+        '018f0000-0000-7000-8000-000000007024',
+        userId,
+        now,
+        now,
+        null,
+        'date',
+        2027,
+        '2027-03-15',
+        'dreaming',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDream.run(
+        '018f0000-0000-7000-8000-000000007025',
+        userId,
+        now,
+        now,
+        null,
+        'bogus',
+        null,
+        null,
+        'dreaming',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDream.run(
+        '018f0000-0000-7000-8000-000000007026',
+        userId,
+        now,
+        now,
+        null,
+        'someday',
+        null,
+        null,
+        'bogus',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDream.run(
+        '018f0000-0000-7000-8000-000000007027',
+        userId,
+        now,
+        now,
+        null,
+        'someday',
+        null,
+        null,
+        'realized',
+      ),
+    ).toThrow(/CHECK/);
+    insertDream.run(dreamId, userId, now, now, null, 'year', 2027, null, 'dreaming');
+    expect(
+      handle.sqlite
+        .prepare('SELECT status, position, revision, horizon_year FROM dreams WHERE id = ?')
+        .get(dreamId),
+    ).toEqual({ status: 'dreaming', position: 0, revision: 1, horizon_year: 2027 });
+    handle.sqlite
+      .prepare(
+        `INSERT INTO dreams
+           (id, user_id, created_at, updated_at, title, horizon_kind, horizon_day, status,
+            realized_day, realized_note, position, revision)
+         VALUES (?, ?, ?, ?, 'Casa realizada', 'date', '2027-03-15', 'realized', '2026-11-20',
+                 'Foi lindo', 0, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000007028', userId, now, now);
+
+    const updateDream = handle.sqlite.prepare(
+      `UPDATE dreams SET image_file_id = ?, image_thumb_file_id = ?, image_source = ?,
+              credit_creator = ?, credit_license = ?, life_area_id = ?, page_id = ?,
+              realized_day = ?, realized_file_id = ?, realized_thumb_file_id = ?
+        WHERE id = ?`,
+    );
+    expect(() =>
+      updateDream.run(fileId, null, null, null, null, null, null, null, null, null, dreamId),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      updateDream.run(null, null, null, null, null, null, null, null, fileId, null, dreamId),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      updateDream.run(null, null, null, 'Autora', null, null, null, null, null, null, dreamId),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      updateDream.run(null, null, 'upload', 'Autora', null, null, null, null, null, null, dreamId),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      updateDream.run(null, null, null, null, 'by-nc', null, null, null, null, null, dreamId),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      updateDream.run(
+        fileId,
+        thumbId,
+        'openverse',
+        'Autora',
+        'by',
+        null,
+        null,
+        null,
+        null,
+        null,
+        dreamId,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      updateDream.run(fileId, thumbId, null, null, null, null, null, null, null, null, dreamId),
+    ).not.toThrow();
+    expect(() =>
+      updateDream.run(
+        null,
+        null,
+        null,
+        null,
+        null,
+        lifeAreaId,
+        pageId,
+        '2026-11-20',
+        fileId,
+        thumbId,
+        dreamId,
+      ),
+    ).not.toThrow();
+
+    const insertItem = handle.sqlite.prepare(
+      `INSERT INTO dream_board_items
+         (id, user_id, created_at, updated_at, board_id, kind, dream_id, text, text_style,
+          image_file_id, image_thumb_file_id, image_source, credit_creator, credit_license, x, y,
+          width, height, rotation, z, mosaic_position, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007030',
+        userId,
+        now,
+        now,
+        boardId,
+        'bogus',
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007031',
+        userId,
+        now,
+        now,
+        boardId,
+        'dream',
+        dreamId,
+        'Frase no sonho',
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007032',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        'Frase',
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007033',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        'Frase',
+        'bogus',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007034',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        '',
+        'phrase',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007035',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        'a'.repeat(281),
+        'phrase',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007036',
+        userId,
+        now,
+        now,
+        boardId,
+        'image',
+        null,
+        null,
+        null,
+        fileId,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007037',
+        userId,
+        now,
+        now,
+        boardId,
+        'image',
+        null,
+        null,
+        null,
+        fileId,
+        thumbId,
+        'upload',
+        'Autora',
+        null,
+        0,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007038',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        'Frase',
+        'phrase',
+        null,
+        null,
+        null,
+        null,
+        null,
+        20001,
+        0,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-000000007039',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        'Frase',
+        'phrase',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        -20001,
+        240,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-00000000703a',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        'Frase',
+        'phrase',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        39,
+        180,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-00000000703b',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        'Frase',
+        'phrase',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        4001,
+        0,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertItem.run(
+        '018f0000-0000-7000-8000-00000000703c',
+        userId,
+        now,
+        now,
+        boardId,
+        'text',
+        null,
+        'Frase',
+        'phrase',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        0,
+        240,
+        180,
+        181,
+        0,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    insertItem.run(
+      '018f0000-0000-7000-8000-00000000703d',
+      userId,
+      now,
+      now,
+      boardId,
+      'dream',
+      dreamId,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      -20000,
+      20000,
+      40,
+      4000,
+      -180,
+      3,
+      1,
+    );
+    insertItem.run(
+      '018f0000-0000-7000-8000-00000000703e',
+      userId,
+      now,
+      now,
+      boardId,
+      'text',
+      null,
+      '2027 é o ano da casa',
+      'title',
+      null,
+      null,
+      null,
+      null,
+      null,
+      0,
+      0,
+      240,
+      180,
+      8,
+      0,
+      2,
+    );
+    insertItem.run(
+      '018f0000-0000-7000-8000-00000000703f',
+      userId,
+      now,
+      now,
+      boardId,
+      'image',
+      null,
+      null,
+      null,
+      fileId,
+      thumbId,
+      'openverse',
+      'Autora',
+      'by-sa',
+      0,
+      0,
+      240,
+      180,
+      0,
+      0,
+      3,
+    );
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT x, y, width, height, rotation, z, mosaic_position, revision
+             FROM dream_board_items WHERE id = ?`,
+        )
+        .get('018f0000-0000-7000-8000-00000000703d'),
+    ).toEqual({
+      x: -20000,
+      y: 20000,
+      width: 40,
+      height: 4000,
+      rotation: -180,
+      z: 3,
+      mosaic_position: 1,
+      revision: 1,
+    });
+
+    const insertLink = handle.sqlite.prepare(
+      `INSERT INTO dream_links
+         (id, user_id, created_at, updated_at, dream_id, target_type, target_id, revision)
+       VALUES (?, ?, ?, ?, ?, ?, '018f0000-0000-7000-8000-0000000070fe', 1)`,
+    );
+    expect(() =>
+      insertLink.run('018f0000-0000-7000-8000-000000007040', userId, now, now, dreamId, 'bogus'),
+    ).toThrow(/CHECK/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO dream_boards
+             (id, user_id, created_at, updated_at, cupola_id, name)
+           VALUES (?, ?, ?, ?, ?, 'Órfão')`,
+        )
+        .run('018f0000-0000-7000-8000-000000007050', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO dream_boards
+             (id, user_id, created_at, updated_at, background_file_id, name)
+           VALUES (?, ?, ?, ?, ?, 'Órfão')`,
+        )
+        .run('018f0000-0000-7000-8000-000000007051', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO dream_boards
+             (id, user_id, created_at, updated_at, background_thumb_file_id, name)
+           VALUES (?, ?, ?, ?, ?, 'Órfão')`,
+        )
+        .run('018f0000-0000-7000-8000-000000007052', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    const insertDreamKey = handle.sqlite.prepare(
+      `INSERT INTO dreams
+         (id, user_id, created_at, updated_at, cupola_id, title, image_file_id, image_thumb_file_id,
+          life_area_id, horizon_kind, page_id, realized_file_id, realized_thumb_file_id)
+       VALUES (?, ?, ?, ?, ?, 'Órfão', ?, ?, ?, 'someday', ?, ?, ?)`,
+    );
+    for (const [index, keys] of [
+      [0, [missingId, null, null, null, null, null, null]],
+      [1, [null, missingId, thumbId, null, null, null, null]],
+      [2, [null, fileId, missingId, null, null, null, null]],
+      [3, [null, null, null, missingId, null, null, null]],
+      [4, [null, null, null, null, missingId, null, null]],
+      [5, [null, null, null, null, null, missingId, thumbId]],
+      [6, [null, null, null, null, null, fileId, missingId]],
+    ] as const) {
+      expect(
+        () =>
+          insertDreamKey.run(
+            `018f0000-0000-7000-8000-00000000706${index}`,
+            userId,
+            now,
+            now,
+            ...keys,
+          ),
+        String(index),
+      ).toThrow(/FOREIGN KEY/);
+    }
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO dream_board_items
+             (id, user_id, created_at, updated_at, board_id, kind, text, text_style)
+           VALUES (?, ?, ?, ?, ?, 'text', 'Frase', 'phrase')`,
+        )
+        .run('018f0000-0000-7000-8000-000000007070', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO dream_board_items
+             (id, user_id, created_at, updated_at, board_id, kind, dream_id)
+           VALUES (?, ?, ?, ?, ?, 'dream', ?)`,
+        )
+        .run('018f0000-0000-7000-8000-000000007071', userId, now, now, boardId, missingId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO dream_board_items
+             (id, user_id, created_at, updated_at, board_id, kind, image_file_id, image_thumb_file_id)
+           VALUES (?, ?, ?, ?, ?, 'image', ?, ?)`,
+        )
+        .run('018f0000-0000-7000-8000-000000007072', userId, now, now, boardId, missingId, thumbId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO dream_board_items
+             (id, user_id, created_at, updated_at, board_id, kind, image_file_id, image_thumb_file_id)
+           VALUES (?, ?, ?, ?, ?, 'image', ?, ?)`,
+        )
+        .run('018f0000-0000-7000-8000-000000007073', userId, now, now, boardId, fileId, missingId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO dream_links
+             (id, user_id, created_at, updated_at, dream_id, target_type, target_id, revision)
+           VALUES (?, ?, ?, ?, ?, 'goal', 'alvo', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000007074', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
 
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });

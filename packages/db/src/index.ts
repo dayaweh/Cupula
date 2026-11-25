@@ -23,10 +23,13 @@ export { searchIndex } from './search.ts';
 export { tagNameKey } from './tag-name.ts';
 export type { SearchDocument, SearchHit, SearchQuery, SearchRef } from './search.ts';
 export {
+  DreamImportError,
+  DREAM_IMPORT_TABLES,
   dumpTable,
   listTables,
   loadTable,
   recalculateTravelChecklistCounts,
+  settleDreamImport,
   UnknownTableError,
 } from './export.ts';
 export type { SqlValue, TableRow } from './export.ts';
