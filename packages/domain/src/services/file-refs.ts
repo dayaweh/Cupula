@@ -3,6 +3,9 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import {
   attachments,
   customFieldValues,
+  dreamBoardItems,
+  dreamBoards,
+  dreams,
   noteDbRows,
   noteTemplates,
   pageContents,
@@ -76,6 +79,44 @@ export function fileHasLiveReference(db: CupulaDatabase, fileId: string): boolea
       .select({ n: total })
       .from(travelTrips)
       .where(and(eq(travelTrips.coverFileId, fileId), isNull(travelTrips.deletedAt)))
+      .get(),
+    db
+      .select({ n: total })
+      .from(dreams)
+      .where(
+        and(
+          or(
+            eq(dreams.imageFileId, fileId),
+            eq(dreams.imageThumbFileId, fileId),
+            eq(dreams.realizedFileId, fileId),
+            eq(dreams.realizedThumbFileId, fileId),
+          ),
+          isNull(dreams.deletedAt),
+        ),
+      )
+      .get(),
+    db
+      .select({ n: total })
+      .from(dreamBoards)
+      .where(
+        and(
+          or(
+            eq(dreamBoards.backgroundFileId, fileId),
+            eq(dreamBoards.backgroundThumbFileId, fileId),
+          ),
+          isNull(dreamBoards.deletedAt),
+        ),
+      )
+      .get(),
+    db
+      .select({ n: total })
+      .from(dreamBoardItems)
+      .where(
+        and(
+          or(eq(dreamBoardItems.imageFileId, fileId), eq(dreamBoardItems.imageThumbFileId, fileId)),
+          isNull(dreamBoardItems.deletedAt),
+        ),
+      )
       .get(),
   ];
   return checks.some((row) => (row?.n ?? 0) > 0);
