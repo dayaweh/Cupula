@@ -1,0 +1,3602 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Quadro dos Sonhos · Cúpula</title>
+    <meta
+      name="description"
+      content="Protótipo estático do Quadro dos Sonhos: área livre, fundos, mosaico, detalhe, realizados, seletor de imagem, cartão da Início e exportar."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-sonhos" viewBox="0 0 24 24">
+          <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />
+          <path d="M17 3.5v3.5" />
+          <path d="M15.25 5.25h3.5" />
+        </symbol>
+        <symbol id="i-mais" viewBox="0 0 24 24">
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </symbol>
+        <symbol id="i-frase" viewBox="0 0 24 24">
+          <path d="M4.5 6.5h15" />
+          <path d="M4.5 12h11" />
+          <path d="M4.5 17.5h7" />
+        </symbol>
+        <symbol id="i-imagem" viewBox="0 0 24 24">
+          <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+          <circle cx="9" cy="10.5" r="1.6" />
+          <path d="M4.5 17 10 12l3.5 3 3-2.5 3 3.5" />
+        </symbol>
+        <symbol id="i-aviao" viewBox="0 0 24 24">
+          <path d="M20.5 3.5 3.5 10.5l6.5 2.5 2.5 6.5z" />
+          <path d="M10 13 20.5 3.5" />
+        </symbol>
+        <symbol id="i-fundo" viewBox="0 0 24 24">
+          <path d="M12 4 3.5 8.5 12 13l8.5-4.5z" />
+          <path d="M3.5 12.5 12 17l8.5-4.5" />
+          <path d="M3.5 16.5 12 21l8.5-4.5" />
+        </symbol>
+        <symbol id="i-exportar" viewBox="0 0 24 24">
+          <path d="M12 4v10" />
+          <path d="M8 10.5 12 14.5l4-4" />
+          <path d="M5 19.5h14" />
+        </symbol>
+        <symbol id="i-desfazer" viewBox="0 0 24 24">
+          <path d="M9 7 4 12l5 5" />
+          <path d="M4 12h9.5a6 6 0 0 1 6 6v1" />
+        </symbol>
+        <symbol id="i-refazer" viewBox="0 0 24 24">
+          <path d="M15 7l5 5-5 5" />
+          <path d="M20 12h-9.5a6 6 0 0 0-6 6v1" />
+        </symbol>
+        <symbol id="i-mosaico" viewBox="0 0 24 24">
+          <rect x="4" y="4" width="7" height="7" rx="1.5" />
+          <rect x="13" y="4" width="7" height="7" rx="1.5" />
+          <rect x="4" y="13" width="7" height="7" rx="1.5" />
+          <rect x="13" y="13" width="7" height="7" rx="1.5" />
+        </symbol>
+        <symbol id="i-livre" viewBox="0 0 24 24">
+          <path d="M12 3v18" />
+          <path d="M3 12h18" />
+          <path d="m9 6 3-3 3 3" />
+          <path d="m9 18 3 3 3-3" />
+          <path d="m6 9-3 3 3 3" />
+          <path d="m18 9 3 3-3 3" />
+        </symbol>
+        <symbol id="i-seta-baixo" viewBox="0 0 24 24">
+          <path d="m7 10 5 5 5-5" />
+        </symbol>
+        <symbol id="i-seta-esq" viewBox="0 0 24 24">
+          <path d="M20 12H4" />
+          <path d="M10 6l-6 6 6 6" />
+        </symbol>
+        <symbol id="i-abrir" viewBox="0 0 24 24">
+          <path d="M8 16 16 8" />
+          <path d="M9.5 8H16v6.5" />
+        </symbol>
+        <symbol id="i-lixo" viewBox="0 0 24 24">
+          <path d="M5 7.5h14" />
+          <path d="M9.5 7.5V5h5v2.5" />
+          <path d="M7 7.5 8 20h8l1-12.5" />
+          <path d="M10.5 11v5.5" />
+          <path d="M13.5 11v5.5" />
+        </symbol>
+        <symbol id="i-frente" viewBox="0 0 24 24">
+          <rect x="8" y="8" width="11" height="11" rx="2" />
+          <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+          <path d="M13.5 11v5" />
+          <path d="m11 13.5 2.5-2.5 2.5 2.5" />
+        </symbol>
+        <symbol id="i-tras" viewBox="0 0 24 24">
+          <rect x="5" y="5" width="11" height="11" rx="2" />
+          <path d="M8 16v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2" />
+          <path d="M13.5 13V8" />
+          <path d="m11 10.5 2.5 2.5 2.5-2.5" />
+        </symbol>
+        <symbol id="i-girar" viewBox="0 0 24 24">
+          <path d="M20 12a8 8 0 1 1-2.3-5.6" />
+          <path d="M20 4.5v4h-4" />
+        </symbol>
+        <symbol id="i-estrela" viewBox="0 0 24 24">
+          <path d="M12 3.5 13.8 9l5.7.6-4.3 3.8 1.2 5.6L12 16.1 7.6 19l1.2-5.6L4.5 9.6 10.2 9z" />
+        </symbol>
+        <symbol id="i-busca" viewBox="0 0 24 24">
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="m15.5 15.5 5 5" />
+        </symbol>
+        <symbol id="i-nota" viewBox="0 0 24 24">
+          <path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" />
+          <path d="M14.5 3.5V8H19" />
+          <path d="M9 13h6" />
+          <path d="M9 16.5h4" />
+        </symbol>
+        <symbol id="i-meta" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8" />
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 12h.01" />
+        </symbol>
+        <symbol id="i-voltar" viewBox="0 0 24 24">
+          <path d="M4 12a8 8 0 1 0 2.3-5.6" />
+          <path d="M4 4.5v4h4" />
+        </symbol>
+        <symbol id="i-x" viewBox="0 0 24 24">
+          <path d="m6 6 12 12" />
+          <path d="m18 6-12 12" />
+        </symbol>
+        <symbol id="i-pontos" viewBox="0 0 24 24">
+          <circle cx="12" cy="5.5" r="1.2" />
+          <circle cx="12" cy="12" r="1.2" />
+          <circle cx="12" cy="18.5" r="1.2" />
+        </symbol>
+        <symbol id="i-cima" viewBox="0 0 24 24">
+          <path d="M12 19V5" />
+          <path d="m6 11 6-6 6 6" />
+        </symbol>
+        <symbol id="i-baixo" viewBox="0 0 24 24">
+          <path d="M12 5v14" />
+          <path d="m6 13 6 6 6-6" />
+        </symbol>
+        <symbol id="i-topo" viewBox="0 0 24 24">
+          <path d="M5 4.5h14" />
+          <path d="M12 20V9" />
+          <path d="m6 15 6-6 6 6" />
+        </symbol>
+        <symbol id="i-fim" viewBox="0 0 24 24">
+          <path d="M5 19.5h14" />
+          <path d="M12 4v11" />
+          <path d="m6 9 6 6 6-6" />
+        </symbol>
+        <symbol id="i-tirar" viewBox="0 0 24 24">
+          <path d="M14 4.5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
+          <path d="M14 9 20.5 2.5" />
+          <path d="M15 2.5h5.5V8" />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 24 24">
+          <path d="m5 12.5 4.5 4.5L19 7" />
+        </symbol>
+        <symbol id="i-computador" viewBox="0 0 24 24">
+          <rect x="3.5" y="5" width="17" height="11" rx="2" />
+          <path d="M9 20h6" />
+          <path d="M12 16v4" />
+        </symbol>
+        <symbol id="i-pasta" viewBox="0 0 24 24">
+          <path
+            d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.2h8A1.5 1.5 0 0 1 20.5 9.7v7.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"
+          />
+        </symbol>
+
+        <symbol id="cena-casa" viewBox="0 0 480 320">
+          <rect class="c-ceu" width="480" height="320" />
+          <circle class="c-sol" cx="366" cy="92" r="34" />
+          <path class="c-nuvem" d="M44 84c14-14 36-14 48 0 12-6 28-2 32 8H36c2-4 4-6 8-8z" />
+          <rect class="c-mar" y="206" width="480" height="114" />
+          <path
+            class="c-mar-alto"
+            d="M0 204c60-8 104 4 156 0s96-10 150-4 116 10 174 2v16c-56 6-108-2-160-4s-118 8-172 4-96-8-148 0z"
+          />
+          <path
+            class="c-serra-fundo"
+            d="M0 190c46-22 92-26 134-14 36 10 58 22 92 18 34-4 54-18 86-16 48 3 86 18 168 6v44c-70 10-110-2-158-6-46-4-70 10-108 12-46 2-78-14-124-8-30 4-56 10-90 6z"
+          />
+          <path class="c-penhasco" d="M296 264c22-38 46-58 78-64 26-4 44 6 60 18l46 20v82H286z" />
+          <g class="c-casa">
+            <path class="c-telhado" d="M320 214 372 184l52 30z" />
+            <rect class="c-parede" x="330" y="214" width="84" height="52" />
+            <rect class="c-pedra" x="340" y="224" width="14" height="9" rx="2" />
+            <rect class="c-pedra" x="360" y="222" width="12" height="8" rx="2" />
+            <rect class="c-pedra" x="378" y="226" width="16" height="9" rx="2" />
+            <rect class="c-pedra" x="394" y="222" width="12" height="8" rx="2" />
+            <rect class="c-pedra" x="344" y="240" width="12" height="8" rx="2" />
+            <rect class="c-pedra" x="384" y="240" width="18" height="8" rx="2" />
+            <rect class="c-porta" x="362" y="240" width="18" height="26" rx="1" />
+            <rect class="c-janela" x="340" y="238" width="14" height="14" rx="2" />
+            <rect class="c-janela" x="390" y="238" width="14" height="14" rx="2" />
+            <rect class="c-chamine" x="398" y="188" width="9" height="20" />
+          </g>
+          <path
+            class="c-grama"
+            d="M0 276c40-12 78-8 116-2 42 6 80 0 120-4 44-4 86 2 128 6 42 4 80 2 116-4v48H0z"
+          />
+          <path
+            class="c-grama-2"
+            d="M0 296c54-8 96 0 148 2 54 2 96-8 150-6 60 2 112 10 182 4v24H0z"
+          />
+          <circle class="c-flor" cx="132" cy="284" r="4" />
+          <circle class="c-flor" cx="148" cy="292" r="3" />
+          <circle class="c-flor" cx="228" cy="288" r="3.5" />
+        </symbol>
+
+        <symbol id="cena-farol" viewBox="0 0 480 320">
+          <rect class="c-ceu-quente" width="480" height="320" />
+          <circle class="c-sol" cx="120" cy="104" r="40" />
+          <path class="c-nuvem" d="M188 66c16-14 38-12 50 2 12-6 30-2 34 10h-88c0-4 2-8 4-12z" />
+          <rect class="c-mar" y="186" width="480" height="134" />
+          <path class="c-mar-luz" d="M40 218h132M70 236h84M24 254h64M176 270h96" />
+          <path class="c-falesia" d="M252 320V196c20-18 44-26 72-22 34 5 56 24 74 40l82 26v80z" />
+          <g class="c-farol">
+            <path class="c-farol-corpo" d="M356 104h34l10 96h-54z" />
+            <path class="c-farol-faixa" d="M354 118h38l2 18h-42z" />
+            <path class="c-farol-faixa" d="M351 154h44l2 18h-48z" />
+            <rect class="c-farol-luz" x="352" y="88" width="42" height="18" rx="3" />
+            <path class="c-farol-teto" d="M348 88 373 70l25 18z" />
+            <rect class="c-farol-porta" x="366" y="176" width="14" height="24" rx="2" />
+          </g>
+          <path class="c-feixe" d="M352 96 262 62l8 26 82 20z" />
+          <path class="c-feixe" d="M394 96 474 66l-6 26-72 18z" />
+          <path class="c-grama-farol" d="M250 306c30-18 64-26 100-24s74 12 130 20v18H250z" />
+          <path class="c-ave" d="M92 140c8-7 16-7 24 0M132 118c7-6 14-6 21 0" />
+        </symbol>
+
+        <symbol id="cena-aurora" viewBox="0 0 480 320">
+          <rect class="c-noite" width="480" height="320" />
+          <g class="c-estrelas">
+            <circle cx="42" cy="46" r="1.4" />
+            <circle cx="96" cy="82" r="1" />
+            <circle cx="142" cy="34" r="1.2" />
+            <circle cx="196" cy="62" r="1" />
+            <circle cx="238" cy="28" r="1.4" />
+            <circle cx="284" cy="70" r="1" />
+            <circle cx="330" cy="40" r="1.2" />
+            <circle cx="388" cy="26" r="1" />
+            <circle cx="430" cy="58" r="1.4" />
+            <circle cx="64" cy="128" r="1" />
+            <circle cx="168" cy="112" r="1.2" />
+            <circle cx="312" cy="118" r="1" />
+            <circle cx="452" cy="112" r="1.2" />
+          </g>
+          <path
+            class="c-aurora-a"
+            d="M0 0c46 52 102 62 166 36 50-20 90-16 130 12 24 16 46 24 74 22V0z"
+          />
+          <path class="c-aurora-b" d="M196 0c22 30 56 38 96 24 44-14 82-4 106 14V0z" />
+          <circle class="c-lua" cx="392" cy="66" r="18" />
+          <path
+            class="c-montanha-fundo"
+            d="M0 208 74 128l52 66 46-52 62 74 56-58 58 66 46-34 86 60v70H0z"
+          />
+          <path
+            class="c-montanha"
+            d="M0 250 56 196l48 34 40-28 54 40 50-46 58 48 52-32 62 42 60-26v72H0z"
+          />
+          <rect class="c-lago" y="268" width="480" height="52" />
+          <path class="c-reflexo" d="M150 280h180M180 292h120M210 304h60" />
+        </symbol>
+
+        <symbol id="cena-atelie" viewBox="0 0 480 320">
+          <rect class="c-parede" width="480" height="320" />
+          <rect class="c-piso" y="238" width="480" height="82" />
+          <g class="c-janela">
+            <rect class="c-moldura" x="96" y="48" width="222" height="160" rx="4" />
+            <rect class="c-vidro" x="108" y="60" width="198" height="136" />
+            <path
+              class="c-vidro-serra"
+              d="M108 166c30-22 54-24 78-8 20 13 42 15 66 2 18-10 36-10 54-2v12H108z"
+            />
+            <rect class="c-vidro-mar" x="108" y="176" width="198" height="20" />
+            <circle class="c-vidro-sol" cx="272" cy="92" r="18" />
+            <path class="c-moldura-v" d="M207 60v136" />
+            <path class="c-moldura-h" d="M108 128h198" />
+          </g>
+          <g class="c-mesa">
+            <rect x="64" y="212" width="250" height="12" rx="3" />
+            <rect x="84" y="224" width="10" height="58" />
+            <rect x="284" y="224" width="10" height="58" />
+          </g>
+          <g class="c-vaso">
+            <path d="M300 196h34l-6 22h-22z" />
+            <path class="c-folha" d="M312 196c-16-22-14-40 4-54 8 18 6 36-4 54z" />
+            <path class="c-folha" d="M324 196c4-26 16-38 34-40-4 20-16 34-34 40z" />
+            <path class="c-folha" d="M318 196c-2-18-12-28-26-30 2 16 10 26 26 30z" />
+          </g>
+          <g class="c-cadeira">
+            <path d="M370 258v-76" />
+            <path d="M370 214h46" />
+            <path d="M410 214v44" />
+            <path d="M362 258h88" />
+          </g>
+          <path class="c-luz" d="M108 128 340 238 78 238z" />
+        </symbol>
+
+        <symbol id="cena-vela" viewBox="0 0 480 320">
+          <rect class="c-ceu-quente" width="480" height="320" />
+          <circle class="c-sol" cx="132" cy="96" r="38" />
+          <path class="c-nuvem" d="M300 70c14-14 38-12 50 2 12-4 26 0 30 10h-86c0-6 2-10 6-12z" />
+          <rect class="c-mar" y="180" width="480" height="140" />
+          <path class="c-mar-luz" d="M40 210h120M74 230h72M30 250h60M350 220h84M372 240h52" />
+          <path
+            class="c-serra-fundo"
+            d="M0 180c60-16 108-12 150-2 46 10 86 10 130 2 70-12 132-8 200 4v18H0z"
+          />
+          <g class="c-barco">
+            <path class="c-casco" d="M182 250h128l-16 22H198z" />
+            <path class="c-mastro" d="M250 112v138" />
+            <path class="c-vela-a" d="M246 124c40 30 58 68 60 104h-60z" />
+            <path class="c-vela-b" d="M242 146c-30 26-44 54-46 82h46z" />
+            <path class="c-bandeira" d="M252 112h24l-8 8 8 8h-24z" />
+          </g>
+          <path class="c-ave" d="M356 96c8-7 16-7 24 0M388 116c7-6 14-6 21 0" />
+        </symbol>
+
+        <symbol id="cena-corrida" viewBox="0 0 480 320">
+          <rect class="c-ceu-quente" width="480" height="320" />
+          <circle class="c-sol" cx="382" cy="86" r="32" />
+          <rect class="c-mar" y="150" width="480" height="40" />
+          <path
+            class="c-serra-fundo"
+            d="M0 168c54-22 104-24 148-8 52 18 96 16 152 2 62-16 118-14 180 2v30H0z"
+          />
+          <path
+            class="c-grama"
+            d="M0 196c70-12 132-8 190 4 64 12 128 10 192-4 42-10 76-8 98-4v128H0z"
+          />
+          <path
+            class="c-estrada"
+            d="M150 320c58-76 118-124 210-152l34 22c-104 30-166 82-212 142z"
+          />
+          <path class="c-estrada-linha" d="M194 320c46-58 96-98 158-124" />
+          <g class="c-marco">
+            <rect x="330" y="206" width="6" height="46" />
+            <rect x="306" y="188" width="54" height="30" rx="3" />
+            <path class="c-marco-texto" d="M316 206h9M331 206h9M346 206h9" />
+          </g>
+          <g class="c-corredor">
+            <circle cx="256" cy="236" r="8" />
+            <path d="M256 244v26l-14 22M256 270l14 22M242 254l-18 8M270 254l20-4" />
+          </g>
+          <g class="c-corredor c-corredor--dois">
+            <circle cx="292" cy="246" r="7" />
+            <path d="M292 253v22l-12 20M292 275l13 20M278 262l-16 6M306 262l18-2" />
+          </g>
+        </symbol>
+
+        <symbol id="cena-lavanda" viewBox="0 0 300 380">
+          <rect class="c-papel" width="300" height="380" />
+          <path class="c-fita" d="M-12 22 58 2l14 24-70 22z" />
+          <path class="c-fita" d="M312 352 242 372l-14-24 70-22z" />
+          <g class="c-lavanda">
+            <path class="c-haste" d="M150 336c-2-84 4-146 16-206" />
+            <path class="c-haste" d="M150 336c-8-72-26-124-52-174" />
+            <path class="c-haste" d="M150 336c8-66 28-118 58-162" />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="162"
+              cy="132"
+              rx="5"
+              ry="9"
+              transform="rotate(-12 162 132)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="170"
+              cy="112"
+              rx="5"
+              ry="9"
+              transform="rotate(-16 170 112)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="176"
+              cy="92"
+              rx="4.5"
+              ry="8"
+              transform="rotate(-20 176 92)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="154"
+              cy="150"
+              rx="5"
+              ry="9"
+              transform="rotate(10 154 150)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="158"
+              cy="170"
+              rx="4.5"
+              ry="8"
+              transform="rotate(14 158 170)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="104"
+              cy="186"
+              rx="5"
+              ry="9"
+              transform="rotate(24 104 186)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="92"
+              cy="170"
+              rx="5"
+              ry="9"
+              transform="rotate(30 92 170)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="82"
+              cy="152"
+              rx="4.5"
+              ry="8"
+              transform="rotate(36 82 152)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="196"
+              cy="200"
+              rx="5"
+              ry="9"
+              transform="rotate(-28 196 200)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="204"
+              cy="180"
+              rx="4.5"
+              ry="8"
+              transform="rotate(-32 204 180)"
+            />
+            <ellipse
+              class="c-flor-lavanda"
+              cx="210"
+              cy="160"
+              rx="4"
+              ry="7"
+              transform="rotate(-36 210 160)"
+            />
+            <path class="c-folha-lavanda" d="M150 268c-24-6-38-20-42-40 20 2 34 16 42 40z" />
+            <path class="c-folha-lavanda" d="M150 290c22-8 34-22 36-42-18 4-30 18-36 42z" />
+          </g>
+        </symbol>
+
+        <symbol id="cena-nevoa" viewBox="0 0 900 560">
+          <rect class="c-ceu-lavanda" width="900" height="560" />
+          <circle class="c-sol" cx="690" cy="124" r="56" />
+          <path
+            class="c-nevoa-longe"
+            d="M0 300c120-70 220-96 320-70s160 90 260 76 180-70 320-56v310H0z"
+          />
+          <path
+            class="c-nevoa-media"
+            d="M0 380c120-60 230-70 330-40s170 70 280 56 200-56 290-34v198H0z"
+          />
+          <path
+            class="c-nevoa-faixa"
+            d="M0 352c160 22 320-14 470 4s290 6 430-10v40c-150 16-300 10-450-2S140 388 0 400z"
+          />
+          <path class="c-nevoa-perto" d="M0 476c140-26 260-20 380-2s310 20 520-14v100H0z" />
+          <path class="c-ave" d="M180 180c8-7 16-7 24 0M220 158c7-6 14-6 21 0" />
+        </symbol>
+
+        <symbol id="cena-usuario" viewBox="0 0 900 560">
+          <rect class="c-foto-ceu" width="900" height="560" />
+          <circle class="c-sol" cx="700" cy="140" r="62" />
+          <path class="c-nuvem" d="M150 130c26-24 66-22 86 2 22-8 48-2 56 16H138c2-8 6-14 12-18z" />
+          <path class="c-nuvem" d="M540 94c20-18 50-16 68 2 18-6 38 0 44 12H530c2-6 6-10 10-14z" />
+          <rect class="c-foto-mar" y="300" width="900" height="260" />
+          <path class="c-foto-mar-luz" d="M480 360h300M520 392h210M430 424h150M560 456h240" />
+          <path
+            class="c-foto-serra"
+            d="M0 300c90-40 170-30 250 0s160 30 250 0 250-20 400 10v250H0z"
+          />
+          <path
+            class="c-foto-falesia"
+            d="M0 560V386c60-50 140-70 220-60 80 11 130 50 180 90l120 60v84z"
+          />
+          <path
+            class="c-foto-grama"
+            d="M0 512c80-30 160-24 240-6s170 20 260 0 240-26 400 0v54H0z"
+          />
+          <path class="c-ave" d="M260 196c9-8 18-8 27 0M308 174c8-7 16-7 24 0" />
+        </symbol>
+
+        <symbol id="ceu-estrelas" viewBox="0 0 600 400">
+          <g class="c-estrelas">
+            <circle cx="42" cy="58" r="1.6" />
+            <circle cx="86" cy="112" r="1.1" />
+            <circle cx="128" cy="42" r="1.3" />
+            <circle cx="174" cy="92" r="1" />
+            <circle cx="214" cy="30" r="1.5" />
+            <circle cx="262" cy="124" r="1.1" />
+            <circle cx="306" cy="54" r="1.3" />
+            <circle cx="352" cy="96" r="1" />
+            <circle cx="398" cy="36" r="1.6" />
+            <circle cx="446" cy="128" r="1.1" />
+            <circle cx="494" cy="66" r="1.3" />
+            <circle cx="546" cy="108" r="1" />
+            <circle cx="28" cy="196" r="1.2" />
+            <circle cx="112" cy="238" r="1" />
+            <circle cx="198" cy="192" r="1.4" />
+            <circle cx="284" cy="246" r="1" />
+            <circle cx="372" cy="200" r="1.2" />
+            <circle cx="462" cy="252" r="1" />
+            <circle cx="552" cy="196" r="1.4" />
+            <circle cx="64" cy="318" r="1.1" />
+            <circle cx="154" cy="342" r="1.3" />
+            <circle cx="252" cy="312" r="1" />
+            <circle cx="350" cy="352" r="1.2" />
+            <circle cx="452" cy="322" r="1" />
+            <circle cx="540" cy="356" r="1.3" />
+          </g>
+          <path class="c-estrela-guia" d="M470 54v20M460 64h20" />
+          <circle class="c-lua" cx="474" cy="64" r="26" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="pagina">
+      <header class="abertura">
+        <h1>
+          <svg class="icone icone--g" aria-hidden="true" focusable="false">
+            <use href="#i-sonhos" />
+          </svg>
+          O Quadro dos Sonhos
+        </h1>
+        <p class="abertura__linha">
+          O mural pessoal da Cúpula, em papel, lavanda e fotos coladas. Esta prancha mostra as oito
+          telas da fase 9 para o dono aprovar antes da construção da F3 e da F5.
+        </p>
+        <p class="abertura__dados num">
+          Pista P · 25/11/2026 · 8 telas · claro e escuro · 1280 e 360 px
+        </p>
+        <nav class="indice" aria-label="Telas desta prancha">
+          <a href="#amostra-01">Área livre</a>
+          <a href="#amostra-03">Fundos</a>
+          <a href="#amostra-04">Mosaico</a>
+          <a href="#amostra-07">Detalhe</a>
+          <a href="#amostra-09">Realizados</a>
+          <a href="#amostra-10">Imagem</a>
+          <a href="#amostra-11">Início</a>
+          <a href="#amostra-14">Exportar</a>
+        </nav>
+      </header>
+
+      <main id="principal">
+        <div class="pranchas">
+          <figure class="amostra amostra--desktop" id="amostra-01">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">01</span>
+              <span class="amostra__nome">Área livre</span>
+              <span class="amostra__meta">claro · 1280 px</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--quadro">
+                <div class="barra-quadro">
+                  <div class="barra-quadro__esq">
+                    <button
+                      class="quadro-seletor"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                    >
+                      <span class="quadro-seletor__selo">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-mosaico" />
+                        </svg>
+                      </span>
+                      <span class="quadro-seletor__nome">Meu quadro</span>
+                      <span class="selo-principal">Principal</span>
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-seta-baixo" />
+                      </svg>
+                    </button>
+                    <span class="divisor" aria-hidden="true"></span>
+                    <nav class="alternancia" aria-label="Visão do quadro">
+                      <a href="#amostra-01" aria-current="page">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-livre" />
+                        </svg>
+                        Área livre
+                      </a>
+                      <a href="#amostra-04">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-mosaico" />
+                        </svg>
+                        Mosaico
+                      </a>
+                    </nav>
+                  </div>
+                  <div class="barra-quadro__dir">
+                    <button class="btn btn--p" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-mais" />
+                      </svg>
+                      Novo sonho
+                    </button>
+                    <a class="btn-ferramenta" href="#amostra-03">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-fundo" />
+                      </svg>
+                      Fundo
+                    </a>
+                    <a class="btn-ferramenta" href="#amostra-14">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-exportar" />
+                      </svg>
+                      Exportar
+                    </a>
+                    <span class="divisor" aria-hidden="true"></span>
+                    <button class="btn-ferramenta" type="button" title="Desfazer (Ctrl+Z)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-desfazer" />
+                      </svg>
+                      Desfazer
+                    </button>
+                    <button class="btn-ferramenta" type="button" title="Refazer (Ctrl+Shift+Z)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-refazer" />
+                      </svg>
+                      Refazer
+                    </button>
+                  </div>
+                </div>
+                <div class="barra-quadro__faixa">
+                  <div class="faixa__esq">
+                    <button class="btn-faixa" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-frase" />
+                      </svg>
+                      Adicionar frase
+                    </button>
+                    <button class="btn-faixa" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-imagem" />
+                      </svg>
+                      Adicionar imagem
+                    </button>
+                    <button class="btn-faixa" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Trazer de Viagens
+                    </button>
+                  </div>
+                  <div class="faixa__dir">
+                    <a class="link-mosaico" href="#amostra-04">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-mosaico" />
+                      </svg>
+                      Ver como mosaico
+                    </a>
+                    <span class="divisor" aria-hidden="true"></span>
+                    <div class="zoom" role="group" aria-label="Zoom da área livre">
+                      <button type="button" aria-label="Diminuir zoom">
+                        <span aria-hidden="true">−</span>
+                      </button>
+                      <span class="num">100%</span>
+                      <button type="button" aria-label="Aumentar zoom">
+                        <span aria-hidden="true">+</span>
+                      </button>
+                    </div>
+                    <button class="link-discreto" type="button">Ajustar à tela</button>
+                  </div>
+                </div>
+
+                <div
+                  class="mural"
+                  role="region"
+                  aria-label="Área livre: 6 sonhos, 2 frases e 1 imagem"
+                >
+                  <div
+                    class="mural__item mural__titulo"
+                    style="--x: 96px; --y: 46px; --w: 340px; --giro: -1.5deg; --z: 2"
+                  >
+                    <p>2027 é o ano<br /><span class="marca-texto">da casa</span></p>
+                  </div>
+
+                  <p
+                    class="mural__item mural__frase"
+                    style="--x: 102px; --y: 178px; --w: 250px; --giro: 1.2deg; --z: 1"
+                  >
+                    Menos pressa, mais mar.
+                  </p>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 508px; --y: 38px; --w: 204px; --giro: 4.5deg; --z: 2"
+                    aria-label="Morar perto de um farol, sonho, sonhando, 2029"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-farol" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Morar perto de um farol</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2029</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 748px; --y: 54px; --w: 216px; --giro: -6.5deg; --z: 1"
+                    aria-label="Ver a aurora na Patagônia, sonho, sonhando, 2028"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-aurora" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Ver a aurora na Patagônia</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2028</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 1006px; --y: 34px; --w: 198px; --giro: 7deg; --z: 2"
+                    aria-label="Um ateliê com janela grande, sonho, sonhando, algum dia"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-atelie" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Um ateliê com janela grande</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Trabalho</span><span aria-hidden="true">·</span
+                        ><span>Algum dia</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <div class="mini-barra" role="toolbar" aria-label="Cartão selecionado">
+                    <button type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-frente" />
+                      </svg>
+                      Trazer para frente
+                    </button>
+                    <button type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-tras" />
+                      </svg>
+                      Enviar para trás
+                    </button>
+                    <button type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-lixo" />
+                      </svg>
+                      Apagar
+                    </button>
+                    <a href="#amostra-07">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-abrir" />
+                      </svg>
+                      Abrir
+                    </a>
+                  </div>
+
+                  <article
+                    class="sonho sonho--selecionado"
+                    tabindex="0"
+                    style="--x: 118px; --y: 390px; --w: 256px; --giro: -3.5deg; --z: 4"
+                    aria-label="Casa de pedra com vista para o mar, sonho, a caminho, meta 40%, 2027"
+                  >
+                    <span class="selo-status">a caminho</span>
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-casa" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Casa de pedra com vista para o mar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lar</span><span aria-hidden="true">·</span
+                        ><span class="num">2027</span>
+                      </p>
+                      <p class="sonho__progresso">
+                        <span class="sonho__trilho" aria-hidden="true"
+                          ><span style="--v: 40%"></span></span
+                        ><span class="num">meta 40%</span>
+                      </p>
+                    </div>
+                    <span class="alca alca--nw" aria-hidden="true"></span>
+                    <span class="alca alca--ne" aria-hidden="true"></span>
+                    <span class="alca alca--sw" aria-hidden="true"></span>
+                    <span class="alca alca--se" aria-hidden="true"></span>
+                    <span class="alca-giro" aria-hidden="true">
+                      <span class="alca-giro__linha"></span>
+                      <svg class="icone icone--p" focusable="false">
+                        <use href="#i-girar" />
+                      </svg>
+                    </span>
+                  </article>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 470px; --y: 340px; --w: 198px; --giro: -8deg; --z: 3"
+                    aria-label="Aprender a velejar, sonho, sonhando, 2026"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-vela" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Aprender a velejar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lazer</span><span aria-hidden="true">·</span
+                        ><span class="num">2026</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <figure
+                    class="mural__item mural__imagem"
+                    style="--x: 706px; --y: 348px; --w: 176px; --giro: 3.5deg; --z: 1"
+                  >
+                    <svg viewBox="0 0 300 380" aria-hidden="true" focusable="false">
+                      <use href="#cena-lavanda" />
+                    </svg>
+                    <figcaption class="so-leitor">
+                      Imagem decorativa: ramo de lavanda prensado
+                    </figcaption>
+                  </figure>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 946px; --y: 352px; --w: 224px; --giro: 2.5deg; --z: 2"
+                    aria-label="Correr a meia maratona de Florianópolis, sonho, sonhando, 15 mar 2027"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-corrida" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Correr a meia maratona de Florianópolis</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Saúde</span><span aria-hidden="true">·</span
+                        ><span class="num">15 mar 2027</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <p class="mural__conta">6 sonhos · 2 frases · 1 imagem</p>
+                </div>
+                <p class="so-leitor" role="status">
+                  Cartão “Casa de pedra com vista para o mar” selecionado, com 4 alças de
+                  redimensionar e 1 de girar. Mini-barra: trazer para frente, enviar para trás,
+                  apagar e abrir.
+                </p>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Cartões como fotos coladas: giro de −8° a 8°, sombra de duas camadas e papel em volta.
+              O cartão selecionado mostra as alças e a mini-barra em espaço de tela, sem girar com o
+              item.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-02">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">02</span>
+              <span class="amostra__nome">Área livre no escuro</span>
+              <span class="amostra__meta">escuro · 1280 px</span>
+            </figcaption>
+            <div class="palco" data-tema="escuro">
+              <div class="tela tela--quadro">
+                <div class="barra-quadro">
+                  <div class="barra-quadro__esq">
+                    <button
+                      class="quadro-seletor"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                    >
+                      <span class="quadro-seletor__selo">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-mosaico" />
+                        </svg>
+                      </span>
+                      <span class="quadro-seletor__nome">Meu quadro</span>
+                      <span class="selo-principal">Principal</span>
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-seta-baixo" />
+                      </svg>
+                    </button>
+                    <span class="divisor" aria-hidden="true"></span>
+                    <nav class="alternancia" aria-label="Visão do quadro">
+                      <a href="#amostra-02" aria-current="page">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-livre" />
+                        </svg>
+                        Área livre
+                      </a>
+                      <a href="#amostra-05">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-mosaico" />
+                        </svg>
+                        Mosaico
+                      </a>
+                    </nav>
+                  </div>
+                  <div class="barra-quadro__dir">
+                    <button class="btn btn--p" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-mais" />
+                      </svg>
+                      Novo sonho
+                    </button>
+                    <a class="btn-ferramenta" href="#amostra-03">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-fundo" />
+                      </svg>
+                      Fundo
+                    </a>
+                    <a class="btn-ferramenta" href="#amostra-14">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-exportar" />
+                      </svg>
+                      Exportar
+                    </a>
+                    <span class="divisor" aria-hidden="true"></span>
+                    <button class="btn-ferramenta" type="button" title="Desfazer (Ctrl+Z)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-desfazer" />
+                      </svg>
+                      Desfazer
+                    </button>
+                    <button class="btn-ferramenta" type="button" title="Refazer (Ctrl+Shift+Z)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-refazer" />
+                      </svg>
+                      Refazer
+                    </button>
+                  </div>
+                </div>
+                <div class="barra-quadro__faixa">
+                  <div class="faixa__esq">
+                    <button class="btn-faixa" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-frase" />
+                      </svg>
+                      Adicionar frase
+                    </button>
+                    <button class="btn-faixa" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-imagem" />
+                      </svg>
+                      Adicionar imagem
+                    </button>
+                    <button class="btn-faixa" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-aviao" />
+                      </svg>
+                      Trazer de Viagens
+                    </button>
+                  </div>
+                  <div class="faixa__dir">
+                    <a class="link-mosaico" href="#amostra-05">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-mosaico" />
+                      </svg>
+                      Ver como mosaico
+                    </a>
+                    <span class="divisor" aria-hidden="true"></span>
+                    <div class="zoom" role="group" aria-label="Zoom da área livre">
+                      <button type="button" aria-label="Diminuir zoom">
+                        <span aria-hidden="true">−</span>
+                      </button>
+                      <span class="num">100%</span>
+                      <button type="button" aria-label="Aumentar zoom">
+                        <span aria-hidden="true">+</span>
+                      </button>
+                    </div>
+                    <button class="link-discreto" type="button">Ajustar à tela</button>
+                  </div>
+                </div>
+
+                <div
+                  class="mural"
+                  role="region"
+                  aria-label="Área livre: 6 sonhos, 2 frases e 1 imagem"
+                >
+                  <div
+                    class="mural__item mural__titulo"
+                    style="--x: 96px; --y: 46px; --w: 340px; --giro: -1.5deg; --z: 2"
+                  >
+                    <p>2027 é o ano<br /><span class="marca-texto">da casa</span></p>
+                  </div>
+
+                  <p
+                    class="mural__item mural__frase"
+                    style="--x: 102px; --y: 178px; --w: 250px; --giro: 1.2deg; --z: 1"
+                  >
+                    Menos pressa, mais mar.
+                  </p>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 508px; --y: 38px; --w: 204px; --giro: 4.5deg; --z: 2"
+                    aria-label="Morar perto de um farol, sonho, sonhando, 2029"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-farol" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Morar perto de um farol</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2029</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 748px; --y: 54px; --w: 216px; --giro: -6.5deg; --z: 1"
+                    aria-label="Ver a aurora na Patagônia, sonho, sonhando, 2028"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-aurora" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Ver a aurora na Patagônia</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2028</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 1006px; --y: 34px; --w: 198px; --giro: 7deg; --z: 2"
+                    aria-label="Um ateliê com janela grande, sonho, sonhando, algum dia"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-atelie" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Um ateliê com janela grande</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Trabalho</span><span aria-hidden="true">·</span
+                        ><span>Algum dia</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <div class="mini-barra" role="toolbar" aria-label="Cartão selecionado">
+                    <button type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-frente" />
+                      </svg>
+                      Trazer para frente
+                    </button>
+                    <button type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-tras" />
+                      </svg>
+                      Enviar para trás
+                    </button>
+                    <button type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-lixo" />
+                      </svg>
+                      Apagar
+                    </button>
+                    <a href="#amostra-08">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-abrir" />
+                      </svg>
+                      Abrir
+                    </a>
+                  </div>
+
+                  <article
+                    class="sonho sonho--selecionado"
+                    tabindex="0"
+                    style="--x: 118px; --y: 390px; --w: 256px; --giro: -3.5deg; --z: 4"
+                    aria-label="Casa de pedra com vista para o mar, sonho, a caminho, meta 40%, 2027"
+                  >
+                    <span class="selo-status">a caminho</span>
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-casa" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Casa de pedra com vista para o mar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lar</span><span aria-hidden="true">·</span
+                        ><span class="num">2027</span>
+                      </p>
+                      <p class="sonho__progresso">
+                        <span class="sonho__trilho" aria-hidden="true"
+                          ><span style="--v: 40%"></span></span
+                        ><span class="num">meta 40%</span>
+                      </p>
+                    </div>
+                    <span class="alca alca--nw" aria-hidden="true"></span>
+                    <span class="alca alca--ne" aria-hidden="true"></span>
+                    <span class="alca alca--sw" aria-hidden="true"></span>
+                    <span class="alca alca--se" aria-hidden="true"></span>
+                    <span class="alca-giro" aria-hidden="true">
+                      <span class="alca-giro__linha"></span>
+                      <svg class="icone icone--p" focusable="false">
+                        <use href="#i-girar" />
+                      </svg>
+                    </span>
+                  </article>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 470px; --y: 340px; --w: 198px; --giro: -8deg; --z: 3"
+                    aria-label="Aprender a velejar, sonho, sonhando, 2026"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-vela" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Aprender a velejar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lazer</span><span aria-hidden="true">·</span
+                        ><span class="num">2026</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <figure
+                    class="mural__item mural__imagem"
+                    style="--x: 706px; --y: 348px; --w: 176px; --giro: 3.5deg; --z: 1"
+                  >
+                    <svg viewBox="0 0 300 380" aria-hidden="true" focusable="false">
+                      <use href="#cena-lavanda" />
+                    </svg>
+                    <figcaption class="so-leitor">
+                      Imagem decorativa: ramo de lavanda prensado
+                    </figcaption>
+                  </figure>
+
+                  <article
+                    class="sonho"
+                    tabindex="0"
+                    style="--x: 946px; --y: 352px; --w: 224px; --giro: 2.5deg; --z: 2"
+                    aria-label="Correr a meia maratona de Florianópolis, sonho, sonhando, 15 mar 2027"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-corrida" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Correr a meia maratona de Florianópolis</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Saúde</span><span aria-hidden="true">·</span
+                        ><span class="num">15 mar 2027</span>
+                      </p>
+                    </div>
+                  </article>
+
+                  <p class="mural__conta">6 sonhos · 2 frases · 1 imagem</p>
+                </div>
+                <p class="so-leitor" role="status">
+                  Cartão “Casa de pedra com vista para o mar” selecionado, com 4 alças de
+                  redimensionar e 1 de girar.
+                </p>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              O escuro troca a luz, não o desenho: as superfícies sobem, a lavanda vira tinta clara
+              e o grão fica branco. Nenhuma cor é invertida à mão.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-03">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">03</span>
+              <span class="amostra__nome">Fundos do quadro</span>
+              <span class="amostra__meta">claro · 4 prontos + sua imagem</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--fundos">
+                <div class="barra-simples">
+                  <a class="voltar" href="#amostra-01">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta-esq" />
+                    </svg>
+                    Quadro
+                  </a>
+                  <span class="barra-simples__nome">Fundo do quadro</span>
+                  <span class="barra-simples__dir">
+                    <span class="barra-simples__meta">Aplicado a “Meu quadro”</span>
+                    <button class="btn btn--p" type="button">Aplicar</button>
+                  </span>
+                </div>
+                <div class="fundos">
+                  <div class="fundos__grade">
+                    <div class="fundo-opcao">
+                      <div class="fundo-opcao__miniatura fundo-papel">
+                        <span class="fundo-opcao__cartao" style="--g: -3deg"></span>
+                        <span
+                          class="fundo-opcao__cartao fundo-opcao__cartao--2"
+                          style="--g: 4deg"
+                        ></span>
+                      </div>
+                      <div class="fundo-opcao__legenda">
+                        <strong>Papel</strong>
+                        <span>O grão do Ateliê, cream quente.</span>
+                      </div>
+                    </div>
+                    <div class="fundo-opcao">
+                      <div class="fundo-opcao__miniatura fundo-lavanda">
+                        <span class="fundo-opcao__cartao" style="--g: 3deg"></span>
+                        <span
+                          class="fundo-opcao__cartao fundo-opcao__cartao--2"
+                          style="--g: -4deg"
+                        ></span>
+                      </div>
+                      <div class="fundo-opcao__legenda">
+                        <strong>Lavanda</strong>
+                        <span>Lavanda › rosa › pêssego, do Jardim.</span>
+                      </div>
+                    </div>
+                    <div class="fundo-opcao">
+                      <div class="fundo-opcao__miniatura fundo-noite">
+                        <svg
+                          class="ceu-estrelas"
+                          viewBox="0 0 600 400"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <use href="#ceu-estrelas" />
+                        </svg>
+                        <span class="fundo-opcao__cartao" style="--g: -2deg"></span>
+                        <span
+                          class="fundo-opcao__cartao fundo-opcao__cartao--2"
+                          style="--g: 3deg"
+                        ></span>
+                      </div>
+                      <div class="fundo-opcao__legenda">
+                        <strong>Céu da noite</strong>
+                        <span>Estrelas em SVG estático, sem imagem.</span>
+                      </div>
+                    </div>
+                    <div class="fundo-opcao">
+                      <div class="fundo-opcao__miniatura fundo-nevoa">
+                        <svg
+                          viewBox="0 0 900 560"
+                          preserveAspectRatio="xMidYMid slice"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <use href="#cena-nevoa" />
+                        </svg>
+                        <span class="fundo-opcao__cartao" style="--g: 2deg"></span>
+                        <span
+                          class="fundo-opcao__cartao fundo-opcao__cartao--2"
+                          style="--g: -3deg"
+                        ></span>
+                      </div>
+                      <div class="fundo-opcao__legenda">
+                        <strong>Névoa</strong>
+                        <span>A paisagem em camadas, do Névoa.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="fundo-usuario">
+                    <div class="fundo-usuario__palco">
+                      <svg
+                        viewBox="0 0 900 560"
+                        preserveAspectRatio="xMidYMid slice"
+                        role="img"
+                        aria-label="Foto de uma costa com falésias, o mar calmo e o sol baixo"
+                      >
+                        <use href="#cena-usuario" />
+                      </svg>
+                      <span class="veu-contraste" aria-hidden="true"></span>
+                      <article
+                        class="sonho sonho--demonstracao"
+                        style="--x: 58px; --y: 44px; --w: 230px; --giro: -3deg; --z: 2"
+                        tabindex="0"
+                        aria-label="Casa de pedra com vista para o mar, sonho, a caminho, meta 40%, 2027"
+                      >
+                        <span class="selo-status">a caminho</span>
+                        <div class="sonho__foto">
+                          <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                            <use href="#cena-casa" />
+                          </svg>
+                        </div>
+                        <div class="sonho__corpo">
+                          <h3 class="sonho__titulo">Casa de pedra com vista para o mar</h3>
+                          <p class="sonho__linha">
+                            <span class="sonho__area">Lar</span><span aria-hidden="true">·</span
+                            ><span class="num">2027</span>
+                          </p>
+                          <p class="sonho__progresso">
+                            <span class="sonho__trilho" aria-hidden="true"
+                              ><span style="--v: 40%"></span></span
+                            ><span class="num">meta 40%</span>
+                          </p>
+                        </div>
+                      </article>
+                      <p class="fundo-usuario__frase">O texto continua legível sobre o véu.</p>
+                    </div>
+                    <div class="fundo-usuario__texto">
+                      <h3>Sua imagem</h3>
+                      <p>
+                        A foto escolhida vira o fundo do quadro. Um véu de contraste cobre a imagem
+                        e garante a leitura dos cartões.
+                      </p>
+                      <dl class="fundo-usuario__medidas">
+                        <div>
+                          <dt>Véu calculado</dt>
+                          <dd class="num">0,55</dd>
+                        </div>
+                        <div>
+                          <dt>Faixa do véu</dt>
+                          <dd class="num">0,35 a 0,70</dd>
+                        </div>
+                        <div>
+                          <dt>Alvo de contraste</dt>
+                          <dd class="num">4,5:1</dd>
+                        </div>
+                      </dl>
+                      <p class="fundo-usuario__nota">
+                        O navegador mede a luminância média da miniatura e sobe o véu até o texto
+                        dos cartões passar em AA. A exportação leva o fundo e o véu juntos.
+                      </p>
+                      <div class="fundo-usuario__acoes">
+                        <button class="btn btn--calmo btn--p" type="button">
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-imagem" />
+                          </svg>
+                          Trocar imagem
+                        </button>
+                        <span class="fundo-usuario__arquivo num">costa-2026.jpg</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Os quatro prontos são CSS e SVG do bundle. “Sua imagem” mostra o véu em 0,55 e o texto
+              do cartão por cima, para julgar a leitura.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-04">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">04</span>
+              <span class="amostra__nome">Mosaico</span>
+              <span class="amostra__meta">claro · 1280 px · 4 colunas</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--mosaico">
+                <div class="barra-quadro">
+                  <div class="barra-quadro__esq">
+                    <button
+                      class="quadro-seletor"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                    >
+                      <span class="quadro-seletor__selo">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-mosaico" />
+                        </svg>
+                      </span>
+                      <span class="quadro-seletor__nome">Meu quadro</span>
+                      <span class="selo-principal">Principal</span>
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-seta-baixo" />
+                      </svg>
+                    </button>
+                    <span class="divisor" aria-hidden="true"></span>
+                    <nav class="alternancia" aria-label="Visão do quadro">
+                      <a href="#amostra-01">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-livre" />
+                        </svg>
+                        Área livre
+                      </a>
+                      <a href="#amostra-04" aria-current="page">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-mosaico" />
+                        </svg>
+                        Mosaico
+                      </a>
+                    </nav>
+                  </div>
+                  <div class="barra-quadro__dir">
+                    <button class="btn btn--p" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-mais" />
+                      </svg>
+                      Novo sonho
+                    </button>
+                    <a class="btn-ferramenta" href="#amostra-03">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-fundo" />
+                      </svg>
+                      Fundo
+                    </a>
+                    <a class="btn-ferramenta" href="#amostra-14">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-exportar" />
+                      </svg>
+                      Exportar
+                    </a>
+                  </div>
+                </div>
+                <div class="faixa-mosaico">
+                  <span
+                    ><strong class="num">9</strong> itens ·
+                    <strong class="num">6</strong> sonhos</span
+                  >
+                  <span class="faixa-mosaico__dica">
+                    Arraste para reordenar ou use o menu do cartão com
+                    <b>Mover para…</b>
+                  </span>
+                  <span class="num">4 colunas</span>
+                </div>
+                <div class="mosaico">
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Casa de pedra com vista para o mar, sonho, a caminho, meta 40%, 2027"
+                  >
+                    <span class="selo-status">a caminho</span>
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-casa" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Casa de pedra com vista para o mar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lar</span><span aria-hidden="true">·</span
+                        ><span class="num">2027</span>
+                      </p>
+                      <p class="sonho__progresso">
+                        <span class="sonho__trilho" aria-hidden="true"
+                          ><span style="--v: 40%"></span></span
+                        ><span class="num">meta 40%</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Casa de pedra com vista para o mar"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <div class="item-mosaico item-mosaico--titulo">
+                    <p>2027 é o ano<br /><span class="marca-texto">da casa</span></p>
+                  </div>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Morar perto de um farol, sonho, sonhando, 2029"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-farol" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Morar perto de um farol</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2029</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Morar perto de um farol"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <p class="item-mosaico item-mosaico--frase">Menos pressa, mais mar.</p>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Ver a aurora na Patagônia, sonho, sonhando, 2028"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-aurora" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Ver a aurora na Patagônia</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2028</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="true"
+                      aria-label="Ações de Ver a aurora na Patagônia"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                    <div
+                      class="menu-cartao"
+                      role="menu"
+                      aria-label="Ações de Ver a aurora na Patagônia"
+                    >
+                      <button role="menuitem" type="button">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-abrir" />
+                        </svg>
+                        Abrir
+                      </button>
+                      <button role="menuitem" type="button">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-baixo" />
+                        </svg>
+                        Mover para…
+                      </button>
+                      <button role="menuitem" type="button">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-tirar" />
+                        </svg>
+                        Tirar do quadro
+                      </button>
+                      <button role="menuitem" type="button">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-lixo" />
+                        </svg>
+                        Apagar
+                      </button>
+                    </div>
+                  </article>
+
+                  <figure class="item-mosaico item-mosaico--imagem">
+                    <svg viewBox="0 0 300 380" aria-hidden="true" focusable="false">
+                      <use href="#cena-lavanda" />
+                    </svg>
+                    <figcaption class="so-leitor">
+                      Imagem decorativa: ramo de lavanda prensado
+                    </figcaption>
+                  </figure>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Um ateliê com janela grande, sonho, sonhando, algum dia"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-atelie" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Um ateliê com janela grande</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Trabalho</span><span aria-hidden="true">·</span
+                        ><span>Algum dia</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Um ateliê com janela grande"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Aprender a velejar, sonho, sonhando, 2026"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-vela" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Aprender a velejar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lazer</span><span aria-hidden="true">·</span
+                        ><span class="num">2026</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Aprender a velejar"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Correr a meia maratona de Florianópolis, sonho, sonhando, 15 mar 2027"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-corrida" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Correr a meia maratona de Florianópolis</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Saúde</span><span aria-hidden="true">·</span
+                        ><span class="num">15 mar 2027</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Correr a meia maratona de Florianópolis"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+                </div>
+                <p class="mosaico__fim">Fim do quadro · 9 itens</p>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Quatro colunas de 289 px. Cada cartão é focável, tem o menu de ações e o
+              <span class="mono">aria-label</span> completo; o menu aberto mostra os quatro itens.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-05">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">05</span>
+              <span class="amostra__nome">Mosaico no escuro</span>
+              <span class="amostra__meta">escuro · 1280 px · 4 colunas</span>
+            </figcaption>
+            <div class="palco" data-tema="escuro">
+              <div class="tela tela--mosaico">
+                <div class="barra-quadro">
+                  <div class="barra-quadro__esq">
+                    <button
+                      class="quadro-seletor"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                    >
+                      <span class="quadro-seletor__selo">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-mosaico" />
+                        </svg>
+                      </span>
+                      <span class="quadro-seletor__nome">Meu quadro</span>
+                      <span class="selo-principal">Principal</span>
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-seta-baixo" />
+                      </svg>
+                    </button>
+                    <span class="divisor" aria-hidden="true"></span>
+                    <nav class="alternancia" aria-label="Visão do quadro">
+                      <a href="#amostra-02">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-livre" />
+                        </svg>
+                        Área livre
+                      </a>
+                      <a href="#amostra-05" aria-current="page">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-mosaico" />
+                        </svg>
+                        Mosaico
+                      </a>
+                    </nav>
+                  </div>
+                  <div class="barra-quadro__dir">
+                    <button class="btn btn--p" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-mais" />
+                      </svg>
+                      Novo sonho
+                    </button>
+                    <a class="btn-ferramenta" href="#amostra-03">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-fundo" />
+                      </svg>
+                      Fundo
+                    </a>
+                    <a class="btn-ferramenta" href="#amostra-14">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-exportar" />
+                      </svg>
+                      Exportar
+                    </a>
+                  </div>
+                </div>
+                <div class="faixa-mosaico">
+                  <span
+                    ><strong class="num">9</strong> itens ·
+                    <strong class="num">6</strong> sonhos</span
+                  >
+                  <span class="faixa-mosaico__dica"
+                    >Arraste para reordenar ou use o menu do cartão com <b>Mover para…</b></span
+                  >
+                  <span class="num">4 colunas</span>
+                </div>
+                <div class="mosaico">
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Casa de pedra com vista para o mar, sonho, a caminho, meta 40%, 2027"
+                  >
+                    <span class="selo-status">a caminho</span>
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-casa" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Casa de pedra com vista para o mar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lar</span><span aria-hidden="true">·</span
+                        ><span class="num">2027</span>
+                      </p>
+                      <p class="sonho__progresso">
+                        <span class="sonho__trilho" aria-hidden="true"
+                          ><span style="--v: 40%"></span></span
+                        ><span class="num">meta 40%</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Casa de pedra com vista para o mar"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <div class="item-mosaico item-mosaico--titulo">
+                    <p>2027 é o ano<br /><span class="marca-texto">da casa</span></p>
+                  </div>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Morar perto de um farol, sonho, sonhando, 2029"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-farol" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Morar perto de um farol</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2029</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Morar perto de um farol"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <p class="item-mosaico item-mosaico--frase">Menos pressa, mais mar.</p>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Ver a aurora na Patagônia, sonho, sonhando, 2028"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-aurora" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Ver a aurora na Patagônia</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2028</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="true"
+                      aria-label="Ações de Ver a aurora na Patagônia"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                    <div
+                      class="menu-cartao"
+                      role="menu"
+                      aria-label="Ações de Ver a aurora na Patagônia"
+                    >
+                      <button role="menuitem" type="button">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-abrir" />
+                        </svg>
+                        Abrir
+                      </button>
+                      <button role="menuitem" type="button">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-baixo" />
+                        </svg>
+                        Mover para…
+                      </button>
+                      <button role="menuitem" type="button">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-tirar" />
+                        </svg>
+                        Tirar do quadro
+                      </button>
+                      <button role="menuitem" type="button">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-lixo" />
+                        </svg>
+                        Apagar
+                      </button>
+                    </div>
+                  </article>
+
+                  <figure class="item-mosaico item-mosaico--imagem">
+                    <svg viewBox="0 0 300 380" aria-hidden="true" focusable="false">
+                      <use href="#cena-lavanda" />
+                    </svg>
+                    <figcaption class="so-leitor">
+                      Imagem decorativa: ramo de lavanda prensado
+                    </figcaption>
+                  </figure>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Um ateliê com janela grande, sonho, sonhando, algum dia"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-atelie" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Um ateliê com janela grande</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Trabalho</span><span aria-hidden="true">·</span
+                        ><span>Algum dia</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Um ateliê com janela grande"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Aprender a velejar, sonho, sonhando, 2026"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-vela" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Aprender a velejar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lazer</span><span aria-hidden="true">·</span
+                        ><span class="num">2026</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Aprender a velejar"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <article
+                    class="sonho sonho--mosaico"
+                    tabindex="0"
+                    aria-label="Correr a meia maratona de Florianópolis, sonho, sonhando, 15 mar 2027"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-corrida" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Correr a meia maratona de Florianópolis</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Saúde</span><span aria-hidden="true">·</span
+                        ><span class="num">15 mar 2027</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Correr a meia maratona de Florianópolis"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+                </div>
+                <p class="mosaico__fim">Fim do quadro · 9 itens</p>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              O mesmo mosaico no escuro: as imagens trocam a luz pelos tokens da cena, sem filtro de
+              cor por cima.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--fina" id="amostra-06">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">06</span>
+              <span class="amostra__nome">Mosaico em 360 px</span>
+              <span class="amostra__meta">claro · 2 colunas</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--360">
+                <div class="barra-fina">
+                  <button
+                    class="quadro-seletor quadro-seletor--fino"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                  >
+                    <span class="quadro-seletor__nome">Meu quadro</span>
+                    <span class="selo-principal">Principal</span>
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta-baixo" />
+                    </svg>
+                  </button>
+                  <button class="btn-icone-ferramenta" type="button" aria-label="Novo sonho">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-mais" />
+                    </svg>
+                  </button>
+                </div>
+                <nav class="alternancia alternancia--fina" aria-label="Visão do quadro">
+                  <a href="#amostra-01">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-livre" />
+                    </svg>
+                    Área livre
+                  </a>
+                  <a href="#amostra-06" aria-current="page">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-mosaico" />
+                    </svg>
+                    Mosaico
+                  </a>
+                </nav>
+                <div class="mosaico mosaico--fino">
+                  <article
+                    class="sonho sonho--mosaico sonho--fino"
+                    tabindex="0"
+                    aria-label="Casa de pedra com vista para o mar, sonho, a caminho, meta 40%, 2027"
+                  >
+                    <span class="selo-status">a caminho</span>
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-casa" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Casa de pedra com vista para o mar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lar</span><span aria-hidden="true">·</span
+                        ><span class="num">2027</span>
+                      </p>
+                      <p class="sonho__progresso">
+                        <span class="sonho__trilho" aria-hidden="true"
+                          ><span style="--v: 40%"></span></span
+                        ><span class="num">meta 40%</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Casa de pedra com vista para o mar"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <div class="item-mosaico item-mosaico--titulo item-mosaico--fino">
+                    <p>2027 é o ano<br /><span class="marca-texto">da casa</span></p>
+                  </div>
+
+                  <article
+                    class="sonho sonho--mosaico sonho--fino"
+                    tabindex="0"
+                    aria-label="Morar perto de um farol, sonho, sonhando, 2029"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-farol" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Morar perto de um farol</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2029</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Morar perto de um farol"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <p class="item-mosaico item-mosaico--frase item-mosaico--fino">
+                    Menos pressa, mais mar.
+                  </p>
+
+                  <article
+                    class="sonho sonho--mosaico sonho--fino"
+                    tabindex="0"
+                    aria-label="Ver a aurora na Patagônia, sonho, sonhando, 2028"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-aurora" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Ver a aurora na Patagônia</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Viagens</span><span aria-hidden="true">·</span
+                        ><span class="num">2028</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Ver a aurora na Patagônia"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <figure class="item-mosaico item-mosaico--imagem item-mosaico--fino">
+                    <svg viewBox="0 0 300 380" aria-hidden="true" focusable="false">
+                      <use href="#cena-lavanda" />
+                    </svg>
+                    <figcaption class="so-leitor">
+                      Imagem decorativa: ramo de lavanda prensado
+                    </figcaption>
+                  </figure>
+
+                  <article
+                    class="sonho sonho--mosaico sonho--fino"
+                    tabindex="0"
+                    aria-label="Um ateliê com janela grande, sonho, sonhando, algum dia"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-atelie" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Um ateliê com janela grande</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Trabalho</span><span aria-hidden="true">·</span
+                        ><span>Algum dia</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Um ateliê com janela grande"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <article
+                    class="sonho sonho--mosaico sonho--fino"
+                    tabindex="0"
+                    aria-label="Aprender a velejar, sonho, sonhando, 2026"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-vela" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Aprender a velejar</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Lazer</span><span aria-hidden="true">·</span
+                        ><span class="num">2026</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Aprender a velejar"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+
+                  <article
+                    class="sonho sonho--mosaico sonho--fino"
+                    tabindex="0"
+                    aria-label="Correr a meia maratona de Florianópolis, sonho, sonhando, 15 mar 2027"
+                  >
+                    <div class="sonho__foto">
+                      <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                        <use href="#cena-corrida" />
+                      </svg>
+                    </div>
+                    <div class="sonho__corpo">
+                      <h3 class="sonho__titulo">Correr a meia maratona de Florianópolis</h3>
+                      <p class="sonho__linha">
+                        <span class="sonho__area">Saúde</span><span aria-hidden="true">·</span
+                        ><span class="num">15 mar 2027</span>
+                      </p>
+                    </div>
+                    <button
+                      class="menu-btn"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-label="Ações de Correr a meia maratona de Florianópolis"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </article>
+                </div>
+                <p class="mosaico__fim mosaico__fim--fino">Fim do quadro · 9 itens</p>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Duas colunas de 162 px. O mosaico é o padrão no celular; a área livre abre só para
+              olhar.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-07">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">07</span>
+              <span class="amostra__nome">Detalhe do sonho</span>
+              <span class="amostra__meta">claro · 1280 px</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--detalhe">
+                <div class="barra-simples">
+                  <a class="voltar" href="#amostra-01">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta-esq" />
+                    </svg>
+                    Quadro
+                  </a>
+                  <nav class="trilha" aria-label="Você está em">
+                    <ol>
+                      <li><a href="#">Sonhos</a></li>
+                      <li aria-current="page">Casa de pedra com vista para o mar</li>
+                    </ol>
+                  </nav>
+                  <span class="barra-simples__dir">
+                    <button class="btn-icone-ferramenta" type="button" aria-label="Mais ações">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </span>
+                </div>
+                <div class="detalhe">
+                  <div class="detalhe__midia">
+                    <figure class="detalhe__foto">
+                      <svg
+                        viewBox="0 0 480 320"
+                        preserveAspectRatio="xMidYMid slice"
+                        role="img"
+                        aria-label="Aquarela de uma casa de pedra à beira-mar, com o sol baixo no horizonte"
+                      >
+                        <use href="#cena-casa" />
+                      </svg>
+                    </figure>
+                    <p class="credito">
+                      Foto:
+                      <a href="#" target="_blank" rel="noopener noreferrer">Ana Lima</a> ·
+                      <a href="#" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> ·
+                      <a href="#" target="_blank" rel="noopener noreferrer">ver origem</a>
+                    </p>
+                    <p class="credito__aviso">Confira a licença antes de publicar.</p>
+                  </div>
+                  <div class="detalhe__texto">
+                    <span class="selo-status selo-status--grande">a caminho</span>
+                    <h2 class="detalhe__titulo">Casa de pedra com vista para o mar</h2>
+                    <p class="detalhe__frase">
+                      Acordar numa casa de pedra, com o mar ao fundo e a manhã inteira pela frente.
+                    </p>
+                    <dl class="ficha">
+                      <div>
+                        <dt>Horizonte</dt>
+                        <dd class="num">2027</dd>
+                      </div>
+                      <div>
+                        <dt>Área</dt>
+                        <dd><a href="#">Lar</a></dd>
+                      </div>
+                      <div>
+                        <dt>Status</dt>
+                        <dd>a caminho</dd>
+                      </div>
+                      <div class="ficha__tags">
+                        <dt>Tags</dt>
+                        <dd><span class="tag">casa</span><span class="tag">mar</span></dd>
+                      </div>
+                    </dl>
+                    <div class="acoes">
+                      <button class="btn btn--p" type="button">Editar</button>
+                      <button class="btn-ferramenta" type="button">Transformar em…</button>
+                      <button class="btn-ferramenta" type="button">Ligar a…</button>
+                      <button class="btn-ferramenta" type="button">Marcar como realizado</button>
+                      <button class="btn-ferramenta" type="button">Pôr no quadro…</button>
+                      <button class="btn-ferramenta" type="button">Copiar para…</button>
+                      <button class="btn-ferramenta btn-perigo" type="button">Apagar</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="detalhe__baixo">
+                  <section class="caminho" aria-label="Caminho do sonho">
+                    <div class="secao__topo">
+                      <h3>Caminho</h3>
+                      <span class="secao__nota num">2 ligações</span>
+                    </div>
+                    <ul class="ligacoes">
+                      <li class="ligacao">
+                        <span class="ligacao__tipo">
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-meta" />
+                          </svg>
+                          Meta
+                        </span>
+                        <div class="ligacao__texto">
+                          <strong>Juntar a entrada da casa</strong>
+                          <span class="num">R$ 18.000 de R$ 45.000</span>
+                        </div>
+                        <div class="ligacao__progresso">
+                          <span class="trilho" aria-hidden="true"
+                            ><span style="--v: 40%"></span
+                          ></span>
+                          <b class="num">40%</b>
+                        </div>
+                        <button class="link-discreto" type="button">desligar</button>
+                      </li>
+                      <li class="ligacao">
+                        <span class="ligacao__tipo">
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-aviao" />
+                          </svg>
+                          Viagem
+                        </span>
+                        <div class="ligacao__texto">
+                          <strong>Sintra, Portugal</strong>
+                          <span>Setembro de 2027 · 9 dias</span>
+                        </div>
+                        <span class="chip">planejando</span>
+                        <button class="link-discreto" type="button">desligar</button>
+                      </li>
+                    </ul>
+                    <div class="sugestao" role="status">
+                      <svg class="icone sugestao__icone" aria-hidden="true" focusable="false">
+                        <use href="#i-estrela" />
+                      </svg>
+                      <p>Você concluiu a meta “Juntar a entrada”. Marcar como realizado?</p>
+                      <div class="sugestao__acoes">
+                        <button class="btn btn--p" type="button">Marcar</button>
+                        <button class="btn-ferramenta" type="button">Agora não</button>
+                      </div>
+                    </div>
+                  </section>
+                  <aside class="detalhe__lado">
+                    <section class="bloco" aria-label="Quadros onde aparece">
+                      <h3>Aparece em</h3>
+                      <ul class="lista-quadros">
+                        <li>
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-mosaico" />
+                          </svg>
+                          <span>Meu quadro</span>
+                          <span class="selo-principal">Principal</span>
+                        </li>
+                        <li>
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-mosaico" />
+                          </svg>
+                          <span>Família</span>
+                        </li>
+                      </ul>
+                      <button class="link-discreto" type="button">Pôr em outro quadro…</button>
+                    </section>
+                    <section class="bloco" aria-label="Nota ligada">
+                      <h3>Nota</h3>
+                      <a class="nota-ligada" href="#">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-nota" />
+                        </svg>
+                        <span>
+                          <strong>Por que a casa de pedra</strong>
+                          <span>Atualizada em 12/11</span>
+                        </span>
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-abrir" />
+                        </svg>
+                      </a>
+                    </section>
+                  </aside>
+                </div>
+                <p class="detalhe__rodape">Criado em 03/11/2026 · editado hoje às 08:12</p>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Imagem grande com o crédito do Openverse, ficha, sete ações, o caminho com meta e
+              viagem e a sugestão de realizado. A nota ligada e os quadros ficam ao lado.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-08">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">08</span>
+              <span class="amostra__nome">Detalhe no escuro</span>
+              <span class="amostra__meta">escuro · 1280 px</span>
+            </figcaption>
+            <div class="palco" data-tema="escuro">
+              <div class="tela tela--detalhe">
+                <div class="barra-simples">
+                  <a class="voltar" href="#amostra-02">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta-esq" />
+                    </svg>
+                    Quadro
+                  </a>
+                  <nav class="trilha" aria-label="Você está em">
+                    <ol>
+                      <li><a href="#">Sonhos</a></li>
+                      <li aria-current="page">Casa de pedra com vista para o mar</li>
+                    </ol>
+                  </nav>
+                  <span class="barra-simples__dir">
+                    <button class="btn-icone-ferramenta" type="button" aria-label="Mais ações">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-pontos" />
+                      </svg>
+                    </button>
+                  </span>
+                </div>
+                <div class="detalhe">
+                  <div class="detalhe__midia">
+                    <figure class="detalhe__foto">
+                      <svg
+                        viewBox="0 0 480 320"
+                        preserveAspectRatio="xMidYMid slice"
+                        role="img"
+                        aria-label="Aquarela de uma casa de pedra à beira-mar, com o sol baixo no horizonte"
+                      >
+                        <use href="#cena-casa" />
+                      </svg>
+                    </figure>
+                    <p class="credito">
+                      Foto:
+                      <a href="#" target="_blank" rel="noopener noreferrer">Ana Lima</a> ·
+                      <a href="#" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> ·
+                      <a href="#" target="_blank" rel="noopener noreferrer">ver origem</a>
+                    </p>
+                    <p class="credito__aviso">Confira a licença antes de publicar.</p>
+                  </div>
+                  <div class="detalhe__texto">
+                    <span class="selo-status selo-status--grande">a caminho</span>
+                    <h2 class="detalhe__titulo">Casa de pedra com vista para o mar</h2>
+                    <p class="detalhe__frase">
+                      Acordar numa casa de pedra, com o mar ao fundo e a manhã inteira pela frente.
+                    </p>
+                    <dl class="ficha">
+                      <div>
+                        <dt>Horizonte</dt>
+                        <dd class="num">2027</dd>
+                      </div>
+                      <div>
+                        <dt>Área</dt>
+                        <dd><a href="#">Lar</a></dd>
+                      </div>
+                      <div>
+                        <dt>Status</dt>
+                        <dd>a caminho</dd>
+                      </div>
+                      <div class="ficha__tags">
+                        <dt>Tags</dt>
+                        <dd><span class="tag">casa</span><span class="tag">mar</span></dd>
+                      </div>
+                    </dl>
+                    <div class="acoes">
+                      <button class="btn btn--p" type="button">Editar</button>
+                      <button class="btn-ferramenta" type="button">Transformar em…</button>
+                      <button class="btn-ferramenta" type="button">Ligar a…</button>
+                      <button class="btn-ferramenta" type="button">Marcar como realizado</button>
+                      <button class="btn-ferramenta" type="button">Pôr no quadro…</button>
+                      <button class="btn-ferramenta" type="button">Copiar para…</button>
+                      <button class="btn-ferramenta btn-perigo" type="button">Apagar</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="detalhe__baixo">
+                  <section class="caminho" aria-label="Caminho do sonho">
+                    <div class="secao__topo">
+                      <h3>Caminho</h3>
+                      <span class="secao__nota num">2 ligações</span>
+                    </div>
+                    <ul class="ligacoes">
+                      <li class="ligacao">
+                        <span class="ligacao__tipo">
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-meta" />
+                          </svg>
+                          Meta
+                        </span>
+                        <div class="ligacao__texto">
+                          <strong>Juntar a entrada da casa</strong>
+                          <span class="num">R$ 18.000 de R$ 45.000</span>
+                        </div>
+                        <div class="ligacao__progresso">
+                          <span class="trilho" aria-hidden="true"
+                            ><span style="--v: 40%"></span
+                          ></span>
+                          <b class="num">40%</b>
+                        </div>
+                        <button class="link-discreto" type="button">desligar</button>
+                      </li>
+                      <li class="ligacao">
+                        <span class="ligacao__tipo">
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-aviao" />
+                          </svg>
+                          Viagem
+                        </span>
+                        <div class="ligacao__texto">
+                          <strong>Sintra, Portugal</strong>
+                          <span>Setembro de 2027 · 9 dias</span>
+                        </div>
+                        <span class="chip">planejando</span>
+                        <button class="link-discreto" type="button">desligar</button>
+                      </li>
+                    </ul>
+                    <div class="sugestao" role="status">
+                      <svg class="icone sugestao__icone" aria-hidden="true" focusable="false">
+                        <use href="#i-estrela" />
+                      </svg>
+                      <p>Você concluiu a meta “Juntar a entrada”. Marcar como realizado?</p>
+                      <div class="sugestao__acoes">
+                        <button class="btn btn--p" type="button">Marcar</button>
+                        <button class="btn-ferramenta" type="button">Agora não</button>
+                      </div>
+                    </div>
+                  </section>
+                  <aside class="detalhe__lado">
+                    <section class="bloco" aria-label="Quadros onde aparece">
+                      <h3>Aparece em</h3>
+                      <ul class="lista-quadros">
+                        <li>
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-mosaico" />
+                          </svg>
+                          <span>Meu quadro</span>
+                          <span class="selo-principal">Principal</span>
+                        </li>
+                        <li>
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-mosaico" />
+                          </svg>
+                          <span>Família</span>
+                        </li>
+                      </ul>
+                      <button class="link-discreto" type="button">Pôr em outro quadro…</button>
+                    </section>
+                    <section class="bloco" aria-label="Nota ligada">
+                      <h3>Nota</h3>
+                      <a class="nota-ligada" href="#">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-nota" />
+                        </svg>
+                        <span>
+                          <strong>Por que a casa de pedra</strong>
+                          <span>Atualizada em 12/11</span>
+                        </span>
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-abrir" />
+                        </svg>
+                      </a>
+                    </section>
+                  </aside>
+                </div>
+                <p class="detalhe__rodape">Criado em 03/11/2026 · editado hoje às 08:12</p>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Crédito, ficha e progresso no escuro. A lavanda fica mais clara na tinta e a barra da
+              meta continua visível pelo tom “meio”.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-09">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">09</span>
+              <span class="amostra__nome">Mural “Realizados”</span>
+              <span class="amostra__meta">claro · 1280 px · linha do tempo</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--realizados">
+                <div class="barra-simples">
+                  <a class="voltar" href="#amostra-01">
+                    <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                      <use href="#i-seta-esq" />
+                    </svg>
+                    Quadro
+                  </a>
+                  <span class="barra-simples__nome">Realizados</span>
+                  <span class="barra-simples__dir">
+                    <a class="link-discreto" href="#amostra-04">Mosaico</a>
+                    <button class="btn btn--p" type="button">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-mais" />
+                      </svg>
+                      Novo sonho
+                    </button>
+                  </span>
+                </div>
+                <div class="realizados">
+                  <header class="realizados__topo">
+                    <div>
+                      <h2>Realizados</h2>
+                      <p class="realizados__conta">5 sonhos realizados</p>
+                    </div>
+                    <div class="filtros" role="group" aria-label="Filtrar realizados">
+                      <button class="filtro" type="button">
+                        Todas as cúpulas
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-seta-baixo" />
+                        </svg>
+                      </button>
+                      <button class="filtro" type="button">
+                        Todas as áreas
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-seta-baixo" />
+                        </svg>
+                      </button>
+                    </div>
+                  </header>
+                  <ol class="linha-tempo">
+                    <li class="ano">
+                      <h3 class="ano__rotulo num">2026</h3>
+                      <ol class="ano__lista">
+                        <li class="memoria">
+                          <div class="memoria__foto">
+                            <svg
+                              viewBox="0 0 480 320"
+                              role="img"
+                              aria-label="Aquarela de uma mesa de ateliê junto à janela"
+                            >
+                              <use href="#cena-atelie" />
+                            </svg>
+                          </div>
+                          <div class="memoria__texto">
+                            <p class="memoria__data num">14 de setembro de 2026</p>
+                            <h4>Ter um ateliê em casa</h4>
+                            <p class="memoria__como">
+                              A mesa comprida chegou numa terça. No fim de semana, as primeiras
+                              peças já secavam na janela — e o resto da casa ficou mais calmo.
+                            </p>
+                            <div class="memoria__acoes">
+                              <span class="chip chip--feito">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-check" />
+                                </svg>
+                                realizado
+                              </span>
+                              <button class="btn-ferramenta btn--p" type="button">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-voltar" />
+                                </svg>
+                                Levar de volta
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                        <li class="memoria">
+                          <div class="memoria__foto">
+                            <svg
+                              viewBox="0 0 480 320"
+                              role="img"
+                              aria-label="Aquarela de um veleiro no fim da tarde"
+                            >
+                              <use href="#cena-vela" />
+                            </svg>
+                          </div>
+                          <div class="memoria__texto">
+                            <p class="memoria__data num">2 de junho de 2026</p>
+                            <h4>Aprender a velejar</h4>
+                            <p class="memoria__como">
+                              Quatro sábados no clube, dois tombos e uma volta inteira na baía sem
+                              ajuda. O instrutor disse que eu já podia ir sozinho.
+                            </p>
+                            <div class="memoria__acoes">
+                              <span class="chip chip--feito">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-check" />
+                                </svg>
+                                realizado
+                              </span>
+                              <button class="btn-ferramenta btn--p" type="button">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-voltar" />
+                                </svg>
+                                Levar de volta
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                        <li class="memoria">
+                          <div class="memoria__foto">
+                            <svg
+                              viewBox="0 0 480 320"
+                              role="img"
+                              aria-label="Aquarela do farol visto do mar ao amanhecer"
+                            >
+                              <use href="#cena-farol" />
+                            </svg>
+                          </div>
+                          <div class="memoria__texto">
+                            <p class="memoria__data num">21 de abril de 2026</p>
+                            <h4>Passar uma semana perto de um farol</h4>
+                            <p class="memoria__como">
+                              Sete noites na casa do farol. Acordar com a luz girando e dormir com o
+                              mar batendo na pedra — sem internet e sem pressa.
+                            </p>
+                            <div class="memoria__acoes">
+                              <span class="chip chip--feito">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-check" />
+                                </svg>
+                                realizado
+                              </span>
+                              <button class="btn-ferramenta btn--p" type="button">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-voltar" />
+                                </svg>
+                                Levar de volta
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      </ol>
+                    </li>
+                    <li class="ano">
+                      <h3 class="ano__rotulo num">2025</h3>
+                      <ol class="ano__lista">
+                        <li class="memoria">
+                          <div class="memoria__foto">
+                            <svg
+                              viewBox="0 0 300 380"
+                              preserveAspectRatio="xMidYMid slice"
+                              role="img"
+                              aria-label="Aquarela de uma horta de varanda ao sol"
+                            >
+                              <use href="#cena-lavanda" />
+                            </svg>
+                          </div>
+                          <div class="memoria__texto">
+                            <p class="memoria__data num">9 de novembro de 2025</p>
+                            <h4>Ter uma horta na varanda</h4>
+                            <p class="memoria__como">
+                              Tomate cereja, manjericão e uma alegria desproporcional. A primeira
+                              colheita rendeu uma salada para duas pessoas.
+                            </p>
+                            <div class="memoria__acoes">
+                              <span class="chip chip--feito">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-check" />
+                                </svg>
+                                realizado
+                              </span>
+                              <button class="btn-ferramenta btn--p" type="button">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-voltar" />
+                                </svg>
+                                Levar de volta
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                        <li class="memoria">
+                          <div class="memoria__foto">
+                            <svg
+                              viewBox="0 0 480 320"
+                              role="img"
+                              aria-label="Aquarela de uma estrada à beira-mar ao amanhecer"
+                            >
+                              <use href="#cena-corrida" />
+                            </svg>
+                          </div>
+                          <div class="memoria__texto">
+                            <p class="memoria__data num">18 de maio de 2025</p>
+                            <h4>Correr 10 km sem parar</h4>
+                            <p class="memoria__como">
+                              Comecei com dois minutos e terminei na beira do rio, chorando e sem
+                              ar. O relógio marcou 58 minutos.
+                            </p>
+                            <div class="memoria__acoes">
+                              <span class="chip chip--feito">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-check" />
+                                </svg>
+                                realizado
+                              </span>
+                              <button class="btn-ferramenta btn--p" type="button">
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-voltar" />
+                                </svg>
+                                Levar de volta
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      </ol>
+                    </li>
+                  </ol>
+                  <p class="linha-tempo__fim">Fim da linha do tempo · 2025</p>
+                </div>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Linha do tempo vertical por ano, com a contagem em texto. O sonho realizado sai do
+              quadro ativo, mas a geometria fica guardada para o “Levar de volta”.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-10">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">10</span>
+              <span class="amostra__nome">Seletor de imagem</span>
+              <span class="amostra__meta">claro · 1280 px · três abas e o desligado</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--seletor">
+                <div class="mostruario">
+                  <div class="dialogo dialogo--imagem">
+                    <header class="dialogo__topo">
+                      <h3>Escolher imagem</h3>
+                      <button class="btn-icone-ferramenta" type="button" aria-label="Fechar">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-x" />
+                        </svg>
+                      </button>
+                    </header>
+                    <div class="abas" role="tablist" aria-label="Fonte da imagem">
+                      <button
+                        role="tab"
+                        id="aba-computador"
+                        aria-controls="painel-computador"
+                        aria-selected="false"
+                        tabindex="-1"
+                        type="button"
+                      >
+                        Do computador
+                      </button>
+                      <button
+                        role="tab"
+                        id="aba-app"
+                        aria-controls="painel-app"
+                        aria-selected="false"
+                        tabindex="-1"
+                        type="button"
+                      >
+                        Fotos do app
+                      </button>
+                      <button
+                        role="tab"
+                        id="aba-online"
+                        aria-controls="painel-online"
+                        aria-selected="true"
+                        tabindex="0"
+                        type="button"
+                      >
+                        Buscar online
+                      </button>
+                    </div>
+                    <div class="dialogo__corpo">
+                      <div
+                        class="painel"
+                        id="painel-computador"
+                        role="tabpanel"
+                        aria-labelledby="aba-computador"
+                        hidden
+                      >
+                        <div class="solta">
+                          <svg class="icone icone--g" aria-hidden="true" focusable="false">
+                            <use href="#i-computador" />
+                          </svg>
+                          <p><strong>Arraste uma foto aqui</strong> ou escolha do computador.</p>
+                          <button class="btn btn--calmo btn--p" type="button">
+                            Escolher arquivo
+                          </button>
+                          <p class="solta__nota">
+                            PNG, JPG ou WEBP · até 15 MB · reduzida a 2 560 px
+                          </p>
+                        </div>
+                      </div>
+                      <div
+                        class="painel"
+                        id="painel-app"
+                        role="tabpanel"
+                        aria-labelledby="aba-app"
+                        hidden
+                      >
+                        <p class="painel__grupo">Viagens</p>
+                        <ul class="fotos-app">
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                <use href="#cena-vela" /></svg></span
+                            ><span>Paraty, 2025</span>
+                          </li>
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                <use href="#cena-farol" /></svg></span
+                            ><span>Finisterra, 2024</span>
+                          </li>
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg
+                                viewBox="0 0 900 560"
+                                preserveAspectRatio="xMidYMid slice"
+                                aria-hidden="true"
+                                focusable="false"
+                              >
+                                <use href="#cena-nevoa" /></svg></span
+                            ><span>Serra da Mantiqueira</span>
+                          </li>
+                        </ul>
+                        <p class="painel__grupo">Notas</p>
+                        <ul class="fotos-app">
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                <use href="#cena-atelie" /></svg></span
+                            ><span>Reforma da cozinha</span>
+                          </li>
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg
+                                viewBox="0 0 300 380"
+                                preserveAspectRatio="xMidYMid slice"
+                                aria-hidden="true"
+                                focusable="false"
+                              >
+                                <use href="#cena-lavanda" /></svg></span
+                            ><span>Horta da varanda</span>
+                          </li>
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg
+                                viewBox="0 0 900 560"
+                                preserveAspectRatio="xMidYMid slice"
+                                aria-hidden="true"
+                                focusable="false"
+                              >
+                                <use href="#cena-usuario" /></svg></span
+                            ><span>Casa da praia</span>
+                          </li>
+                        </ul>
+                        <p class="solta__nota">
+                          A foto escolhida é sempre copiada, mesmo no mesmo escopo.
+                        </p>
+                      </div>
+                      <div
+                        class="painel"
+                        id="painel-online"
+                        role="tabpanel"
+                        aria-labelledby="aba-online"
+                      >
+                        <form class="busca-imagem" role="search" aria-label="Buscar imagens livres">
+                          <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                            <use href="#i-busca" />
+                          </svg>
+                          <input type="search" value="faróis" aria-label="Termo de busca" />
+                          <button class="btn btn--p" type="submit">Buscar</button>
+                        </form>
+                        <p class="busca__nota">
+                          Só CC0, CC BY e CC BY-SA · filtro adulto sempre ligado · resultados do
+                          Openverse
+                        </p>
+                        <ul class="resultados">
+                          <li>
+                            <button class="resultado" type="button" aria-pressed="true">
+                              <span class="resultado__foto">
+                                <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                  <use href="#cena-farol" />
+                                </svg>
+                                <span class="resultado__marca">
+                                  <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                    <use href="#i-check" />
+                                  </svg>
+                                  selecionada
+                                </span>
+                              </span>
+                              <span class="resultado__autor">Ana Lima</span>
+                              <span class="resultado__licenca">CC BY 4.0</span>
+                            </button>
+                          </li>
+                          <li>
+                            <button class="resultado" type="button" aria-pressed="false">
+                              <span class="resultado__foto">
+                                <svg
+                                  viewBox="0 0 900 560"
+                                  preserveAspectRatio="xMidYMid slice"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#cena-usuario" />
+                                </svg>
+                              </span>
+                              <span class="resultado__autor">Tomás Reis</span>
+                              <span class="resultado__licenca">CC BY-SA 4.0</span>
+                            </button>
+                          </li>
+                          <li>
+                            <button class="resultado" type="button" aria-pressed="false">
+                              <span class="resultado__foto">
+                                <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                  <use href="#cena-vela" />
+                                </svg>
+                              </span>
+                              <span class="resultado__autor">Marta Nunes</span>
+                              <span class="resultado__licenca">CC BY 4.0</span>
+                            </button>
+                          </li>
+                          <li>
+                            <button class="resultado" type="button" aria-pressed="false">
+                              <span class="resultado__foto">
+                                <svg
+                                  viewBox="0 0 900 560"
+                                  preserveAspectRatio="xMidYMid slice"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#cena-nevoa" />
+                                </svg>
+                              </span>
+                              <span class="resultado__autor">Joaquim Alves</span>
+                              <span class="resultado__licenca">Domínio público (CC0)</span>
+                            </button>
+                          </li>
+                          <li>
+                            <button class="resultado" type="button" aria-pressed="false">
+                              <span class="resultado__foto">
+                                <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                  <use href="#cena-atelie" />
+                                </svg>
+                              </span>
+                              <span class="resultado__autor">Inês Rocha</span>
+                              <span class="resultado__licenca">CC BY 4.0</span>
+                            </button>
+                          </li>
+                          <li>
+                            <button class="resultado" type="button" aria-pressed="false">
+                              <span class="resultado__foto">
+                                <svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                  <use href="#cena-aurora" />
+                                </svg>
+                              </span>
+                              <span class="resultado__autor">Kai Lindgren</span>
+                              <span class="resultado__licenca">CC BY-SA 4.0</span>
+                            </button>
+                          </li>
+                        </ul>
+                        <footer class="dialogo__rodape">
+                          <button class="btn-ferramenta btn--p" type="button">
+                            Mais resultados
+                          </button>
+                          <span class="dialogo__nota num">Página 1 de 5</span>
+                          <span class="dialogo__acoes">
+                            <button class="btn-ferramenta" type="button">Cancelar</button>
+                            <button class="btn" type="button">Usar imagem</button>
+                          </span>
+                        </footer>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="dialogo dialogo--off">
+                    <header class="dialogo__topo">
+                      <h3>Escolher imagem</h3>
+                      <button class="btn-icone-ferramenta" type="button" aria-label="Fechar">
+                        <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                          <use href="#i-x" />
+                        </svg>
+                      </button>
+                    </header>
+                    <div class="abas" role="tablist" aria-label="Fonte da imagem (desligada)">
+                      <button
+                        role="tab"
+                        id="aba-off-computador"
+                        aria-controls="painel-off-computador"
+                        aria-selected="false"
+                        tabindex="-1"
+                        type="button"
+                      >
+                        Do computador
+                      </button>
+                      <button
+                        role="tab"
+                        id="aba-off-app"
+                        aria-controls="painel-off-app"
+                        aria-selected="false"
+                        tabindex="-1"
+                        type="button"
+                      >
+                        Fotos do app
+                      </button>
+                      <button
+                        role="tab"
+                        id="aba-off-online"
+                        aria-controls="painel-off-online"
+                        aria-selected="true"
+                        tabindex="0"
+                        type="button"
+                      >
+                        Buscar online
+                      </button>
+                    </div>
+                    <div class="dialogo__corpo">
+                      <div
+                        class="painel"
+                        id="painel-off-computador"
+                        role="tabpanel"
+                        aria-labelledby="aba-off-computador"
+                        hidden
+                      >
+                        <div class="solta">
+                          <svg class="icone icone--g" aria-hidden="true" focusable="false">
+                            <use href="#i-computador" />
+                          </svg>
+                          <p><strong>Arraste uma foto aqui</strong> ou escolha do computador.</p>
+                          <button class="btn btn--calmo btn--p" type="button">
+                            Escolher arquivo
+                          </button>
+                          <p class="solta__nota">
+                            PNG, JPG ou WEBP · até 15 MB · reduzida a 2 560 px
+                          </p>
+                        </div>
+                      </div>
+                      <div
+                        class="painel"
+                        id="painel-off-app"
+                        role="tabpanel"
+                        aria-labelledby="aba-off-app"
+                        hidden
+                      >
+                        <p class="painel__grupo">Viagens</p>
+                        <ul class="fotos-app">
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                <use href="#cena-vela" /></svg></span
+                            ><span>Paraty, 2025</span>
+                          </li>
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg viewBox="0 0 480 320" aria-hidden="true" focusable="false">
+                                <use href="#cena-farol" /></svg></span
+                            ><span>Finisterra, 2024</span>
+                          </li>
+                          <li>
+                            <span class="fotos-app__foto"
+                              ><svg
+                                viewBox="0 0 900 560"
+                                preserveAspectRatio="xMidYMid slice"
+                                aria-hidden="true"
+                                focusable="false"
+                              >
+                                <use href="#cena-nevoa" /></svg></span
+                            ><span>Serra da Mantiqueira</span>
+                          </li>
+                        </ul>
+                        <p class="solta__nota">
+                          A foto escolhida é sempre copiada, mesmo no mesmo escopo.
+                        </p>
+                      </div>
+                      <div
+                        class="painel"
+                        id="painel-off-online"
+                        role="tabpanel"
+                        aria-labelledby="aba-off-online"
+                      >
+                        <div class="desligado">
+                          <span class="desligado__selo">
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-busca" />
+                            </svg>
+                            <span class="desligado__risco" aria-hidden="true"></span>
+                          </span>
+                          <h4>Busca de imagens desligada nos Ajustes</h4>
+                          <p>
+                            Ligue <strong>Recursos online</strong> para buscar imagens livres no
+                            Openverse. Nada sai do seu aparelho enquanto estiver desligado.
+                          </p>
+                          <div class="desligado__acoes">
+                            <a class="btn" href="#amostra-10">Abrir Ajustes</a>
+                            <button class="btn-ferramenta" type="button">Cancelar</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Ao lado do seletor ligado, a mesma janela com “Recursos online” desligado: a aba
+              “Buscar online” vira o aviso e nada é enviado. Os autores e as licenças são texto.
+            </p>
+          </figure>
+
+          <div class="dupla">
+            <figure class="amostra amostra--media" id="amostra-11">
+              <figcaption class="amostra__rotulo">
+                <span class="amostra__n num">11</span>
+                <span class="amostra__nome">Cartão da Início</span>
+                <span class="amostra__meta">claro · 380 px</span>
+              </figcaption>
+              <div class="palco palco--mesa" data-tema="claro">
+                <article class="cartao-inicio" data-area="sonhos" aria-labelledby="t-inicio-01">
+                  <figure class="cartao-inicio__foto">
+                    <svg
+                      viewBox="0 0 480 320"
+                      preserveAspectRatio="xMidYMid slice"
+                      role="img"
+                      aria-label="Aquarela de uma casa de pedra à beira-mar, com o sol baixo no horizonte"
+                    >
+                      <use href="#cena-casa" />
+                    </svg>
+                    <span class="cartao-inicio__veu" aria-hidden="true"></span>
+                  </figure>
+                  <div class="cartao-inicio__texto">
+                    <h3 class="so-leitor" id="t-inicio-01">Do Quadro dos Sonhos</h3>
+                    <p class="cartao-inicio__frase">
+                      Acordar numa casa de pedra, com o mar ao fundo e a manhã inteira pela frente.
+                    </p>
+                    <p class="cartao-inicio__meta">
+                      <span class="selo">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-sonhos" />
+                        </svg>
+                      </span>
+                      <span>Quadro dos Sonhos · 2027</span>
+                      <a href="#amostra-01">Ver quadro</a>
+                    </p>
+                  </div>
+                </article>
+              </div>
+              <p class="amostra__nota">Véu lavanda sobre a imagem e a frase em Fraunces itálico.</p>
+            </figure>
+
+            <figure class="amostra amostra--media" id="amostra-12">
+              <figcaption class="amostra__rotulo">
+                <span class="amostra__n num">12</span>
+                <span class="amostra__nome">Cartão da Início no escuro</span>
+                <span class="amostra__meta">escuro · 380 px</span>
+              </figcaption>
+              <div class="palco palco--mesa" data-tema="escuro">
+                <article class="cartao-inicio" data-area="sonhos" aria-labelledby="t-inicio-02">
+                  <figure class="cartao-inicio__foto">
+                    <svg
+                      viewBox="0 0 480 320"
+                      preserveAspectRatio="xMidYMid slice"
+                      role="img"
+                      aria-label="Aquarela de uma casa de pedra à beira-mar, com o sol baixo no horizonte"
+                    >
+                      <use href="#cena-casa" />
+                    </svg>
+                    <span class="cartao-inicio__veu" aria-hidden="true"></span>
+                  </figure>
+                  <div class="cartao-inicio__texto">
+                    <h3 class="so-leitor" id="t-inicio-02">Do Quadro dos Sonhos</h3>
+                    <p class="cartao-inicio__frase">
+                      Acordar numa casa de pedra, com o mar ao fundo e a manhã inteira pela frente.
+                    </p>
+                    <p class="cartao-inicio__meta">
+                      <span class="selo">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-sonhos" />
+                        </svg>
+                      </span>
+                      <span>Quadro dos Sonhos · 2027</span>
+                      <a href="#amostra-02">Ver quadro</a>
+                    </p>
+                  </div>
+                </article>
+              </div>
+              <p class="amostra__nota">
+                No escuro, a imagem baixa a luz e a lavanda fica mais profunda.
+              </p>
+            </figure>
+          </div>
+
+          <figure class="amostra amostra--fina" id="amostra-13">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">13</span>
+              <span class="amostra__nome">Cartão da Início em 360 px</span>
+              <span class="amostra__meta">claro · 360 px</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--inicio-fina">
+                <div class="barra-fina">
+                  <span class="barra-fina__titulo">Hoje</span>
+                  <span class="barra-fina__data num">25/11</span>
+                </div>
+                <div class="inicio-fino">
+                  <p class="inicio-fino__saudacao">Boa tarde, Dã</p>
+                  <article class="cartao-inicio" data-area="sonhos" aria-labelledby="t-inicio-03">
+                    <figure class="cartao-inicio__foto">
+                      <svg
+                        viewBox="0 0 480 320"
+                        preserveAspectRatio="xMidYMid slice"
+                        role="img"
+                        aria-label="Aquarela de uma casa de pedra à beira-mar, com o sol baixo no horizonte"
+                      >
+                        <use href="#cena-casa" />
+                      </svg>
+                      <span class="cartao-inicio__veu" aria-hidden="true"></span>
+                    </figure>
+                    <div class="cartao-inicio__texto">
+                      <h3 class="so-leitor" id="t-inicio-03">Do Quadro dos Sonhos</h3>
+                      <p class="cartao-inicio__frase">
+                        Acordar numa casa de pedra, com o mar ao fundo e a manhã inteira pela
+                        frente.
+                      </p>
+                      <p class="cartao-inicio__meta">
+                        <span class="selo">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-sonhos" />
+                          </svg>
+                        </span>
+                        <span>Quadro dos Sonhos · 2027</span>
+                        <a href="#amostra-06">Ver quadro</a>
+                      </p>
+                    </div>
+                  </article>
+                  <p class="inicio-fino__depois">Mais tarde: 2 tarefas e a aula de cerâmica.</p>
+                </div>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              O cartão a 328 px, com a frase em 18 px e o rótulo em uma linha; o link continua
+              tocável.
+            </p>
+          </figure>
+
+          <figure class="amostra amostra--desktop" id="amostra-14">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">14</span>
+              <span class="amostra__nome">Exportar</span>
+              <span class="amostra__meta">claro · 1280 px · papel de parede 9:16</span>
+            </figcaption>
+            <div class="palco" data-tema="claro">
+              <div class="tela tela--exportar">
+                <div class="exportar__fundo" aria-hidden="true">
+                  <span class="exportar__cartao" style="--x: 120px; --y: 90px; --g: -4deg"></span>
+                  <span class="exportar__cartao" style="--x: 420px; --y: 40px; --g: 6deg"></span>
+                  <span class="exportar__cartao" style="--x: 760px; --y: 110px; --g: -2deg"></span>
+                  <span class="exportar__cartao" style="--x: 980px; --y: 380px; --g: 5deg"></span>
+                </div>
+                <div
+                  class="dialogo dialogo--exportar"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="t-exportar"
+                >
+                  <header class="dialogo__topo">
+                    <h3 id="t-exportar">Exportar o quadro</h3>
+                    <button class="btn-icone-ferramenta" type="button" aria-label="Fechar">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-x" />
+                      </svg>
+                    </button>
+                  </header>
+                  <div class="exportar__corpo">
+                    <div class="exportar__opcoes">
+                      <fieldset class="opcoes">
+                        <legend class="so-leitor">O que exportar</legend>
+                        <label class="opcao">
+                          <input type="radio" name="exportar-modo" />
+                          <span class="opcao__marca" aria-hidden="true"></span>
+                          <span class="opcao__texto">
+                            <strong>Quadro inteiro</strong>
+                            <span>O retângulo que envolve os itens, com margem de 64 px.</span>
+                          </span>
+                          <span class="opcao__medida num">≈ 3 924 × 2 304 px</span>
+                        </label>
+                        <label class="opcao opcao--ativa">
+                          <input type="radio" name="exportar-modo" checked />
+                          <span class="opcao__marca" aria-hidden="true"></span>
+                          <span class="opcao__texto">
+                            <strong>Papel de parede</strong>
+                            <span>Recorte com a proporção travada sobre a área livre.</span>
+                          </span>
+                        </label>
+                      </fieldset>
+
+                      <div class="formatos" role="group" aria-label="Formato do papel de parede">
+                        <button class="formato" type="button" aria-pressed="false">
+                          <span
+                            class="formato__forma formato__forma--169"
+                            aria-hidden="true"
+                          ></span>
+                          <span><strong>16:9</strong><span class="num">3 840 × 2 160</span></span>
+                        </button>
+                        <button class="formato" type="button" aria-pressed="true">
+                          <span
+                            class="formato__forma formato__forma--916"
+                            aria-hidden="true"
+                          ></span>
+                          <span><strong>9:16</strong><span class="num">2 160 × 3 840</span></span>
+                        </button>
+                      </div>
+
+                      <div class="recorte" aria-label="Retângulo de recorte sobre a área livre">
+                        <div class="recorte__area">
+                          <span
+                            class="recorte__item"
+                            style="--x: 40px; --y: 40px; --w: 110px; --g: -4deg"
+                          ></span>
+                          <span
+                            class="recorte__item"
+                            style="--x: 230px; --y: 60px; --w: 120px; --g: 5deg"
+                          ></span>
+                          <span
+                            class="recorte__item"
+                            style="--x: 110px; --y: 150px; --w: 96px; --g: 2deg"
+                          ></span>
+                          <span
+                            class="recorte__item"
+                            style="--x: 320px; --y: 160px; --w: 110px; --g: -3deg"
+                          ></span>
+                        </div>
+                        <div class="recorte__mira">
+                          <span class="recorte__rotulo num">2 160 × 3 840</span>
+                          <span class="alca alca--nw" aria-hidden="true"></span>
+                          <span class="alca alca--ne" aria-hidden="true"></span>
+                          <span class="alca alca--sw" aria-hidden="true"></span>
+                          <span class="alca alca--se" aria-hidden="true"></span>
+                        </div>
+                      </div>
+                      <p class="exportar__dica">
+                        Arraste o retângulo sobre a área livre. O fundo vai junto, com o véu.
+                      </p>
+
+                      <label class="interruptor">
+                        <input type="checkbox" checked />
+                        <span class="interruptor__pista" aria-hidden="true"><span></span></span>
+                        <span class="interruptor__texto">
+                          <strong>Rodapé de crédito</strong>
+                          <span>Imagens do Openverse, em texto discreto no canto.</span>
+                        </span>
+                      </label>
+                    </div>
+
+                    <aside class="exportar__previa">
+                      <h4>Prévia</h4>
+                      <div class="previa">
+                        <svg
+                          viewBox="0 0 480 320"
+                          preserveAspectRatio="xMidYMid slice"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <use href="#cena-casa" />
+                        </svg>
+                        <span class="previa__veu" aria-hidden="true"></span>
+                        <span class="previa__cartao previa__cartao--1"></span>
+                        <span class="previa__cartao previa__cartao--2"></span>
+                        <p class="previa__credito">
+                          Imagens: Ana Lima (CC BY 4.0), Tomás Reis (CC BY-SA 4.0), +1
+                        </p>
+                      </div>
+                      <p class="arquivo num">quadro-meu-quadro-2026-11-25.png</p>
+                      <p class="exportar__dica">
+                        Três créditos no rodapé; a lista completa vai num
+                        <span class="mono">.txt</span>
+                        ao lado.
+                      </p>
+                    </aside>
+                  </div>
+                  <footer class="dialogo__rodape">
+                    <span class="dialogo__nota">Nada é enviado ao servidor.</span>
+                    <span class="dialogo__acoes">
+                      <button class="btn-ferramenta" type="button">Cancelar</button>
+                      <button class="btn" type="button">Baixar PNG</button>
+                    </span>
+                  </footer>
+                </div>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              9:16 selecionado, com o recorte sobre a área livre, a prévia e o rodapé de crédito. O
+              arquivo sai como <span class="mono">blob:</span>, sem link público.
+            </p>
+          </figure>
+        </div>
+      </main>
+
+      <footer class="rodape-pagina">
+        <p>
+          Protótipo da pista P · fase 9. Todos os sonhos, pessoas, créditos e imagens são fictícios;
+          as ilustrações são SVG locais e nenhuma requisição sai do arquivo.
+        </p>
+        <a href="#topo">Voltar ao topo</a>
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        var listas = document.querySelectorAll('[role="tablist"]');
+
+        Array.prototype.forEach.call(listas, function (lista) {
+          var abas = Array.prototype.slice.call(lista.querySelectorAll('[role="tab"]'));
+          var corpo = lista.parentElement;
+
+          function ativar(aba) {
+            abas.forEach(function (outra) {
+              var ativa = outra === aba;
+              outra.setAttribute('aria-selected', ativa ? 'true' : 'false');
+              outra.tabIndex = ativa ? 0 : -1;
+            });
+            var paineis = corpo.querySelectorAll('[role="tabpanel"]');
+            Array.prototype.forEach.call(paineis, function (painel) {
+              painel.hidden = painel.id !== aba.getAttribute('aria-controls');
+            });
+          }
+
+          abas.forEach(function (aba, indice) {
+            aba.addEventListener('click', function () {
+              ativar(aba);
+            });
+            aba.addEventListener('keydown', function (evento) {
+              var passo = evento.key === 'ArrowRight' ? 1 : evento.key === 'ArrowLeft' ? -1 : 0;
+              if (!passo) return;
+              evento.preventDefault();
+              var proxima = abas[(indice + passo + abas.length) % abas.length];
+              ativar(proxima);
+              proxima.focus();
+            });
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>
