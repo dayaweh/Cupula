@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
@@ -22,28 +21,20 @@ import type {
   DreamToday,
   DreamUpdateInput,
 } from '@cupula/contracts';
-import { decryptBlob, encryptBlob } from '@cupula/crypto';
 import {
   dreamBoardItems,
   dreamBoards,
   dreamLinks,
   dreams,
   files,
-  goals as goalsTable,
   lifeAreas,
   links,
   newId,
   pages,
-  projects,
   softDelete,
   taggings,
   tags,
-  tasks,
   touch,
-  travelPlaces,
-  travelReservations,
-  travelStops,
-  travelTrips,
 } from '@cupula/db';
 import type { CupulaDatabase, CupolaRole, Dream as DreamRow, JsonObject } from '@cupula/db';
 import { formatDay, parseDay } from '../calendar-time.ts';
@@ -56,16 +47,14 @@ import {
   ValidationError,
   isUniqueViolation,
 } from '../errors.ts';
+import { createOpenverseImageClient } from '../external/index.ts';
 import { DREAM_DELETE_TYPE, dreamDeleteSnapshot, dreamEntity } from '../entities.ts';
 import { assertHorizon } from '../dreams/horizon.ts';
 import { dreamOfDay } from '../dreams/today.ts';
 import { afterUnrealize, realizedSuggestion } from '../dreams/status.ts';
 import type { DreamLinkCandidate, DreamLinkReading } from '../dreams/status.ts';
-import { projectProgress } from '../projects/progress.ts';
 import { toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
-import { statusOf } from '../travel/status.ts';
-import { effectiveRange } from '../travel/dates.ts';
 import {
   MISSING_CUPOLA_MESSAGE,
   assertScopeEdit,
@@ -73,7 +62,12 @@ import {
   requireBoard,
   requireDream,
 } from '../dreams/access.ts';
+import { createDreamImagesService } from './dream-images.ts';
+import type { DreamImagesService } from './dream-images.ts';
+import { readDreamTargets } from './dream-links.ts';
+import type { DreamTargetReading } from './dream-links.ts';
 import { createGoalsService } from './goals.ts';
+import { createRemindersService } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
 
 export const CONFLICT_MESSAGE = 'O sonho mudou em outra aba. Recarregue antes de salvar.';
@@ -92,15 +86,6 @@ const TOO_MANY_TAGS_MESSAGE = `Um sonho tem no máximo ${String(LIMITS.dreamTags
 const CURSOR_MESSAGE = 'Cursor de paginação inválido.';
 const CROSS_SCOPE_MESSAGE = 'Use Copiar para… para levar o sonho a outro escopo.';
 const REALIZED_FUTURE_MESSAGE = 'O dia do realizado não pode estar no futuro.';
-
-const TRIP_LABELS: Readonly<Record<string, string>> = {
-  dream: 'sonho',
-  planning: 'planejando',
-  booked: 'reservado',
-  ongoing: 'acontecendo',
-  done: 'concluída',
-  cancelled: 'cancelada',
-};
 
 interface CreditColumns {
   readonly creditCreator: string | null;
@@ -176,13 +161,6 @@ interface DreamRelationBag {
   readonly readings: readonly DreamLinkReading[];
 }
 
-interface TargetReading {
-  readonly title: string;
-  readonly label: string;
-  readonly percent: number | null;
-  readonly fulfilled: boolean;
-}
-
 export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dream[] {
   if (rows.length === 0) {
     return [];
@@ -191,7 +169,6 @@ export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dr
   const ids = rows.map((row) => row.id);
   const ownerIds = new Set(rows.map((row) => row.userId));
   const cupolaIds = new Set(rows.flatMap((row) => (row.cupolaId === null ? [] : [row.cupolaId])));
-  const today = formatDay(ctx.now(), userTimeZone(db, ctx.userId));
 
   const tagRows = db
     .select({ entityId: taggings.entityId, tagId: taggings.tagId })
@@ -283,7 +260,7 @@ export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dr
     }
   }
 
-  const targets = readTargets(core, ctx, visibleLinks, today);
+  const targets = readDreamTargets(core, createGoalsService(core), ctx, visibleLinks);
 
   const roleMap = new Map<string, CupolaRole>();
   for (const cupolaId of cupolaIds) {
@@ -306,7 +283,7 @@ function dreamBag(
   boardMap: Map<string, DreamBoardRef[]>,
   pageMap: Map<string, { id: string; title: string }>,
   linkMap: Map<string, readonly dreamLinksRow[]>,
-  targets: Map<string, TargetReading>,
+  targets: Map<string, DreamTargetReading>,
 ): DreamRelationBag {
   const links = (linkMap.get(row.id) ?? []).map((link) => ({
     id: link.id,
@@ -351,156 +328,6 @@ type dreamLinksRow = typeof dreamLinks.$inferSelect;
 
 function targetKey(targetType: string, targetId: string): string {
   return `${targetType}:${targetId}`;
-}
-
-function readTargets(
-  core: Core,
-  ctx: Ctx,
-  links: readonly dreamLinksRow[],
-  today: string,
-): Map<string, TargetReading> {
-  const { db } = core;
-  const result = new Map<string, TargetReading>();
-  const byType = new Map<DreamLinkTarget, Set<string>>();
-  for (const link of links) {
-    const bucket = byType.get(link.targetType);
-    if (bucket === undefined) {
-      byType.set(link.targetType, new Set([link.targetId]));
-    } else {
-      bucket.add(link.targetId);
-    }
-  }
-
-  const goalIds = [...(byType.get('goal') ?? [])];
-  if (goalIds.length > 0) {
-    const goals = createGoalsService(core);
-    const readings = goals.readMany(ctx, goalIds);
-    const completed = db
-      .select({ id: goalsTable.id, completedAt: goalsTable.completedAt })
-      .from(goalsTable)
-      .where(and(inArray(goalsTable.id, goalIds), isNull(goalsTable.deletedAt)))
-      .all();
-    for (const goal of completed) {
-      const reading = readings.get(goal.id);
-      if (reading === undefined) {
-        continue;
-      }
-      result.set(targetKey('goal', goal.id), {
-        title: reading.title,
-        label: `meta ${String(reading.percent)}%`,
-        percent: reading.percent,
-        fulfilled: goal.completedAt !== null,
-      });
-    }
-  }
-
-  const projectIds = [...(byType.get('project') ?? [])];
-  if (projectIds.length > 0) {
-    const projectRows = db
-      .select({
-        id: projects.id,
-        name: projects.name,
-        closedAt: projects.closedAt,
-        manualProgress: projects.manualProgress,
-      })
-      .from(projects)
-      .where(and(inArray(projects.id, projectIds), isNull(projects.deletedAt)))
-      .all();
-    const taskRows = db
-      .select({
-        projectId: tasks.projectId,
-        status: tasks.status,
-        parentId: tasks.parentId,
-        rrule: tasks.rrule,
-        deletedAt: tasks.deletedAt,
-      })
-      .from(tasks)
-      .where(and(inArray(tasks.projectId, projectIds), isNull(tasks.deletedAt)))
-      .all();
-    for (const project of projectRows) {
-      const own = taskRows.filter((task) => task.projectId === project.id);
-      const progress = projectProgress(own, project.manualProgress);
-      result.set(targetKey('project', project.id), {
-        title: project.name,
-        label: `projeto ${String(progress.percent)}%`,
-        percent: progress.percent,
-        fulfilled: project.closedAt !== null,
-      });
-    }
-  }
-
-  const tripIds = [...(byType.get('travel_trip') ?? [])];
-  if (tripIds.length > 0) {
-    const tripRows = db
-      .select()
-      .from(travelTrips)
-      .where(and(inArray(travelTrips.id, tripIds), isNull(travelTrips.deletedAt)))
-      .all();
-    const stopRows = db
-      .select({
-        tripId: travelStops.tripId,
-        startDay: travelStops.startDay,
-        endDay: travelStops.endDay,
-      })
-      .from(travelStops)
-      .where(and(inArray(travelStops.tripId, tripIds), isNull(travelStops.deletedAt)))
-      .orderBy(asc(travelStops.position), asc(travelStops.id))
-      .all();
-    const confirmedRows = db
-      .select({ tripId: travelReservations.tripId })
-      .from(travelReservations)
-      .where(
-        and(
-          inArray(travelReservations.tripId, tripIds),
-          eq(travelReservations.status, 'confirmed'),
-          isNull(travelReservations.deletedAt),
-        ),
-      )
-      .groupBy(travelReservations.tripId)
-      .all();
-    const confirmedSet = new Set(confirmedRows.map((row) => row.tripId));
-    for (const trip of tripRows) {
-      const stops = stopRows.filter((stop) => stop.tripId === trip.id);
-      const range = effectiveRange(trip, stops);
-      const status = statusOf({
-        stored: trip.status,
-        range,
-        hasConfirmedReservation: confirmedSet.has(trip.id),
-        today,
-      });
-      result.set(targetKey('travel_trip', trip.id), {
-        title: trip.name,
-        label: `viagem: ${TRIP_LABELS[status] ?? status}`,
-        percent: null,
-        fulfilled: status === 'done',
-      });
-    }
-  }
-
-  const placeIds = [...(byType.get('travel_place') ?? [])];
-  if (placeIds.length > 0) {
-    const placeRows = db
-      .select({
-        id: travelPlaces.id,
-        name: travelPlaces.name,
-        kind: travelPlaces.kind,
-        visitedDay: travelPlaces.visitedDay,
-      })
-      .from(travelPlaces)
-      .where(and(inArray(travelPlaces.id, placeIds), isNull(travelPlaces.deletedAt)))
-      .all();
-    for (const place of placeRows) {
-      const visited = place.kind === 'visited';
-      result.set(targetKey('travel_place', place.id), {
-        title: place.name,
-        label: visited ? `visitado em ${place.visitedDay ?? ''}` : 'quero conhecer',
-        percent: null,
-        fulfilled: visited,
-      });
-    }
-  }
-
-  return result;
 }
 
 function toDream(row: DreamRow, bag: DreamRelationBag, role: CupolaRole | null): Dream {
@@ -863,8 +690,15 @@ export interface DreamsService {
   setPage(ctx: Ctx, id: string, pageId: string | null): DreamDetail;
 }
 
-export function createDreamsService(core: Core): DreamsService {
+export interface DreamsDeps {
+  readonly images?: DreamImagesService | undefined;
+}
+
+export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsService {
   const { db } = core;
+  const images =
+    deps.images ?? createDreamImagesService(core, { client: createOpenverseImageClient() });
+  const reminders = createRemindersService(core);
 
   for (const type of [DREAM_EDIT_TYPE, DREAM_REALIZE_TYPE, DREAM_UNREALIZE_TYPE]) {
     if (core.registry.findUndoHandler(type) === undefined) {
@@ -1006,7 +840,9 @@ export function createDreamsService(core: Core): DreamsService {
       }
       if (query.boardId !== undefined) {
         conditions.push(
-          sql`exists(select 1 from dream_board_items i inner join dream_boards b on b.id = i.board_id and b.deleted_at is null where i.dream_id = ${dreams.id} and i.board_id = ${query.boardId} and i.deleted_at is null)`,
+          query.boardId === 'none'
+            ? sql`not exists(select 1 from dream_board_items i inner join dream_boards b on b.id = i.board_id and b.deleted_at is null where i.dream_id = ${dreams.id} and i.deleted_at is null)`
+            : sql`exists(select 1 from dream_board_items i inner join dream_boards b on b.id = i.board_id and b.deleted_at is null where i.dream_id = ${dreams.id} and i.board_id = ${query.boardId} and i.deleted_at is null)`,
         );
       }
       const text = query.q?.trim().toLocaleLowerCase('pt-BR');
@@ -1173,7 +1009,7 @@ export function createDreamsService(core: Core): DreamsService {
       if (row.userId !== ctx.userId && access.role !== 'owner') {
         throw new ForbiddenError('Só o dono da cúpula apaga o sonho de outro membro.');
       }
-      const impact = impactOf(id);
+      const impact = impactOf(ctx, id);
       core.mutate(
         ctx,
         {
@@ -1337,6 +1173,14 @@ export function createDreamsService(core: Core): DreamsService {
             })
             .where(eq(dreams.id, id))
             .run();
+          const liveLinks = db
+            .select({ id: dreamLinks.id })
+            .from(dreamLinks)
+            .where(and(eq(dreamLinks.dreamId, id), isNull(dreamLinks.deletedAt)))
+            .all();
+          for (const link of liveLinks) {
+            reminders.clearPendingForItemEverywhere('dream_realized', link.id);
+          }
           return detailOf(ctx, requireDream(db, ctx, id, 'viewer').row);
         },
       );
@@ -1345,11 +1189,12 @@ export function createDreamsService(core: Core): DreamsService {
     unrealize(ctx, id) {
       const access = requireDream(db, ctx, id, 'editor');
       const row = access.row;
-      const hasLinks = db
-        .select({ id: dreamLinks.id })
+      const linkRows = db
+        .select()
         .from(dreamLinks)
         .where(and(eq(dreamLinks.dreamId, id), isNull(dreamLinks.deletedAt)))
-        .get();
+        .all();
+      const hasLinks = readDreamTargets(core, createGoalsService(core), ctx, linkRows).size > 0;
       return core.mutate(
         ctx,
         {
@@ -1364,7 +1209,7 @@ export function createDreamsService(core: Core): DreamsService {
           softDeleteFiles(db, [row.realizedFileId, row.realizedThumbFileId], [], now);
           db.update(dreams)
             .set({
-              status: afterUnrealize(hasLinks !== undefined),
+              status: afterUnrealize(hasLinks),
               realizedDay: null,
               realizedNote: null,
               realizedFileId: null,
@@ -1496,15 +1341,14 @@ export function createDreamsService(core: Core): DreamsService {
             ? source.lifeAreaId
             : null;
       const newIdValue = newId();
-      const now = ctx.now();
-      const copied = await copyPair(
-        core,
+      const copied =
         source.imageFileId === null || source.imageThumbFileId === null
           ? null
-          : { fileId: source.imageFileId, thumbFileId: source.imageThumbFileId },
-        ownerId,
-        now,
-      );
+          : await images.copyPair(
+              ctx,
+              { fileId: source.imageFileId, thumbFileId: source.imageThumbFileId },
+              { cupolaId },
+            );
       try {
         return core.mutate(
           ctx,
@@ -1565,7 +1409,7 @@ export function createDreamsService(core: Core): DreamsService {
 
     impact(ctx, id) {
       requireDream(db, ctx, id, 'viewer');
-      return impactOf(id);
+      return impactOf(ctx, id);
     },
 
     setPage(ctx, id, pageId) {
@@ -1613,7 +1457,7 @@ export function createDreamsService(core: Core): DreamsService {
     );
   }
 
-  function impactOf(id: string): DreamImpact {
+  function impactOf(ctx: Ctx, id: string): DreamImpact {
     const boardCount = db
       .select({ n: sql<number>`count(distinct ${dreamBoardItems.boardId})` })
       .from(dreamBoardItems)
@@ -1623,11 +1467,12 @@ export function createDreamsService(core: Core): DreamsService {
       )
       .where(and(eq(dreamBoardItems.dreamId, id), isNull(dreamBoardItems.deletedAt)))
       .get();
-    const linkCount = db
-      .select({ n: sql<number>`count(*)` })
+    const linkRows = db
+      .select()
       .from(dreamLinks)
       .where(and(eq(dreamLinks.dreamId, id), isNull(dreamLinks.deletedAt)))
-      .get();
+      .all();
+    const targetCount = readDreamTargets(core, createGoalsService(core), ctx, linkRows).size;
     const mentionCount = db
       .select({ n: sql<number>`count(*)` })
       .from(links)
@@ -1642,7 +1487,7 @@ export function createDreamsService(core: Core): DreamsService {
       .get();
     return {
       boards: boardCount?.n ?? 0,
-      links: linkCount?.n ?? 0,
+      links: targetCount,
       mentions: mentionCount?.n ?? 0,
     };
   }
@@ -1867,57 +1712,4 @@ export function createDreamsService(core: Core): DreamsService {
   }
 
   return service;
-}
-
-async function copyPair(
-  core: Core,
-  pair: { readonly fileId: string; readonly thumbFileId: string } | null,
-  ownerId: string,
-  now: number,
-): Promise<{ readonly fileId: string; readonly thumbFileId: string } | null> {
-  if (pair === null) {
-    return null;
-  }
-  const fileId = newId();
-  const thumbFileId = newId();
-  const written: string[] = [];
-  try {
-    for (const [sourceId, targetId] of [
-      [pair.fileId, fileId],
-      [pair.thumbFileId, thumbFileId],
-    ] as const) {
-      const source = core.db.select().from(files).where(eq(files.id, sourceId)).get();
-      if (source === undefined || source.deletedAt !== null) {
-        throw new NotFoundError(MISSING_FILE_MESSAGE);
-      }
-      const blob = await core.fileStore.get(source.storageKey);
-      const plain = decryptBlob(core.filesKey, blob, source.id);
-      await core.fileStore.put(targetId, encryptBlob(core.filesKey, plain, targetId));
-      written.push(targetId);
-      core.db
-        .insert(files)
-        .values({
-          id: targetId,
-          userId: ownerId,
-          createdAt: now,
-          updatedAt: now,
-          storageKey: targetId,
-          sha256: createHash('sha256').update(plain).digest('hex'),
-          mime: source.mime,
-          size: plain.length,
-          originalName: source.originalName,
-          width: source.width,
-          height: source.height,
-          extractedText: null,
-        })
-        .run();
-    }
-  } catch (error) {
-    for (const id of written) {
-      await core.fileStore.delete(id).catch(() => undefined);
-      core.db.delete(files).where(eq(files.id, id)).run();
-    }
-    throw error;
-  }
-  return { fileId, thumbFileId };
 }

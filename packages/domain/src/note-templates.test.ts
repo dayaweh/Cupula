@@ -16,10 +16,11 @@ const EXPECTED_REFS = [
   'b.weekly',
   'b.journal',
   'b.reading',
+  'b.dream',
 ] as const;
 
 describe('modelos embutidos', () => {
-  it('são exatamente os sete refs estáveis da seção 2.12, na ordem', () => {
+  it('são exatamente os oito refs estáveis da seção 2.12, na ordem', () => {
     expect(BUILTIN_NOTE_TEMPLATES.map((template) => template.ref)).toEqual([...EXPECTED_REFS]);
   });
 

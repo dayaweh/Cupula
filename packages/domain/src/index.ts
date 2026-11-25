@@ -94,6 +94,10 @@ export {
 } from './external/index.ts';
 export type {
   ExternalHttpDeps,
+  ImageAsset,
+  ImageSearchClient,
+  ImageSearchItem,
+  ImageSearchPage,
   MapAsset,
   MapTileClient,
   PlaceSearchClient,
@@ -107,6 +111,11 @@ export type {
   BackupsService,
   CirclesService,
   CreateServicesOptions,
+  DreamBoardsService,
+  DreamImagesService,
+  DreamLinksService,
+  DreamMentionsService,
+  DreamsService,
   ExporterService,
   FilesService,
   GoogleAccountsService,

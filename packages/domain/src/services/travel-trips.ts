@@ -38,6 +38,7 @@ import {
   financeTransactions,
   files,
   goals,
+  dreamLinks,
   lifeAreas,
   newId,
   pageContents,
@@ -2477,6 +2478,16 @@ export function createTravelTripsService(core: Core): TravelTripsService {
           db.update(taggings)
             .set(softDelete(now))
             .where(and(eq(taggings.entityType, 'travel_trip'), eq(taggings.entityId, id)))
+            .run();
+          db.update(dreamLinks)
+            .set(softDelete(now))
+            .where(
+              and(
+                eq(dreamLinks.targetType, 'travel_trip'),
+                eq(dreamLinks.targetId, id),
+                isNull(dreamLinks.deletedAt),
+              ),
+            )
             .run();
           if (row.pageId !== null) {
             db.update(pages)

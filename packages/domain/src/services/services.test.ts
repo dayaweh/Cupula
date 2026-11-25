@@ -19,11 +19,22 @@ import {
   users,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
+import type { EditorDoc } from '@cupula/contracts';
 import { formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
-import { cleanup, LIST, openVault, rawHandle } from '../test-helpers.ts';
+import {
+  cleanup,
+  LIST,
+  openVault,
+  PASSWORD,
+  rawHandle,
+  tempDir,
+  TEST_KDF,
+} from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
+import { createFakeImageSearchClient } from '../test-support/dreams-fake-openverse.ts';
+import { createCupula } from '../vault.ts';
 import { linkTitleKey } from './links.ts';
 import { JOB_KINDS } from './index.ts';
 import type { Services } from './index.ts';
@@ -674,6 +685,7 @@ describe('preferências', () => {
         habitsInGrid: false,
       },
       online: { enabled: true },
+      dreams: { revisit: 'off' },
     });
     const patched = services.settings.patch(ctx, { theme: 'dark', backup: { keep: 3 } });
     expect(patched).toMatchObject({
@@ -1088,7 +1100,7 @@ describe('servi�os da fase 1 registrados em createServices', () => {
     expect(services.pages.get(ctx, fromBuiltin.id).doc.type).toBe('doc');
 
     const templates = services.noteTemplates.list(ctx).items;
-    expect(templates.filter((template) => template.builtin)).toHaveLength(7);
+    expect(templates.filter((template) => template.builtin)).toHaveLength(8);
     expect(templates.map((template) => template.ref)).toContain('b.meeting');
 
     expect(services.pageLinks.backlinks(ctx, fromBuiltin.id, { limit: 10 }).items).toEqual([]);
@@ -1237,5 +1249,93 @@ describe('serviços da fase 5 registrados em createServices', () => {
     expect(
       services.financeTransactions.list(ctx, { from: today, to: today, limit: 10 }).items,
     ).toMatchObject([{ description: 'Netflix', status: 'planned', recurrenceId: subscription.id }]);
+  });
+});
+
+describe('serviços da fase 9 registrados em createServices', () => {
+  async function setupWithImages() {
+    const fake = createFakeImageSearchClient();
+    const vault = createCupula({
+      dataDir: tempDir(),
+      now: env.clock.now,
+      testKdf: TEST_KDF,
+      external: { images: fake.client },
+    });
+    const grant = await vault.setup(PASSWORD);
+    return { vault, fake, ctx: vault.ctx(grant, 'req-sonhos'), services: vault.services };
+  }
+
+  it('expõe sonhos e quadros com o principal idempotente', async () => {
+    const setup = await setupWithImages();
+    try {
+      const dream = setup.services.dreams.create(setup.ctx, { title: 'Casa de pedra' });
+      expect(
+        setup.services.dreams.list(setup.ctx, { limit: 10 }).items.map((item) => item.id),
+      ).toEqual([dream.id]);
+      const board = setup.services.dreamBoards.ensureMain(setup.ctx);
+      expect(board).toMatchObject({ name: 'Meu quadro', isMain: true });
+      expect(setup.services.dreamBoards.ensureMain(setup.ctx).id).toBe(board.id);
+    } finally {
+      setup.vault.close();
+    }
+  });
+
+  it('injeta o cliente de busca de imagens no serviço de imagens', async () => {
+    const setup = await setupWithImages();
+    try {
+      const page = await setup.services.dreamImages.search(setup.ctx, 'farol', 1);
+      expect(page.items.map((item) => item.license)).toEqual(['by', 'cc0', 'by-sa']);
+      expect(setup.fake.searches).toEqual([{ term: 'farol', page: 1 }]);
+    } finally {
+      setup.vault.close();
+    }
+  });
+
+  it('expõe as ligações do sonho com o alvo que já existe', async () => {
+    const setup = await setupWithImages();
+    try {
+      const goal = setup.services.goals.create(setup.ctx, {
+        title: 'Juntar a entrada',
+        kind: 'boolean',
+      });
+      const dream = setup.services.dreams.create(setup.ctx, { title: 'Casa de pedra' });
+      setup.services.dreamLinks.link(setup.ctx, dream.id, {
+        targetType: 'goal',
+        targetId: goal.id,
+      });
+      expect(setup.services.dreams.get(setup.ctx, dream.id).progress).toMatchObject([
+        { targetType: 'goal', targetId: goal.id, label: 'meta 0%' },
+      ]);
+    } finally {
+      setup.vault.close();
+    }
+  });
+
+  it('expõe as menções de sonho da nota', async () => {
+    const setup = await setupWithImages();
+    try {
+      const dream = setup.services.dreams.create(setup.ctx, { title: 'Casa de pedra' });
+      const page = setup.services.pages.create(setup.ctx, { title: 'Planejando a casa' });
+      const doc: EditorDoc = {
+        type: 'doc',
+        attrs: { version: 1 },
+        content: [
+          {
+            type: 'paragraph',
+            attrs: { blockId: newId() },
+            content: [
+              { type: 'text', text: 'quero ' },
+              { type: 'dreamMention', attrs: { dreamId: dream.id, title: 'Casa de pedra' } },
+            ],
+          },
+        ],
+      };
+      setup.services.pages.saveContent(setup.ctx, page.id, { baseRevision: 1, doc });
+      expect(setup.services.dreamMentions.listPageDreams(setup.ctx, page.id)).toEqual([
+        { id: dream.id, title: 'Casa de pedra' },
+      ]);
+    } finally {
+      setup.vault.close();
+    }
   });
 });

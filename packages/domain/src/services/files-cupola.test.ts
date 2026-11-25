@@ -131,3 +131,62 @@ describe('arquivo citado por nota de cúpula (SEG-6-03)', () => {
     await expect(services.files.getContent(dataOwnerCtx, meta.id)).rejects.toThrow(NotFoundError);
   });
 });
+
+describe('arquivo referenciado por sonho de cúpula (2.14)', () => {
+  function addViewer(name: string): Ctx {
+    const memberId = syntheticUser(name);
+    addMember(memberId, 'viewer');
+    return userCtx(memberId, 'req-leitora', env.clock.now);
+  }
+
+  it('membro leitor lê a imagem do sonho e não membro recebe 404', async () => {
+    const pair = await services.dreamImages.upload(ctx, { cupolaId }, PNG, PNG, 'upload');
+    services.dreams.create(ctx, {
+      title: 'Casa de pedra',
+      cupolaId,
+      image: { ...pair, source: 'upload' },
+    });
+
+    const viewer = addViewer('Leitora');
+    const content = await services.files.getContent(viewer, pair.fileId);
+    expect(content.bytes.equals(PNG)).toBe(true);
+
+    const outsider = userCtx(syntheticUser('Estranha'), 'req-estranha', env.clock.now);
+    await expect(services.files.getContent(outsider, pair.fileId)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+
+  it('membro leitor lê o fundo do quadro e não membro recebe 404', async () => {
+    const pair = await services.dreamImages.upload(ctx, { cupolaId }, PNG, PNG, 'upload');
+    const board = services.dreamBoards.create(ctx, { name: 'Casa', cupolaId, background: 'paper' });
+    services.dreamBoards.setBackground(ctx, board.id, { background: 'image', upload: pair });
+
+    const viewer = addViewer('Leitora');
+    const content = await services.files.getContent(viewer, pair.fileId);
+    expect(content.bytes.equals(PNG)).toBe(true);
+
+    const outsider = userCtx(syntheticUser('Estranha'), 'req-estranha', env.clock.now);
+    await expect(services.files.getContent(outsider, pair.fileId)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+
+  it('membro leitor lê a imagem do item do quadro e não membro recebe 404', async () => {
+    const pair = await services.dreamImages.upload(ctx, { cupolaId }, PNG, PNG, 'upload');
+    const board = services.dreamBoards.create(ctx, { name: 'Casa', cupolaId, background: 'paper' });
+    services.dreamBoards.addItem(ctx, board.id, {
+      kind: 'image',
+      upload: { ...pair, source: 'upload' },
+    });
+
+    const viewer = addViewer('Leitora');
+    const content = await services.files.getContent(viewer, pair.fileId);
+    expect(content.bytes.equals(PNG)).toBe(true);
+
+    const outsider = userCtx(syntheticUser('Estranha'), 'req-estranha', env.clock.now);
+    await expect(services.files.getContent(outsider, pair.fileId)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+});

@@ -11,8 +11,14 @@ import {
   createFrankfurterRateClient,
   createNominatimPlaceSearchClient,
   createOpenFreeMapTileClient,
+  createOpenverseImageClient,
 } from '../external/index.ts';
-import type { MapTileClient, PlaceSearchClient, TravelRateClient } from '../external/index.ts';
+import type {
+  ImageSearchClient,
+  MapTileClient,
+  PlaceSearchClient,
+  TravelRateClient,
+} from '../external/index.ts';
 import { googleEndpointsFromEnv } from '../google/endpoints.ts';
 import type { GoogleEndpoints } from '../google/endpoints.ts';
 import { builtinNoteTemplateDoc } from '../note-templates.ts';
@@ -22,6 +28,16 @@ import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
 import { createAgendaService } from './agenda.ts';
 import type { AgendaService } from './agenda.ts';
+import { createDreamBoardsService } from './dream-boards.ts';
+import type { DreamBoardsService } from './dream-boards.ts';
+import { createDreamImagesService } from './dream-images.ts';
+import type { DreamImagesService } from './dream-images.ts';
+import { createDreamLinksService } from './dream-links.ts';
+import type { DreamLinksService } from './dream-links.ts';
+import { listPageDreams, reconcileDreamMentions } from './dream-mentions.ts';
+import type { DreamMentionScope } from './dream-mentions.ts';
+import { createDreamsService } from './dreams.ts';
+import type { DreamsService } from './dreams.ts';
 import { createBackupsService } from './backups.ts';
 import type { BackupsService } from './backups.ts';
 import { createCalendarsService, calendarOrderUndo } from './calendars.ts';
@@ -201,6 +217,16 @@ export interface Services {
   readonly travelCompanions: TravelCompanionsService;
   readonly mapProxy: MapProxyService;
   readonly travelGeocoding: TravelGeocodingService;
+  readonly dreams: DreamsService;
+  readonly dreamBoards: DreamBoardsService;
+  readonly dreamImages: DreamImagesService;
+  readonly dreamLinks: DreamLinksService;
+  readonly dreamMentions: DreamMentionsService;
+}
+
+export interface DreamMentionsService {
+  listPageDreams(ctx: Ctx, pageId: string): ReturnType<typeof listPageDreams>;
+  reconcile(ctx: Ctx, pageId: string, scope: DreamMentionScope, doc: unknown): void;
 }
 
 export interface GoogleSyncSurface {
@@ -224,6 +250,7 @@ export interface TravelExternalClients {
   readonly rates?: TravelRateClient | undefined;
   readonly places?: PlaceSearchClient | undefined;
   readonly maps?: MapTileClient | undefined;
+  readonly images?: ImageSearchClient | undefined;
 }
 
 export interface CreateServicesOptions {
@@ -364,6 +391,27 @@ export function createServices(
     online,
     now: core.now,
   });
+  const projects = createProjectsService(core);
+  const travelTrips = createTravelTripsService(core);
+  const travelPlaces = createTravelPlacesService(core);
+  const dreamImages = createDreamImagesService(core, {
+    client: external.images ?? createOpenverseImageClient(),
+  });
+  const dreams = createDreamsService(core, { images: dreamImages });
+  const dreamBoards = createDreamBoardsService(core);
+  const dreamLinks = createDreamLinksService(core, {
+    goals,
+    projects,
+    trips: travelTrips,
+    places: travelPlaces,
+    images: dreamImages,
+  });
+  const dreamMentions: DreamMentionsService = {
+    listPageDreams: (ctx, pageId) => listPageDreams(core.db, ctx.userId, pageId),
+    reconcile: (ctx, pageId, scope, doc) => {
+      reconcileDreamMentions(core.db, scope, pageId, doc, ctx.now());
+    },
+  };
   return {
     settings: createSettingsService(core),
     activity: createActivityService(core),
@@ -388,7 +436,7 @@ export function createServices(
     lifeWheel: createLifeWheelService(core),
     cupolas: createCupolasService(core),
     projectStatuses: createProjectStatusesService(core),
-    projects: createProjectsService(core),
+    projects,
     financeAccounts: createFinanceAccountsService(core),
     financeCategories: createFinanceCategoriesService(core),
     financeTransactions: createFinanceTransactionsService(core, {
@@ -412,16 +460,21 @@ export function createServices(
     circles: createCirclesService(core),
     personImport: createPersonImportService(core),
     personMentions: createPersonMentionsService(core),
-    travelTrips: createTravelTripsService(core),
+    travelTrips,
     travelItinerary: createTravelItineraryService(core),
     travelReservations,
     travelMoney,
     travelChecklists: createTravelChecklistsService(core),
     travelPhotos: createTravelPhotosService(core),
-    travelPlaces: createTravelPlacesService(core),
+    travelPlaces,
     travelCompanions: createTravelCompanionsService(core),
     mapProxy,
     travelGeocoding,
+    dreams,
+    dreamBoards,
+    dreamImages,
+    dreamLinks,
+    dreamMentions,
     calendars: createCalendarsService(core),
     events: createEventsService(core, {
       outbox: googleMotor.pushService,
@@ -583,6 +636,10 @@ export type {
   BackupsService,
   CalendarsService,
   CirclesService,
+  DreamBoardsService,
+  DreamImagesService,
+  DreamLinksService,
+  DreamsService,
   EventsService,
   ExporterService,
   FilesService,

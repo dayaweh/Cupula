@@ -10,7 +10,7 @@ import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { ConflictError, DomainError, IntegrityError, NotFoundError } from '../errors.ts';
-import { cleanup, openVault, rawHandle, START } from '../test-helpers.ts';
+import { cleanup, LIST, openVault, rawHandle, START } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import {
   createPageVersionsService,
@@ -21,6 +21,8 @@ import {
 import type { PageVersionsService } from './page-versions.ts';
 import { createPagesService, storedPageContent } from './pages.ts';
 import type { PagesService } from './pages.ts';
+import { createDreamsService } from './dreams.ts';
+import { createLinksService } from './links.ts';
 
 let env: OpenVault;
 let handle: DatabaseHandle;
@@ -555,5 +557,53 @@ describe('vers�o com documento corrompido (R5)', () => {
     corruptVersionDoc(manual.id, '{isto n�o � json');
 
     expect(expectError(() => versions.get(ctx, page.id, manual.id))).toBeInstanceOf(IntegrityError);
+  });
+});
+
+describe('menção de sonho na versão restaurada', () => {
+  function mentionDoc(dreamId: string): EditorDoc {
+    return {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { blockId: newId() },
+          content: [
+            { type: 'text', text: 'quero ' },
+            { type: 'dreamMention', attrs: { dreamId, title: 'Casa de pedra' } },
+          ],
+        },
+      ],
+    };
+  }
+
+  function pageDreamLinks(pageId: string) {
+    return createLinksService(core).list(ctx, {
+      ...LIST,
+      entityType: 'page',
+      entityId: pageId,
+    }).items;
+  }
+
+  it('restaurar uma versão com dreamMention ressincroniza os links de menção', () => {
+    const dream = createDreamsService(core).create(ctx, { title: 'Casa de pedra' });
+    const page = pagesService.create(ctx, { title: 'Sonhos' });
+    pagesService.saveContent(ctx, page.id, { baseRevision: 1, doc: mentionDoc(dream.id) });
+
+    const [mention] = pageDreamLinks(page.id);
+    if (mention === undefined) {
+      throw new Error('faltou a menção do sonho');
+    }
+    createLinksService(core).delete(ctx, mention.id);
+    expect(pageDreamLinks(page.id)).toEqual([]);
+
+    const version = versions.create(ctx, page.id, {});
+    const restored = versions.restore(ctx, page.id, version.id, { baseRevision: 2 });
+
+    expect(restored.revision).toBe(2);
+    expect(pageDreamLinks(page.id)).toMatchObject([
+      { sourceType: 'page', targetType: 'dream', targetId: dream.id, relation: 'mentions' },
+    ]);
   });
 });

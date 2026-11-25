@@ -1689,6 +1689,11 @@ export function travelTripDeleteSnapshot(
     checklistItems,
     companions,
     taggings: tripTaggings,
+    dreamLinks: childRows(
+      db,
+      dreamLinks,
+      and(eq(dreamLinks.targetType, 'travel_trip'), eq(dreamLinks.targetId, tripId)),
+    ),
   };
 }
 
@@ -1710,6 +1715,7 @@ function readTravelTripDeleteState(snapshot: JsonObject): {
   readonly checklistItems: readonly JsonObject[];
   readonly companions: readonly JsonObject[];
   readonly taggings: readonly JsonObject[];
+  readonly dreamLinks: readonly JsonObject[];
 } {
   const message = 'Retrato da exclusão de viagem inválido.';
   const state = readObject(snapshot, message);
@@ -1731,6 +1737,7 @@ function readTravelTripDeleteState(snapshot: JsonObject): {
     checklistItems: readObjects(state.checklistItems, message),
     companions: readObjects(state.companions, message),
     taggings: readObjects(state.taggings, message),
+    dreamLinks: readObjectsIfPresent(state.dreamLinks, message),
   };
 }
 
@@ -1797,6 +1804,9 @@ export const travelTripDeleteUndo: UndoHandler = {
     }
     for (const row of state.taggings) {
       writeRow(db, taggings, row, now);
+    }
+    for (const row of state.dreamLinks) {
+      writeRow(db, dreamLinks, row, now);
     }
   },
   resync(db, userId, entityId, snapshot, core) {
@@ -1921,6 +1931,11 @@ function projectDeleteSnapshot(
     milestones: milestones.map(toJsonObject),
     areas: areas.map(toJsonObject),
     tasks: links.map(toJsonObject),
+    dreamLinks: childRows(
+      db,
+      dreamLinks,
+      and(eq(dreamLinks.targetType, 'project'), eq(dreamLinks.targetId, projectId)),
+    ),
   };
 }
 
@@ -1976,6 +1991,9 @@ export const projectDeleteUndo: UndoHandler = {
         })
         .where(eq(tasks.id, readRowId(link, message)))
         .run();
+    }
+    for (const link of readObjectsIfPresent(snapshot.dreamLinks, message)) {
+      writeRow(db, dreamLinks, link, now);
     }
   },
   resync(db, userId, entityId, _snapshot, core) {

@@ -73,7 +73,6 @@ import {
 import { toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { assertRole } from '../projects/roles.ts';
-import type { ReminderItemType } from './reminders.ts';
 import { createRemindersService } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
 import { buildDreams, creditOf, filePairOf, imageRefOf } from './dreams.ts';
@@ -1074,11 +1073,7 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
           .where(eq(settings.id, stored.id))
           .run();
       }
-      reminders.clearPendingForUserItem(
-        ctx.userId,
-        'dream_revisit' as ReminderItemType,
-        ctx.userId,
-      );
+      reminders.clearPendingForUserItem(ctx.userId, 'dream_revisit', ctx.userId);
     },
   };
 

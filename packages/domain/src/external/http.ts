@@ -6,6 +6,7 @@ export const EXTERNAL_HOSTS = {
   frankfurter: 'api.frankfurter.app',
   nominatim: 'nominatim.openstreetmap.org',
   openfreemap: 'tiles.openfreemap.org',
+  openverse: 'api.openverse.org',
 } as const;
 
 export type ExternalHost = (typeof EXTERNAL_HOSTS)[keyof typeof EXTERNAL_HOSTS];
@@ -13,11 +14,11 @@ export type ExternalHost = (typeof EXTERNAL_HOSTS)[keyof typeof EXTERNAL_HOSTS];
 const HOSTS: ReadonlySet<string> = new Set(Object.values(EXTERNAL_HOSTS));
 const PATH_SEGMENT = /^[A-Za-z0-9._~%!$&'()*+,;=:@-]+$/u;
 const QUERY_NAME = /^[a-z][a-z0-9_]*$/u;
-const MAX_RESPONSE_BYTES = 2 * 1_024 * 1_024;
+const MAX_RESPONSE_BYTES = 16 * 1_024 * 1_024;
 
 export const EXTERNAL_USER_AGENT = 'Cupula/0.0 (app local)';
 
-export type ExternalErrorCode = 'network' | 'timeout';
+export type ExternalErrorCode = 'network' | 'timeout' | 'rate_limited';
 
 export class ExternalError extends DomainError {
   readonly code: ExternalErrorCode;
@@ -26,7 +27,9 @@ export class ExternalError extends DomainError {
     super(
       code === 'timeout'
         ? 'O serviço externo demorou demais para responder.'
-        : 'Não foi possível consultar o serviço externo.',
+        : code === 'rate_limited'
+          ? 'O serviço externo pediu para tentar de novo em instantes.'
+          : 'Não foi possível consultar o serviço externo.',
     );
     this.code = code;
   }
@@ -69,7 +72,11 @@ function assertPath(path: string): void {
   if (path === '/') {
     return;
   }
-  for (const segment of path.slice(1).split('/')) {
+  const segments = path.slice(1).split('/');
+  if (segments.length > 1 && segments[segments.length - 1] === '') {
+    segments.pop();
+  }
+  for (const segment of segments) {
     if (
       segment.length === 0 ||
       segment === '.' ||
@@ -168,6 +175,10 @@ export async function fetchBytes(
     response = await fetcher(url, init);
   } catch (error) {
     throw new ExternalError(isTimeout(error) ? 'timeout' : 'network');
+  }
+  if (response.status === 429) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new ExternalError('rate_limited');
   }
   if (!response.ok) {
     throw new ExternalError('network');

@@ -1,10 +1,9 @@
 import { DREAM_LICENSES, LIMITS } from '@cupula/contracts';
 import { DomainError, ValidationError } from '../errors.ts';
 import { cleanPlaceTerm, isRecord } from './parse.ts';
-import { EXTERNAL_USER_AGENT, ExternalError } from './http.ts';
+import { EXTERNAL_HOSTS, ExternalError, fetchBytes } from './http.ts';
 import type { ImageAsset, ImageSearchClient, ImageSearchItem, ImageSearchPage } from './types.ts';
 
-const HOST = 'api.openverse.org';
 const SEARCH_PATH = '/v1/images/';
 const MAX_JSON_BYTES = 256 * 1_024;
 const MAX_IMAGE_BYTES = LIMITS.dreamImageMaxBytes;
@@ -17,7 +16,6 @@ const PAGE_SIZE = LIMITS.dreamSearchResults;
 const MAX_PAGE = LIMITS.dreamSearchPage;
 const LICENSES: ReadonlySet<string> = new Set(DREAM_LICENSES);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const THUMB_PATH = /^\/v1\/images\/[0-9a-f-]{36}\/thumb\/$/u;
 
 export class OpenverseRateLimitedError extends DomainError {
   readonly code = 'rate_limited';
@@ -92,58 +90,6 @@ function toItem(value: unknown): ImageSearchItem | null {
   };
 }
 
-function isTimeout(error: unknown): boolean {
-  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-}
-
-function isByteStream(value: unknown): value is ReadableStream<Uint8Array> {
-  return value instanceof ReadableStream;
-}
-
-async function readLimited(response: Response, maxBytes: number): Promise<Buffer | null> {
-  const body: unknown = response.body;
-  if (body === null) {
-    return Buffer.alloc(0);
-  }
-  if (!isByteStream(body)) {
-    return Buffer.alloc(0);
-  }
-  const reader = body.getReader();
-  const chunks: Buffer[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks);
-}
-
-function assertPath(path: string): void {
-  if (path !== SEARCH_PATH && !THUMB_PATH.test(path)) {
-    throw new ValidationError('Endereço externo inválido.');
-  }
-}
-
-function buildUrl(path: string, query: Readonly<Record<string, string>>): URL {
-  const url = new URL(`https://${HOST}${path}`);
-  for (const [name, value] of Object.entries(query)) {
-    url.searchParams.set(name, value);
-  }
-  return url;
-}
-
 export function createOpenverseImageClient(deps: OpenverseImageDeps = {}): ImageSearchClient {
   async function request(
     path: string,
@@ -151,40 +97,18 @@ export function createOpenverseImageClient(deps: OpenverseImageDeps = {}): Image
     maxBytes: number,
     accept: string,
   ): Promise<RawResponse> {
-    assertPath(path);
-    const timeoutMs = deps.timeoutMs ?? 8_000;
-    const fetcher = deps.fetch ?? globalThis.fetch;
-    let response: Response;
     try {
-      response = await fetcher(buildUrl(path, query), {
-        method: 'GET',
-        headers: { 'user-agent': EXTERNAL_USER_AGENT, accept },
-        redirect: 'error',
-        cache: 'no-store',
-        credentials: 'omit',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const response = await fetchBytes(
+        { fetch: deps.fetch, timeoutMs: deps.timeoutMs ?? 8_000 },
+        { host: EXTERNAL_HOSTS.openverse, path, query, maxBytes, accept },
+      );
+      return { bytes: response.bytes };
     } catch (error) {
-      throw new ExternalError(isTimeout(error) ? 'timeout' : 'network');
+      if (error instanceof ExternalError && error.code === 'rate_limited') {
+        throw new OpenverseRateLimitedError();
+      }
+      throw error;
     }
-    if (response.status === 429) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new OpenverseRateLimitedError();
-    }
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new ExternalError('network');
-    }
-    let bytes: Buffer | null;
-    try {
-      bytes = await readLimited(response, maxBytes);
-    } catch (error) {
-      throw new ExternalError(isTimeout(error) ? 'timeout' : 'network');
-    }
-    if (bytes === null) {
-      throw new ExternalError('network');
-    }
-    return { bytes };
   }
 
   async function search(term: string, page: number): Promise<ImageSearchPage> {

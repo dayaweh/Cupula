@@ -7,6 +7,8 @@ const ALLOWED = [
   'scheduler.ts',
   'vault.ts',
   'services/activity.ts',
+  'services/dream-boards.ts',
+  'services/dream-images.ts',
   'services/finance-transactions.ts',
   'services/finance-import.ts',
   'services/exporter.ts',

@@ -49,6 +49,7 @@ import {
   calendars,
   cupolaMembers,
   cupolas,
+  dreamLinks,
   events,
   lifeAreas,
   newId,
@@ -1181,6 +1182,16 @@ export function createProjectsService(core: Core): ProjectsService {
           if (row.pageId !== null) {
             detachNote(ctx, row.pageId);
           }
+          db.update(dreamLinks)
+            .set(softDelete(now))
+            .where(
+              and(
+                eq(dreamLinks.targetType, 'project'),
+                eq(dreamLinks.targetId, id),
+                isNull(dreamLinks.deletedAt),
+              ),
+            )
+            .run();
           db.update(projects).set(softDelete(now)).where(eq(projects.id, id)).run();
         },
       );

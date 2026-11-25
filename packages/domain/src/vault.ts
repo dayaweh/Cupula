@@ -5,6 +5,14 @@ import path from 'node:path';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import {
   CIRCLE_PALETTES,
+  DREAM_BOARD_BACKGROUNDS,
+  DREAM_HORIZON_KINDS,
+  DREAM_IMAGE_SOURCES,
+  DREAM_ITEM_KINDS,
+  DREAM_LICENSES,
+  DREAM_LINK_TARGETS,
+  DREAM_STATUSES,
+  DREAM_TEXT_STYLES,
   FINANCE_ACCOUNT_KINDS,
   FINANCE_CATEGORY_KINDS,
   FINANCE_IMPORT_FORMATS,
@@ -54,6 +62,7 @@ import {
 import type { KdfParams, Keystore } from '@cupula/crypto';
 import {
   ensureTravelChecklistTemplates,
+  DreamImportError,
   hasPendingMigrations,
   isId,
   loadTable,
@@ -62,6 +71,7 @@ import {
   openDatabase,
   seedPersonalCupola,
   sessions,
+  settleDreamImport,
   softDelete,
   touch,
   UnknownTableError,
@@ -235,6 +245,10 @@ const IMPORT_VALIDATED_TABLES: ReadonlySet<string> = new Set([
   'travel_photos',
   'travel_places',
   'travel_companions',
+  'dreams',
+  'dream_boards',
+  'dream_board_items',
+  'dream_links',
 ]);
 
 const IMPORT_OWNER_REFERENCES: readonly {
@@ -1041,6 +1055,170 @@ function validateTravelCompanionsRow(row: TableRow, table: string): void {
   importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
 }
 
+function importNullableEnum<T extends string>(
+  row: TableRow,
+  key: string,
+  allowed: readonly T[],
+  table: string,
+): T | null {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'string' || !inList(value, allowed)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+const IMPORT_DREAM_CREDIT_FIELDS = [
+  'credit_creator',
+  'credit_creator_url',
+  'credit_license',
+  'credit_license_version',
+  'credit_license_url',
+  'credit_landing_url',
+  'credit_source_id',
+] as const;
+
+function importDreamCredit(row: TableRow, table: string): void {
+  importNullableString(row, 'credit_creator', LIMITS.dreamCreditText, table);
+  importNullableString(row, 'credit_creator_url', LIMITS.dreamCreditUrl, table);
+  const license = importNullableEnum(row, 'credit_license', DREAM_LICENSES, table);
+  importNullableString(row, 'credit_license_version', 10, table);
+  importNullableString(row, 'credit_license_url', LIMITS.dreamCreditUrl, table);
+  importNullableString(row, 'credit_landing_url', LIMITS.dreamCreditUrl, table);
+  importNullableString(row, 'credit_source_id', 36, table);
+  const hasCredit = IMPORT_DREAM_CREDIT_FIELDS.some(
+    (key) => row[key] !== null && row[key] !== undefined,
+  );
+  const source = importNullableEnum(row, 'image_source', DREAM_IMAGE_SOURCES, table);
+  if (hasCredit && source !== 'openverse') {
+    invalidImportRow(table);
+  }
+  if (license !== null && !inList(license, DREAM_LICENSES)) {
+    invalidImportRow(table);
+  }
+}
+
+function validateDreamsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importNullableId(row, 'cupola_id', table);
+  importString(row, 'title', LIMITS.dreamTitle, table);
+  importNullableString(row, 'phrase', LIMITS.dreamPhrase, table);
+  const imageFile = importNullableId(row, 'image_file_id', table);
+  const imageThumb = importNullableId(row, 'image_thumb_file_id', table);
+  if ((imageFile === null) !== (imageThumb === null)) {
+    invalidImportRow(table);
+  }
+  importDreamCredit(row, table);
+  importNullableId(row, 'life_area_id', table);
+  const horizonKind = importEnum(row, 'horizon_kind', DREAM_HORIZON_KINDS, table);
+  const horizonYear = importNullableInt(row, 'horizon_year', table, 2000, 2200);
+  const horizonDay = importDay(row, 'horizon_day', table, false);
+  if (horizonKind === 'year') {
+    if (horizonYear === null || horizonDay !== null) {
+      invalidImportRow(table);
+    }
+  } else if (horizonKind === 'someday') {
+    if (horizonYear !== null || horizonDay !== null) {
+      invalidImportRow(table);
+    }
+  } else if (horizonYear !== null || horizonDay === null) {
+    invalidImportRow(table);
+  }
+  const status = importEnum(row, 'status', DREAM_STATUSES, table);
+  importNullableId(row, 'page_id', table);
+  const realizedDay = importDay(row, 'realized_day', table, false);
+  importNullableString(row, 'realized_note', LIMITS.dreamRealizedNote, table);
+  const realizedFile = importNullableId(row, 'realized_file_id', table);
+  const realizedThumb = importNullableId(row, 'realized_thumb_file_id', table);
+  if ((realizedFile === null) !== (realizedThumb === null)) {
+    invalidImportRow(table);
+  }
+  if (status === 'realized' && realizedDay === null) {
+    invalidImportRow(table);
+  }
+  importInt(row, 'position', table, 0, IMPORT_TRAVEL_SAFE_MAX);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateDreamBoardsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importNullableId(row, 'cupola_id', table);
+  importString(row, 'name', LIMITS.dreamBoardName, table);
+  importInt(row, 'is_main', table, 0, 1);
+  const background = importEnum(row, 'background', DREAM_BOARD_BACKGROUNDS, table);
+  const backgroundFile = importNullableId(row, 'background_file_id', table);
+  const backgroundThumb = importNullableId(row, 'background_thumb_file_id', table);
+  if (background === 'image') {
+    if (backgroundFile === null || backgroundThumb === null) {
+      invalidImportRow(table);
+    }
+  } else if (backgroundFile !== null || backgroundThumb !== null) {
+    invalidImportRow(table);
+  }
+  importInt(row, 'layout_revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+  importInt(row, 'position', table, 0, IMPORT_TRAVEL_SAFE_MAX);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateDreamBoardItemsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'board_id', table);
+  const kind = importEnum(row, 'kind', DREAM_ITEM_KINDS, table);
+  const dreamId = importNullableId(row, 'dream_id', table);
+  const text = importNullableString(row, 'text', LIMITS.dreamItemText, table);
+  const style = importNullableEnum(row, 'text_style', DREAM_TEXT_STYLES, table);
+  const imageFile = importNullableId(row, 'image_file_id', table);
+  const imageThumb = importNullableId(row, 'image_thumb_file_id', table);
+  if (kind === 'dream') {
+    if (dreamId === null || text !== null || style !== null) {
+      invalidImportRow(table);
+    }
+    if (imageFile !== null || imageThumb !== null) {
+      invalidImportRow(table);
+    }
+  } else if (kind === 'text') {
+    if (dreamId !== null || text === null || text.length < 1 || style === null) {
+      invalidImportRow(table);
+    }
+    if (imageFile !== null || imageThumb !== null) {
+      invalidImportRow(table);
+    }
+  } else if (dreamId !== null || text !== null || style !== null) {
+    invalidImportRow(table);
+  } else if (imageFile === null || imageThumb === null) {
+    invalidImportRow(table);
+  }
+  importDreamCredit(row, table);
+  if (
+    kind !== 'image' &&
+    (row['image_source'] !== null && row['image_source'] !== undefined
+      ? true
+      : IMPORT_DREAM_CREDIT_FIELDS.some((key) => row[key] !== null && row[key] !== undefined))
+  ) {
+    invalidImportRow(table);
+  }
+  importInt(row, 'x', table, -LIMITS.dreamCoord, LIMITS.dreamCoord);
+  importInt(row, 'y', table, -LIMITS.dreamCoord, LIMITS.dreamCoord);
+  importInt(row, 'width', table, LIMITS.dreamSizeMin, LIMITS.dreamSizeMax);
+  importInt(row, 'height', table, LIMITS.dreamSizeMin, LIMITS.dreamSizeMax);
+  importInt(row, 'rotation', table, -180, 180);
+  importInt(row, 'z', table, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+  importInt(row, 'mosaic_position', table, 0, IMPORT_TRAVEL_SAFE_MAX);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateDreamLinksRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'dream_id', table);
+  importEnum(row, 'target_type', DREAM_LINK_TARGETS, table);
+  importId(row, 'target_id', table);
+  importNullableInt(row, 'suggestion_dismissed_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
 function validateFinanceTransactionsRow(row: TableRow, table: string): void {
   importBaseColumns(row, table);
   importTransactionAmount(row, table);
@@ -1344,6 +1522,10 @@ const IMPORT_ROW_VALIDATORS: Readonly<Record<string, (row: TableRow, table: stri
   travel_photos: validateTravelPhotosRow,
   travel_places: validateTravelPlacesRow,
   travel_companions: validateTravelCompanionsRow,
+  dreams: validateDreamsRow,
+  dream_boards: validateDreamBoardsRow,
+  dream_board_items: validateDreamBoardItemsRow,
+  dream_links: validateDreamLinksRow,
 };
 
 function validateImportRows(table: string, rows: readonly TableRow[]): void {
@@ -1758,6 +1940,20 @@ export class Vault {
             }
             assertImportedUsers(core.handle);
             assertImportedOwners(core.handle);
+            let settled: { droppedLinks: number };
+            try {
+              settled = settleDreamImport(core.handle);
+            } catch (error) {
+              if (error instanceof DreamImportError) {
+                throw new ValidationError('A exportação tem um sonho inválido.');
+              }
+              throw error;
+            }
+            if (settled.droppedLinks > 0) {
+              this.#logger.warn('Ligações de sonho sem alvo foram descartadas na importação.', {
+                droppedLinks: settled.droppedLinks,
+              });
+            }
             if (exportedCircles.length === 0) {
               const everyone = core.db
                 .select({ id: users.id })

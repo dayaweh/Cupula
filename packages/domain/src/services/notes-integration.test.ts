@@ -121,7 +121,7 @@ describe('fluxo de integração das notas', () => {
       templateRef: 'b.meeting',
     });
     expect(services.pages.get(ctx, meeting.id).doc).toEqual(builtinNoteTemplateDoc('b.meeting'));
-    expect(services.noteTemplates.list(ctx).items.filter((item) => item.builtin)).toHaveLength(7);
+    expect(services.noteTemplates.list(ctx).items.filter((item) => item.builtin)).toHaveLength(8);
 
     const source = services.pages.create(ctx, { title: 'Fonte' });
     save(source.id, 1, docWithWikilinks('Outra', 'Alvo futuro'));

@@ -15,7 +15,7 @@ import {
   tempDir,
   TEST_KDF,
 } from '../test-helpers.ts';
-import type { OpenVault } from '../test-helpers.ts';
+import type { OpenVault, TestClock } from '../test-helpers.ts';
 import { importExport } from '../cli.ts';
 import { EXPORT_DATA_FILE, exportDataSchema } from './exporter.ts';
 
@@ -1038,5 +1038,242 @@ describe('ida e volta das tabelas de Viagens (fase 8, I13)', () => {
         handle.close();
       }
     }
+  });
+});
+
+interface DreamExportFixture {
+  readonly dreamId: string;
+  readonly boardId: string;
+  readonly itemId: string;
+  readonly goalId: string;
+  readonly imageFileId: string;
+}
+
+async function populateDreams(target: OpenVault): Promise<DreamExportFixture> {
+  const ctx = target.ctx;
+  const { services } = target.vault;
+  const goal = services.goals.create(ctx, { title: 'Juntar a entrada', kind: 'boolean' });
+  const pair = await services.dreamImages.upload(
+    ctx,
+    { cupolaId: null },
+    png(24),
+    png(12),
+    'upload',
+  );
+  const dream = services.dreams.create(ctx, {
+    title: 'Casa de pedra',
+    phrase: 'Acordar com o mar ao fundo',
+    horizon: { kind: 'year', year: 2027 },
+    image: { ...pair, source: 'upload' },
+  });
+  const board = services.dreamBoards.ensureMain(ctx);
+  const item = services.dreamBoards.addItem(ctx, board.id, { kind: 'dream', dreamId: dream.id });
+  services.dreamLinks.link(ctx, dream.id, { targetType: 'goal', targetId: goal.id });
+  return {
+    dreamId: dream.id,
+    boardId: board.id,
+    itemId: item.id,
+    goalId: goal.id,
+    imageFileId: pair.fileId,
+  };
+}
+
+interface MutatedExport {
+  readonly path: string;
+  readonly clock: TestClock;
+}
+
+async function exportMutated(mutate: (data: { tables: Record<string, unknown[]> }) => void) {
+  const original = await openVault();
+  env = original;
+  const fixture = await populateDreams(original);
+  const exported = await original.vault.services.exporter.exportAll(original.ctx);
+  original.vault.close();
+  const dataPath = path.join(exported.path, EXPORT_DATA_FILE);
+  const data = JSON.parse(readFileSync(dataPath, 'utf8')) as {
+    tables: Record<string, unknown[]>;
+  };
+  mutate(data);
+  writeFileSync(dataPath, JSON.stringify(data));
+  const target: MutatedExport = { path: exported.path, clock: original.clock };
+  return { target, fixture };
+}
+
+describe('importação valida as quatro tabelas dos Sonhos (fase 9, B6)', () => {
+  it('recusa sonho fora do contrato', async () => {
+    const { target } = await exportMutated((data) => {
+      const row = (data.tables['dreams'] ?? [])[0] as Record<string, unknown>;
+      row['title'] = '';
+    });
+    await expect(
+      importExport({
+        dataDir: path.join(tempDir(), 'sonho-invalido'),
+        exportDir: target.path,
+        password: PASSWORD,
+        now: target.clock.now,
+        testKdf: TEST_KDF,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('recusa quadro fora do contrato', async () => {
+    const { target } = await exportMutated((data) => {
+      const row = (data.tables['dream_boards'] ?? [])[0] as Record<string, unknown>;
+      row['name'] = 'a'.repeat(81);
+    });
+    await expect(
+      importExport({
+        dataDir: path.join(tempDir(), 'quadro-invalido'),
+        exportDir: target.path,
+        password: PASSWORD,
+        now: target.clock.now,
+        testKdf: TEST_KDF,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('recusa item de quadro fora do contrato', async () => {
+    const { target } = await exportMutated((data) => {
+      const row = (data.tables['dream_board_items'] ?? [])[0] as Record<string, unknown>;
+      row['kind'] = 'nave';
+    });
+    await expect(
+      importExport({
+        dataDir: path.join(tempDir(), 'item-invalido'),
+        exportDir: target.path,
+        password: PASSWORD,
+        now: target.clock.now,
+        testKdf: TEST_KDF,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('recusa ligação fora do contrato', async () => {
+    const { target } = await exportMutated((data) => {
+      const row = (data.tables['dream_links'] ?? [])[0] as Record<string, unknown>;
+      row['target_type'] = 'nave';
+    });
+    await expect(
+      importExport({
+        dataDir: path.join(tempDir(), 'ligacao-invalida'),
+        exportDir: target.path,
+        password: PASSWORD,
+        now: target.clock.now,
+        testKdf: TEST_KDF,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+describe('ida e volta das tabelas dos Sonhos (fase 9, B6)', () => {
+  it('leva sonho, quadro, item, ligação e imagem, e reindexa a busca', async () => {
+    env = await openVault();
+    const original = env;
+    const fixture = await populateDreams(original);
+    const image = await original.vault.services.files.getContent(original.ctx, fixture.imageFileId);
+    const exported = await original.vault.services.exporter.exportAll(original.ctx);
+    original.vault.close();
+
+    const targetDir = path.join(tempDir(), 'sonhos-importados');
+    const newPassword = 'senha do cofre de sonhos';
+    const result = await importExport({
+      dataDir: targetDir,
+      exportDir: exported.path,
+      password: newPassword,
+      now: original.clock.now,
+      testKdf: TEST_KDF,
+    });
+    expect(result.missingFiles).toBe(0);
+
+    const imported = newVault(targetDir, original.clock);
+    const grant = await imported.login(newPassword);
+    const ctx = imported.ctx(grant, 'req-importado');
+    const { services } = imported;
+
+    const dream = services.dreams.get(ctx, fixture.dreamId);
+    expect(dream).toMatchObject({
+      title: 'Casa de pedra',
+      phrase: 'Acordar com o mar ao fundo',
+      status: 'on_the_way',
+      horizon: { kind: 'year', year: 2027, day: null },
+    });
+    expect(dream.image).toMatchObject({ fileId: fixture.imageFileId, source: 'upload' });
+    expect(dream.progress).toMatchObject([
+      { targetType: 'goal', targetId: fixture.goalId, label: 'meta 0%' },
+    ]);
+
+    const board = services.dreamBoards.get(ctx, fixture.boardId);
+    expect(board).toMatchObject({ name: 'Meu quadro', isMain: true });
+    expect(board.items.map((item) => item.id)).toEqual([fixture.itemId]);
+
+    const stored = await services.files.getContent(ctx, fixture.imageFileId);
+    expect(stored.bytes.equals(image.bytes)).toBe(true);
+
+    expect(services.search.query(ctx, { q: 'Casa de pedra', limit: 10 }).items).toContainEqual(
+      expect.objectContaining({ entityType: 'dream', entityId: fixture.dreamId }),
+    );
+    expect(services.search.query(ctx, { q: 'Meu quadro', limit: 10 }).items).toContainEqual(
+      expect.objectContaining({ entityType: 'dream_board', entityId: fixture.boardId }),
+    );
+  });
+
+  it('descarta a ligação órfã e avisa na importação', async () => {
+    const { target, fixture } = await exportMutated((data) => {
+      data.tables['goals'] = [];
+    });
+    const warnings: { message: string; fields?: Record<string, string | number | boolean> }[] = [];
+    const targetDir = path.join(tempDir(), 'sonhos-com-orfa');
+    const result = await importExport({
+      dataDir: targetDir,
+      exportDir: target.path,
+      password: PASSWORD,
+      now: target.clock.now,
+      testKdf: TEST_KDF,
+      logger: {
+        info: () => undefined,
+        warn: (message, fields) => {
+          warnings.push({ message, ...(fields === undefined ? {} : { fields }) });
+        },
+        error: () => undefined,
+      },
+    });
+    expect(result.missingFiles).toBe(0);
+    expect(warnings.some((entry) => entry.fields?.['droppedLinks'] === 1)).toBe(true);
+
+    const imported = newVault(targetDir, target.clock);
+    const grant = await imported.login(PASSWORD);
+    const ctx = imported.ctx(grant, 'req-importado');
+    expect(imported.services.dreams.get(ctx, fixture.dreamId).progress).toEqual([]);
+  });
+
+  it('exportação anterior à fase 9 importa sem quadro', async () => {
+    env = await openVault();
+    const original = env;
+    const exported = await original.vault.services.exporter.exportAll(original.ctx);
+    original.vault.close();
+
+    const dataPath = path.join(exported.path, EXPORT_DATA_FILE);
+    const data = JSON.parse(readFileSync(dataPath, 'utf8')) as {
+      tables: Record<string, unknown[]>;
+    };
+    const dreamTables = new Set(['dreams', 'dream_boards', 'dream_board_items', 'dream_links']);
+    data.tables = Object.fromEntries(
+      Object.entries(data.tables).filter(([table]) => !dreamTables.has(table)),
+    );
+    writeFileSync(dataPath, JSON.stringify(data));
+
+    const targetDir = path.join(tempDir(), 'cofre-anterior-a-sonhos');
+    await importExport({
+      dataDir: targetDir,
+      exportDir: exported.path,
+      password: PASSWORD,
+      now: original.clock.now,
+      testKdf: TEST_KDF,
+    });
+    const imported = newVault(targetDir, original.clock);
+    const grant = await imported.login(PASSWORD);
+    const ctx = imported.ctx(grant, 'req-importado');
+    expect(imported.services.dreams.today(ctx)).toBeNull();
+    expect(imported.services.dreams.list(ctx, { limit: 10 }).items).toEqual([]);
   });
 });

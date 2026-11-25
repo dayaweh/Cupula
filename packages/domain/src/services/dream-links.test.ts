@@ -6,10 +6,13 @@ import { DiskFileStore } from '@cupula/storage';
 import { Core } from '../core.ts';
 import { silentLogger, userCtx } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
+import { DEFAULT_TIME_ZONE, formatDay } from '../calendar-time.ts';
 import { createRegistry } from '../entities.ts';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
+import { refreshReminderHorizon } from './reminder-horizon.ts';
+import { createRemindersService } from './reminders.ts';
 import {
   createFakeImageSearchClient,
   FAKE_OPENVERSE_PNG,
@@ -640,6 +643,127 @@ describe('DreamLinksService: apagar o alvo', () => {
       id: dream.id,
       title: 'Casa',
     });
+  });
+});
+
+describe('DreamLinksService: alvo apagado não conta no impacto nem no levar de volta', () => {
+  function deleteEntry(entityType: string, entityId: string) {
+    return fixture.activity
+      .list(fixture.ctx, { limit: 20, entityType, entityId })
+      .items.find((item) => item.action === 'delete');
+  }
+
+  it('apagar a meta tira a ligação do impacto e do levar de volta, e o desfazer religa', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
+    const goal = fixture.goals.create(fixture.ctx, { title: 'Meta', kind: 'boolean' });
+    fixture.links.link(fixture.ctx, dream.id, { targetType: 'goal', targetId: goal.id });
+
+    fixture.goals.remove(fixture.ctx, goal.id);
+
+    expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(0);
+    expect(fixture.dreams.unrealize(fixture.ctx, dream.id).status).toBe('dreaming');
+
+    fixture.activity.undo(fixture.ctx, deleteEntry('goal', goal.id)?.id ?? '');
+    expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(1);
+    expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
+  });
+
+  it('apagar o projeto tira a ligação do impacto e do levar de volta, e o desfazer religa', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
+    const project = fixture.projects.create(fixture.ctx, { name: 'Reforma' });
+    fixture.links.link(fixture.ctx, dream.id, { targetType: 'project', targetId: project.id });
+
+    fixture.projects.remove(fixture.ctx, project.id);
+
+    expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(0);
+    expect(fixture.dreams.unrealize(fixture.ctx, dream.id).status).toBe('dreaming');
+
+    const entry = deleteEntry('project_delete', project.id);
+    expect(entry?.before?.['dreamLinks']).toHaveLength(1);
+    expect(entry?.after?.['dreamLinks']).toEqual([]);
+
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+    expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(1);
+    expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
+  });
+
+  it('apagar a viagem tira a ligação do impacto e do levar de volta, e o desfazer religa', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
+    const trip = fixture.trips.create(fixture.ctx, { name: 'Lisboa' });
+    fixture.links.link(fixture.ctx, dream.id, { targetType: 'travel_trip', targetId: trip.id });
+
+    fixture.trips.remove(fixture.ctx, trip.id);
+
+    expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(0);
+    expect(fixture.dreams.unrealize(fixture.ctx, dream.id).status).toBe('dreaming');
+
+    const entry = deleteEntry('travel_trip_delete', trip.id);
+    expect(entry?.before?.['dreamLinks']).toHaveLength(1);
+    expect(entry?.after?.['dreamLinks']).toEqual([]);
+
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+    expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(1);
+    expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
+  });
+
+  it('apagar o lugar tira a ligação do impacto e do levar de volta, e o desfazer religa', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
+    const place = fixture.places.create(fixture.ctx, {
+      name: 'Sintra',
+      city: 'Sintra',
+      country: 'Portugal',
+    });
+    fixture.links.link(fixture.ctx, dream.id, { targetType: 'travel_place', targetId: place.id });
+
+    fixture.places.remove(fixture.ctx, place.id);
+
+    expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(0);
+    expect(fixture.dreams.unrealize(fixture.ctx, dream.id).status).toBe('dreaming');
+
+    fixture.activity.undo(fixture.ctx, deleteEntry('travel_place', place.id)?.id ?? '');
+    expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(1);
+    expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
+  });
+});
+
+describe('DreamLinksService: a pendência do sino some na hora', () => {
+  function prepareFulfilledLink() {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
+    const goal = fixture.goals.create(fixture.ctx, { title: 'Meta', kind: 'boolean' });
+    fixture.goals.complete(fixture.ctx, goal.id);
+    fixture.links.link(fixture.ctx, dream.id, { targetType: 'goal', targetId: goal.id });
+    const linkId = fixture.links.list(fixture.ctx, dream.id).items[0]?.id ?? '';
+    expect(refreshReminderHorizon(fixture.core, fixture.ctx).created).toBe(1);
+    return { dream, linkId, reminders: createRemindersService(fixture.core) };
+  }
+
+  it('marcar como realizado limpa a pendência do par na hora', () => {
+    const { dream, reminders } = prepareFulfilledLink();
+    expect(reminders.list(fixture.ctx, { limit: 100 }).items).toHaveLength(1);
+
+    fixture.dreams.realize(fixture.ctx, dream.id, {
+      day: formatDay(fixture.env.clock.now(), DEFAULT_TIME_ZONE),
+    });
+
+    expect(reminders.list(fixture.ctx, { limit: 100 }).items).toEqual([]);
+  });
+
+  it('desligar a ligação limpa a pendência do par na hora', () => {
+    const { dream, linkId, reminders } = prepareFulfilledLink();
+    expect(reminders.list(fixture.ctx, { limit: 100 }).items).toHaveLength(1);
+
+    fixture.links.unlink(fixture.ctx, dream.id, linkId);
+
+    expect(reminders.list(fixture.ctx, { limit: 100 }).items).toEqual([]);
+  });
+
+  it('dispensar a sugestão limpa a pendência do par na hora', () => {
+    const { dream, linkId, reminders } = prepareFulfilledLink();
+    expect(reminders.list(fixture.ctx, { limit: 100 }).items).toHaveLength(1);
+
+    fixture.links.dismissSuggestion(fixture.ctx, dream.id, linkId);
+
+    expect(reminders.list(fixture.ctx, { limit: 100 }).items).toEqual([]);
   });
 });
 

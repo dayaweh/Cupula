@@ -619,7 +619,7 @@ export const dreamListQuerySchema = z.strictObject({
   areaId: idSchema.optional(),
   tagId: idSchema.optional(),
   horizon: dreamHorizonKindSchema.optional(),
-  boardId: idSchema.optional(),
+  boardId: z.union([idSchema, z.literal('none')]).optional(),
   cupolaId: idSchema.optional(),
   q: singleLineText(LIMITS.searchQuery).optional(),
   sort: dreamSortSchema.default('position'),

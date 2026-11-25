@@ -844,6 +844,8 @@ describe('leituras — Início, realizados, busca e biblioteca (5.5)', () => {
     ).toBe(true);
     expect(dreamListQuerySchema.safeParse({ status: 'planejando' }).success).toBe(false);
     expect(dreamListQuerySchema.safeParse({ sort: 'aleatorio' }).success).toBe(false);
+    expect(dreamListQuerySchema.safeParse({ boardId: 'none', limit: '10' }).success).toBe(true);
+    expect(dreamListQuerySchema.safeParse({ boardId: 'nenhum' }).success).toBe(false);
   });
 });
 

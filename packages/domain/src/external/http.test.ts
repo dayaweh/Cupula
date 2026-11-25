@@ -102,6 +102,43 @@ describe('http externo: host e caminho fechados (6.2)', () => {
   });
 });
 
+describe('http externo: Openverse no mesmo molde (fase 9, 4.6)', () => {
+  it('o host do Openverse está na lista fixa', () => {
+    expect(EXTERNAL_HOSTS.openverse).toBe('api.openverse.org');
+  });
+
+  it('429 vira rate_limited sem vazar o corpo', async () => {
+    const { fetcher } = fakeFetch(() => new Response('{"detail":"throttled"}', { status: 429 }));
+    const error = await externalError(
+      fetchText(
+        { fetch: fetcher },
+        { host: EXTERNAL_HOSTS.openverse, path: '/v1/images/', maxBytes: 16 },
+      ),
+    );
+    expect(error.code).toBe('rate_limited');
+    expect(error.message).not.toContain('throttled');
+  });
+
+  it('aceita teto por chamada acima de 2 MiB', async () => {
+    const body = 'a'.repeat(3 * 1_024 * 1_024);
+    const { fetcher } = fakeFetch(() => new Response(body));
+    const bytes = await fetchBytes(
+      { fetch: fetcher },
+      { host: EXTERNAL_HOSTS.openverse, path: '/v1/images/', maxBytes: 3 * 1_024 * 1_024 },
+    );
+    expect(bytes.bytes.length).toBe(body.length);
+  });
+
+  it('aceita a barra final do caminho fixo do Openverse', async () => {
+    const { fetcher, calls } = fakeFetch(() => new Response('{}'));
+    await fetchText(
+      { fetch: fetcher },
+      { host: EXTERNAL_HOSTS.openverse, path: '/v1/images/', query: { q: 'farol' }, maxBytes: 64 },
+    );
+    expect(calls[0]?.url).toBe('https://api.openverse.org/v1/images/?q=farol');
+  });
+});
+
 describe('http externo: erro fechado (4.9)', () => {
   it('trata resposta não-2xx, redirect bloqueado e falha de socket como network', async () => {
     const nonOk = fakeFetch(() => new Response('erro', { status: 500 }));

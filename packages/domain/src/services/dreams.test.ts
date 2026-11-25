@@ -31,6 +31,11 @@ import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
 import { createDreamsService } from './dreams.ts';
 import type { DreamsService } from './dreams.ts';
+import { createDreamImagesService } from './dream-images.ts';
+import type { DreamImagesService } from './dream-images.ts';
+import { createGoalsService } from './goals.ts';
+import { createProjectsService } from './projects.ts';
+import { createFakeImageSearchClient } from '../test-support/dreams-fake-openverse.ts';
 
 interface Fixture {
   readonly env: OpenVault;
@@ -76,6 +81,15 @@ afterEach(() => {
   fixture.handle.close();
   cleanup();
 });
+
+function seedGoal(): string {
+  return createGoalsService(fixture.core).create(fixture.ctx, { title: 'Meta', kind: 'boolean' })
+    .id;
+}
+
+function seedProject(): string {
+  return createProjectsService(fixture.core).create(fixture.ctx, { name: 'Reforma' }).id;
+}
 
 function today(): string {
   return formatDay(fixture.env.clock.now(), DEFAULT_TIME_ZONE);
@@ -363,7 +377,7 @@ describe('DreamsService', () => {
         updatedAt: now,
         dreamId: dream.id,
         targetType: 'goal',
-        targetId: newId(),
+        targetId: seedGoal(),
         revision: 1,
       })
       .run();
@@ -517,7 +531,7 @@ describe('DreamsService — revisão B2', () => {
         updatedAt: now,
         dreamId: dream.id,
         targetType: 'goal',
-        targetId: newId(),
+        targetId: seedGoal(),
         revision: 1,
       })
       .run();
@@ -673,7 +687,7 @@ describe('DreamsService — revisão B2', () => {
         updatedAt: now,
         dreamId: dream.id,
         targetType: 'project',
-        targetId: newId(),
+        targetId: seedProject(),
         revision: 1,
       })
       .run();
@@ -742,5 +756,70 @@ describe('DreamsService — revisão B2', () => {
     const personal = await fixture.dreams.copyTo(viewer, dream.id, null);
     expect(personal.cupolaId).toBeNull();
     expect(personal.myRole).toBeNull();
+  });
+});
+
+describe('biblioteca: sonhos em nenhum quadro (2.5)', () => {
+  it('devolve só os sonhos sem item vivo em quadro algum', () => {
+    const board = fixture.boards.ensureMain(fixture.ctx);
+    const onBoard = fixture.dreams.create(fixture.ctx, {
+      title: 'Casa de pedra',
+      boardId: board.id,
+    });
+    const loose = fixture.dreams.create(fixture.ctx, { title: 'Morar perto de um farol' });
+
+    const idsOfNone = () =>
+      fixture.dreams.list(fixture.ctx, { boardId: 'none', limit: 50 }).items.map((item) => item.id);
+    expect(idsOfNone()).toEqual([loose.id]);
+    expect(
+      fixture.dreams
+        .list(fixture.ctx, { boardId: board.id, limit: 50 })
+        .items.map((item) => item.id),
+    ).toEqual([onBoard.id]);
+
+    fixture.boards.remove(fixture.ctx, board.id);
+    expect(idsOfNone().sort()).toEqual([onBoard.id, loose.id].sort());
+  });
+});
+describe('copiar entre escopos pelo serviço de imagens (2.12)', () => {
+  it('usa o copyPair injetado para recifrar o par no destino', async () => {
+    const pair = await seedPair(fixture.ctx.userId, 'casa');
+    const personal = fixture.dreams.create(fixture.ctx, {
+      title: 'Casa',
+      image: { fileId: pair.fileId, thumbFileId: pair.thumbFileId, source: 'upload' },
+    });
+    const cupolaId = seedCupola(fixture.ctx, [{ ctx: fixture.ctx, role: 'owner' }]);
+    const real = createDreamImagesService(fixture.core, {
+      client: createFakeImageSearchClient().client,
+    });
+    const calls: { readonly cupolaId: string | null }[] = [];
+    const spy: DreamImagesService = {
+      ...real,
+      copyPair: (servicoCtx, filePair, scope) => {
+        calls.push(scope);
+        return real.copyPair(servicoCtx, filePair, scope);
+      },
+    };
+
+    const copied = await createDreamsService(fixture.core, { images: spy }).copyTo(
+      fixture.ctx,
+      personal.id,
+      cupolaId,
+    );
+
+    expect(calls).toEqual([{ cupolaId }]);
+    expect(copied.image?.fileId).not.toBe(pair.fileId);
+    const copyId = copied.image?.fileId ?? '';
+    const source = decryptBlob(
+      fixture.core.filesKey,
+      await fixture.core.fileStore.get(pair.fileId),
+      pair.fileId,
+    );
+    const destination = decryptBlob(
+      fixture.core.filesKey,
+      await fixture.core.fileStore.get(copyId),
+      copyId,
+    );
+    expect(destination.equals(source)).toBe(true);
   });
 });

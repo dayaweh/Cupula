@@ -43,6 +43,7 @@ import { projectProgress } from '../projects/progress.ts';
 import { effectiveRange } from '../travel/dates.ts';
 import { statusOf } from '../travel/status.ts';
 import { createDreamsService } from './dreams.ts';
+import { createRemindersService } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
 import type { GoalsService } from './goals.ts';
 import type { ProjectsService } from './projects.ts';
@@ -137,9 +138,172 @@ export function dreamRefOf(
   return null;
 }
 
+export function readDreamTargets(
+  core: Core,
+  goals: GoalsService,
+  ctx: Ctx,
+  links: readonly DreamTargetRef[],
+): Map<string, DreamTargetReading> {
+  const { db } = core;
+  const result = new Map<string, DreamTargetReading>();
+  const byType = new Map<DreamLinkTarget, Set<string>>();
+  for (const link of links) {
+    const bucket = byType.get(link.targetType);
+    if (bucket === undefined) {
+      byType.set(link.targetType, new Set([link.targetId]));
+    } else {
+      bucket.add(link.targetId);
+    }
+  }
+
+  const goalIds = [...(byType.get('goal') ?? [])];
+  if (goalIds.length > 0) {
+    const readings = goals.readMany(ctx, goalIds);
+    const states = db
+      .select({ id: goalsTable.id, completedAt: goalsTable.completedAt })
+      .from(goalsTable)
+      .where(
+        and(
+          inArray(goalsTable.id, goalIds),
+          eq(goalsTable.userId, ctx.userId),
+          isNull(goalsTable.deletedAt),
+        ),
+      )
+      .all();
+    for (const goal of states) {
+      const reading = readings.get(goal.id);
+      if (reading === undefined) {
+        continue;
+      }
+      result.set(dreamTargetKey('goal', goal.id), {
+        title: reading.title,
+        label: `meta ${String(reading.percent)}%`,
+        percent: reading.percent,
+        fulfilled: goal.completedAt !== null,
+      });
+    }
+  }
+
+  const projectIds = [...(byType.get('project') ?? [])];
+  if (projectIds.length > 0) {
+    const projectRows = db
+      .select({
+        id: projects.id,
+        name: projects.name,
+        closedAt: projects.closedAt,
+        manualProgress: projects.manualProgress,
+      })
+      .from(projects)
+      .where(and(inArray(projects.id, projectIds), isNull(projects.deletedAt)))
+      .all();
+    const taskRows = db
+      .select({
+        projectId: tasks.projectId,
+        status: tasks.status,
+        parentId: tasks.parentId,
+        rrule: tasks.rrule,
+        deletedAt: tasks.deletedAt,
+      })
+      .from(tasks)
+      .where(and(inArray(tasks.projectId, projectIds), isNull(tasks.deletedAt)))
+      .all();
+    for (const project of projectRows) {
+      const own = taskRows.filter((task) => task.projectId === project.id);
+      const progress = projectProgress(own, project.manualProgress);
+      result.set(dreamTargetKey('project', project.id), {
+        title: project.name,
+        label: `projeto ${String(progress.percent)}%`,
+        percent: progress.percent,
+        fulfilled: project.closedAt !== null,
+      });
+    }
+  }
+
+  const tripIds = [...(byType.get('travel_trip') ?? [])];
+  if (tripIds.length > 0) {
+    const today = formatDay(ctx.now(), userTimeZone(db, ctx.userId));
+    const tripRows = db
+      .select()
+      .from(travelTrips)
+      .where(and(inArray(travelTrips.id, tripIds), isNull(travelTrips.deletedAt)))
+      .all();
+    const stopRows = db
+      .select({
+        tripId: travelStops.tripId,
+        startDay: travelStops.startDay,
+        endDay: travelStops.endDay,
+      })
+      .from(travelStops)
+      .where(and(inArray(travelStops.tripId, tripIds), isNull(travelStops.deletedAt)))
+      .orderBy(asc(travelStops.position), asc(travelStops.id))
+      .all();
+    const confirmedRows = db
+      .select({ tripId: travelReservations.tripId })
+      .from(travelReservations)
+      .where(
+        and(
+          inArray(travelReservations.tripId, tripIds),
+          eq(travelReservations.status, 'confirmed'),
+          isNull(travelReservations.deletedAt),
+        ),
+      )
+      .groupBy(travelReservations.tripId)
+      .all();
+    const confirmedSet = new Set(confirmedRows.map((row) => row.tripId));
+    for (const trip of tripRows) {
+      const stops = stopRows.filter((stop) => stop.tripId === trip.id);
+      const range = effectiveRange(trip, stops);
+      const status = statusOf({
+        stored: trip.status,
+        range,
+        hasConfirmedReservation: confirmedSet.has(trip.id),
+        today,
+      });
+      result.set(dreamTargetKey('travel_trip', trip.id), {
+        title: trip.name,
+        label: `viagem: ${TRIP_LABELS[status] ?? status}`,
+        percent: null,
+        fulfilled: status === 'done',
+      });
+    }
+  }
+
+  const placeIds = [...(byType.get('travel_place') ?? [])];
+  if (placeIds.length > 0) {
+    const placeRows = db
+      .select({
+        id: travelPlaces.id,
+        name: travelPlaces.name,
+        kind: travelPlaces.kind,
+        visitedDay: travelPlaces.visitedDay,
+      })
+      .from(travelPlaces)
+      .where(
+        and(
+          inArray(travelPlaces.id, placeIds),
+          eq(travelPlaces.userId, ctx.userId),
+          isNull(travelPlaces.deletedAt),
+        ),
+      )
+      .all();
+    for (const place of placeRows) {
+      const visited = place.kind === 'visited';
+      result.set(dreamTargetKey('travel_place', place.id), {
+        title: place.name,
+        label: visited ? `visitado em ${place.visitedDay ?? ''}` : 'quero conhecer',
+        percent: null,
+        fulfilled: visited,
+      });
+    }
+  }
+
+  return result;
+}
+
 export function createDreamLinksService(core: Core, deps: DreamLinksDeps): DreamLinksService {
   const { db } = core;
-  const dreamsService = createDreamsService(core);
+  const dreamsService = createDreamsService(core, { images: deps.images });
+  const reminders = createRemindersService(core);
 
   function linkRowsOf(dreamId: string) {
     return db
@@ -160,161 +324,8 @@ export function createDreamLinksService(core: Core, deps: DreamLinksDeps): Dream
     ctx: Ctx,
     links: readonly DreamTargetRef[],
   ): Map<string, DreamTargetReading> {
-    const result = new Map<string, DreamTargetReading>();
-    const byType = new Map<DreamLinkTarget, Set<string>>();
-    for (const link of links) {
-      const bucket = byType.get(link.targetType);
-      if (bucket === undefined) {
-        byType.set(link.targetType, new Set([link.targetId]));
-      } else {
-        bucket.add(link.targetId);
-      }
-    }
-
-    const goalIds = [...(byType.get('goal') ?? [])];
-    if (goalIds.length > 0) {
-      const readings = deps.goals.readMany(ctx, goalIds);
-      const states = db
-        .select({ id: goalsTable.id, completedAt: goalsTable.completedAt })
-        .from(goalsTable)
-        .where(
-          and(
-            inArray(goalsTable.id, goalIds),
-            eq(goalsTable.userId, ctx.userId),
-            isNull(goalsTable.deletedAt),
-          ),
-        )
-        .all();
-      for (const goal of states) {
-        const reading = readings.get(goal.id);
-        if (reading === undefined) {
-          continue;
-        }
-        result.set(dreamTargetKey('goal', goal.id), {
-          title: reading.title,
-          label: `meta ${String(reading.percent)}%`,
-          percent: reading.percent,
-          fulfilled: goal.completedAt !== null,
-        });
-      }
-    }
-
-    const projectIds = [...(byType.get('project') ?? [])];
-    if (projectIds.length > 0) {
-      const projectRows = db
-        .select({
-          id: projects.id,
-          name: projects.name,
-          closedAt: projects.closedAt,
-          manualProgress: projects.manualProgress,
-        })
-        .from(projects)
-        .where(and(inArray(projects.id, projectIds), isNull(projects.deletedAt)))
-        .all();
-      const taskRows = db
-        .select({
-          projectId: tasks.projectId,
-          status: tasks.status,
-          parentId: tasks.parentId,
-          rrule: tasks.rrule,
-          deletedAt: tasks.deletedAt,
-        })
-        .from(tasks)
-        .where(and(inArray(tasks.projectId, projectIds), isNull(tasks.deletedAt)))
-        .all();
-      for (const project of projectRows) {
-        const own = taskRows.filter((task) => task.projectId === project.id);
-        const progress = projectProgress(own, project.manualProgress);
-        result.set(dreamTargetKey('project', project.id), {
-          title: project.name,
-          label: `projeto ${String(progress.percent)}%`,
-          percent: progress.percent,
-          fulfilled: project.closedAt !== null,
-        });
-      }
-    }
-
-    const tripIds = [...(byType.get('travel_trip') ?? [])];
-    if (tripIds.length > 0) {
-      const today = formatDay(ctx.now(), userTimeZone(db, ctx.userId));
-      const tripRows = db
-        .select()
-        .from(travelTrips)
-        .where(and(inArray(travelTrips.id, tripIds), isNull(travelTrips.deletedAt)))
-        .all();
-      const stopRows = db
-        .select({
-          tripId: travelStops.tripId,
-          startDay: travelStops.startDay,
-          endDay: travelStops.endDay,
-        })
-        .from(travelStops)
-        .where(and(inArray(travelStops.tripId, tripIds), isNull(travelStops.deletedAt)))
-        .orderBy(asc(travelStops.position), asc(travelStops.id))
-        .all();
-      const confirmedRows = db
-        .select({ tripId: travelReservations.tripId })
-        .from(travelReservations)
-        .where(
-          and(
-            inArray(travelReservations.tripId, tripIds),
-            eq(travelReservations.status, 'confirmed'),
-            isNull(travelReservations.deletedAt),
-          ),
-        )
-        .groupBy(travelReservations.tripId)
-        .all();
-      const confirmedSet = new Set(confirmedRows.map((row) => row.tripId));
-      for (const trip of tripRows) {
-        const stops = stopRows.filter((stop) => stop.tripId === trip.id);
-        const range = effectiveRange(trip, stops);
-        const status = statusOf({
-          stored: trip.status,
-          range,
-          hasConfirmedReservation: confirmedSet.has(trip.id),
-          today,
-        });
-        result.set(dreamTargetKey('travel_trip', trip.id), {
-          title: trip.name,
-          label: `viagem: ${TRIP_LABELS[status] ?? status}`,
-          percent: null,
-          fulfilled: status === 'done',
-        });
-      }
-    }
-
-    const placeIds = [...(byType.get('travel_place') ?? [])];
-    if (placeIds.length > 0) {
-      const placeRows = db
-        .select({
-          id: travelPlaces.id,
-          name: travelPlaces.name,
-          kind: travelPlaces.kind,
-          visitedDay: travelPlaces.visitedDay,
-        })
-        .from(travelPlaces)
-        .where(
-          and(
-            inArray(travelPlaces.id, placeIds),
-            eq(travelPlaces.userId, ctx.userId),
-            isNull(travelPlaces.deletedAt),
-          ),
-        )
-        .all();
-      for (const place of placeRows) {
-        const visited = place.kind === 'visited';
-        result.set(dreamTargetKey('travel_place', place.id), {
-          title: place.name,
-          label: visited ? `visitado em ${place.visitedDay ?? ''}` : 'quero conhecer',
-          percent: null,
-          fulfilled: visited,
-        });
-      }
-    }
-
-    return result;
+    return readDreamTargets(core, deps.goals, ctx, links);
   }
-
   function readingsOf(
     ctx: Ctx,
     dreamId: string,
@@ -905,6 +916,7 @@ export function createDreamLinksService(core: Core, deps: DreamLinksDeps): Dream
         },
         () => {
           db.update(dreamLinks).set(softDelete(ctx.now())).where(eq(dreamLinks.id, link.id)).run();
+          reminders.clearPendingForItemEverywhere('dream_realized', link.id);
           return detailOf(ctx, dreamId);
         },
       );
@@ -931,6 +943,7 @@ export function createDreamLinksService(core: Core, deps: DreamLinksDeps): Dream
             })
             .where(eq(dreamLinks.id, link.id))
             .run();
+          reminders.clearPendingForItemEverywhere('dream_realized', link.id);
           const reading = readTargets(ctx, [link]).get(
             dreamTargetKey(link.targetType, link.targetId),
           );

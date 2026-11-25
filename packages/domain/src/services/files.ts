@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { stat as statFile } from 'node:fs/promises';
 import path from 'node:path';
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import {
   LIMITS,
   MAX_ATTACHMENTS_PER_PAGE,
@@ -14,6 +14,9 @@ import { decryptBlob, DecryptionError, encryptBlob } from '@cupula/crypto';
 import {
   activityLog,
   attachments,
+  dreamBoardItems,
+  dreamBoards,
+  dreams,
   files,
   financeTransactions,
   newId,
@@ -44,6 +47,7 @@ import {
   sanitizeFileName,
 } from './file-type.ts';
 import { resolveLivePageAccess, resolvePageAccess, type PageAccessMinimum } from './page-access.ts';
+import { requireBoard, requireDream } from '../dreams/access.ts';
 
 export const ORPHAN_GRACE_MS = 24 * 60 * 60_000;
 const MAX_IMAGE_PIXELS = MAX_IMAGE_MEGAPIXELS * 1_000_000;
@@ -129,7 +133,78 @@ export function createFilesService(core: Core): FilesService {
     return [...ids];
   }
 
+  function dreamReferencesFile(ctx: Ctx, fileId: string): boolean {
+    const dreamRows = db
+      .select({ id: dreams.id })
+      .from(dreams)
+      .where(
+        and(
+          isNull(dreams.deletedAt),
+          or(
+            eq(dreams.imageFileId, fileId),
+            eq(dreams.imageThumbFileId, fileId),
+            eq(dreams.realizedFileId, fileId),
+            eq(dreams.realizedThumbFileId, fileId),
+          ),
+        ),
+      )
+      .all();
+    for (const row of dreamRows) {
+      try {
+        requireDream(db, ctx, row.id, 'viewer');
+        return true;
+      } catch {
+        continue;
+      }
+    }
+
+    const boardRows = db
+      .select({ id: dreamBoards.id })
+      .from(dreamBoards)
+      .where(
+        and(
+          isNull(dreamBoards.deletedAt),
+          or(
+            eq(dreamBoards.backgroundFileId, fileId),
+            eq(dreamBoards.backgroundThumbFileId, fileId),
+          ),
+        ),
+      )
+      .all();
+    for (const row of boardRows) {
+      try {
+        requireBoard(db, ctx, row.id, 'viewer');
+        return true;
+      } catch {
+        continue;
+      }
+    }
+
+    const itemRows = db
+      .select({ boardId: dreamBoardItems.boardId })
+      .from(dreamBoardItems)
+      .where(
+        and(
+          isNull(dreamBoardItems.deletedAt),
+          or(eq(dreamBoardItems.imageFileId, fileId), eq(dreamBoardItems.imageThumbFileId, fileId)),
+        ),
+      )
+      .all();
+    for (const row of itemRows) {
+      try {
+        requireBoard(db, ctx, row.boardId, 'viewer');
+        return true;
+      } catch {
+        continue;
+      }
+    }
+    return false;
+  }
+
   function authorizeFile(ctx: Ctx, row: FileRecord, minimum: PageAccessMinimum): void {
+    if (minimum === 'read' && dreamReferencesFile(ctx, row.id)) {
+      return;
+    }
     const citing = citingPageIds(row.id);
     if (citing.length === 0) {
       if (row.userId !== ctx.userId) {
