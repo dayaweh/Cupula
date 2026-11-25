@@ -39,9 +39,12 @@ import { useVisitDreams } from '../../api/dream-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { BackgroundDialog, BoardBackground } from './background-dialog.tsx';
 import { BoardMosaic } from './board-mosaic.tsx';
 import { BoardHeader, type DreamBoardView } from './board-header.tsx';
 import { CanvasLazy } from './canvas/canvas-lazy.tsx';
+import { useCanvasController } from './canvas/canvas-controller.ts';
+import { canEditRole, readOnlyMode, useCoarsePointer } from './canvas/canvas-mode.ts';
 import { dreamFileSrc } from './dream-format.tsx';
 import { DreamForm, NEW_DREAM_SHORTCUT, useNewDreamShortcut } from './dream-form.tsx';
 import { undoLatestActivity } from './dream-undo.ts';
@@ -497,6 +500,7 @@ export function DreamBoardPage() {
   const visit = useVisitDreams();
   const remove = useDeleteDreamBoard();
   const setMain = useSetDreamBoardMain();
+  const addItem = useAddDreamBoardItem();
   const notifyError = useErrorToast();
   const { toast } = useToast();
   const narrow = useNarrowViewport();
@@ -504,8 +508,17 @@ export function DreamBoardPage() {
   const [textOpen, setTextOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
   const [travelOpen, setTravelOpen] = useState(false);
+  const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const coarsePointer = useCoarsePointer();
+  const readOnly = readOnlyMode({
+    narrow,
+    coarsePointer,
+    canEdit: canEditRole(board.data?.myRole ?? null),
+  });
+  const canvas = useCanvasController(board.data ?? null, readOnly);
 
   useNewDreamShortcut(
     () => {
@@ -623,6 +636,9 @@ export function DreamBoardPage() {
         onImportTravel={() => {
           setTravelOpen(true);
         }}
+        onBackground={() => {
+          setBackgroundOpen(true);
+        }}
         onRename={() => {
           setRenameOpen(true);
         }}
@@ -639,29 +655,53 @@ export function DreamBoardPage() {
         onDelete={() => {
           setDeleteOpen(true);
         }}
+        onExport={() => {
+          changeView('livre');
+          setExportOpen(true);
+        }}
+        onUndo={() => {
+          canvas.undo();
+        }}
+        onRedo={() => {
+          canvas.redo();
+        }}
+        canUndo={!readOnly && canvas.canUndo}
+        canRedo={!readOnly && canvas.canRedo}
       />
 
-      {data.counts.items === 0 ? (
-        <EmptyState
-          title={t('dreams.board.emptyTitle')}
-          description={t('dreams.board.emptyDescription')}
-          size="sm"
-          action={
-            <Button
-              iconStart={<Plus aria-hidden="true" />}
-              onClick={() => {
-                setFormOpen(true);
-              }}
-            >
-              {t('dreams.board.newDream')}
-            </Button>
-          }
-        />
-      ) : view === 'livre' ? (
-        <CanvasLazy board={data} />
-      ) : (
-        <BoardMosaic board={data} />
-      )}
+      <BoardBackground board={data}>
+        {data.counts.items === 0 ? (
+          <EmptyState
+            title={t('dreams.board.emptyTitle')}
+            description={t('dreams.board.emptyDescription')}
+            size="sm"
+            action={
+              <Button
+                iconStart={<Plus aria-hidden="true" />}
+                onClick={() => {
+                  setFormOpen(true);
+                }}
+              >
+                {t('dreams.board.newDream')}
+              </Button>
+            }
+          />
+        ) : view === 'livre' ? (
+          <CanvasLazy
+            board={data}
+            controller={canvas}
+            onShowMosaic={() => {
+              changeView('mosaico');
+            }}
+            exportOpen={exportOpen}
+            onExportOpenChange={setExportOpen}
+          />
+        ) : (
+          <BoardMosaic board={data} />
+        )}
+      </BoardBackground>
+
+      <BackgroundDialog open={backgroundOpen} onOpenChange={setBackgroundOpen} board={data} />
 
       <DreamForm open={formOpen} onOpenChange={setFormOpen} boardId={data.id} />
       {textOpen ? (
@@ -672,7 +712,35 @@ export function DreamBoardPage() {
           }}
         />
       ) : null}
-      <ImagePicker open={imageOpen} onOpenChange={setImageOpen} scope={data.cupolaId} />
+      <ImagePicker
+        open={imageOpen}
+        onOpenChange={setImageOpen}
+        scope={data.cupolaId}
+        onPicked={(pair) => {
+          addItem.mutate(
+            {
+              id: data.id,
+              input: {
+                kind: 'image',
+                upload: {
+                  fileId: pair.fileId,
+                  thumbFileId: pair.thumbFileId,
+                  source: pair.source,
+                  ...(pair.credit === null ? {} : { credit: pair.credit }),
+                },
+              },
+            },
+            {
+              onSuccess: () => {
+                toast({ tone: 'success', title: t('dreamImage.board.added') });
+              },
+              onError: (error) => {
+                notifyError(error, t('dreamImage.board.addFailed'));
+              },
+            },
+          );
+        }}
+      />
       <TravelImportDialog open={travelOpen} onOpenChange={setTravelOpen} boardId={data.id} />
       {renameOpen ? (
         <RenameBoardDialog

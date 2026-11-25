@@ -34,9 +34,15 @@ export interface BoardHeaderProps {
   readonly onAddText: () => void;
   readonly onAddImage: () => void;
   readonly onImportTravel: () => void;
+  readonly onBackground: () => void;
   readonly onRename: () => void;
   readonly onSetMain: () => void;
   readonly onDelete: () => void;
+  readonly onExport?: (() => void) | undefined;
+  readonly onUndo?: (() => void) | undefined;
+  readonly onRedo?: (() => void) | undefined;
+  readonly canUndo?: boolean | undefined;
+  readonly canRedo?: boolean | undefined;
 }
 
 export function BoardHeader({
@@ -49,9 +55,15 @@ export function BoardHeader({
   onAddText,
   onAddImage,
   onImportTravel,
+  onBackground,
   onRename,
   onSetMain,
   onDelete,
+  onExport,
+  onUndo,
+  onRedo,
+  canUndo = false,
+  canRedo = false,
 }: BoardHeaderProps) {
   const t = useT();
   const canEdit = board.myRole === null || board.myRole === 'owner' || board.myRole === 'editor';
@@ -131,8 +143,8 @@ export function BoardHeader({
             variant="secondary"
             className="max-sm:min-h-11"
             iconStart={<Palette aria-hidden="true" />}
-            disabled
-            title={t('dreams.board.unavailable')}
+            disabled={!canEdit}
+            onClick={onBackground}
           >
             {t('dreams.board.background')}
           </Button>
@@ -141,8 +153,9 @@ export function BoardHeader({
             variant="secondary"
             className="max-sm:min-h-11"
             iconStart={<Download aria-hidden="true" />}
-            disabled
-            title={t('dreams.board.unavailable')}
+            disabled={onExport === undefined}
+            title={onExport === undefined ? t('dreams.board.unavailable') : undefined}
+            onClick={onExport}
           >
             {t('dreams.board.exportPng')}
           </Button>
@@ -152,8 +165,9 @@ export function BoardHeader({
                 size="sm"
                 variant="ghost"
                 iconStart={<Undo2 aria-hidden="true" />}
-                disabled
-                title={t('dreams.board.unavailable')}
+                disabled={onUndo === undefined || !canUndo}
+                title={onUndo === undefined ? t('dreams.board.unavailable') : undefined}
+                onClick={onUndo}
               >
                 {t('dreams.board.undo')}
               </Button>
@@ -161,8 +175,9 @@ export function BoardHeader({
                 size="sm"
                 variant="ghost"
                 iconStart={<Redo2 aria-hidden="true" />}
-                disabled
-                title={t('dreams.board.unavailable')}
+                disabled={onRedo === undefined || !canRedo}
+                title={onRedo === undefined ? t('dreams.board.unavailable') : undefined}
+                onClick={onRedo}
               >
                 {t('dreams.board.redo')}
               </Button>

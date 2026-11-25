@@ -224,7 +224,7 @@ describe('detalhe do sonho', () => {
     await user.type(day, '2026-11-20');
     await user.type(within(dialog).getByLabelText('Como foi'), 'A chave na mão.');
     await user.click(within(dialog).getByRole('button', { name: 'Escolher foto' }));
-    expect(await screen.findByText('O seletor de imagem chega na próxima etapa.')).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: 'Escolher imagem' })).toBeVisible();
     await user.keyboard('{Escape}');
     await user.click(within(dialog).getByRole('button', { name: 'Marcar como realizado' }));
 

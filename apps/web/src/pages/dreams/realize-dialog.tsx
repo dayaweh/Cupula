@@ -1,4 +1,4 @@
-import type { Dream } from '@cupula/contracts';
+import type { Dream, DreamImagePair } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import {
   Button,
@@ -43,6 +43,7 @@ export function RealizeDreamDialog({ open, onOpenChange, dream }: RealizeDreamDi
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<{ day?: string }>({});
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [photo, setPhoto] = useState<DreamImagePair | null>(null);
 
   const submit = () => {
     if (day === '') {
@@ -54,7 +55,23 @@ export function RealizeDreamDialog({ open, onOpenChange, dream }: RealizeDreamDi
       return;
     }
     realize.mutate(
-      { id: dream.id, input: { day, note: note.trim() === '' ? null : note.trim() } },
+      {
+        id: dream.id,
+        input: {
+          day,
+          note: note.trim() === '' ? null : note.trim(),
+          ...(photo === null
+            ? {}
+            : {
+                photo: {
+                  fileId: photo.fileId,
+                  thumbFileId: photo.thumbFileId,
+                  source: photo.source,
+                  ...(photo.credit === null ? {} : { credit: photo.credit }),
+                },
+              }),
+        },
+      },
       {
         onSuccess: () => {
           onOpenChange(false);
@@ -135,8 +152,20 @@ export function RealizeDreamDialog({ open, onOpenChange, dream }: RealizeDreamDi
                     setPickerOpen(true);
                   }}
                 >
-                  {t('dreams.realize.choosePhoto')}
+                  {photo === null
+                    ? t('dreams.realize.choosePhoto')
+                    : t('dreams.realize.changePhoto')}
                 </Button>
+                {photo === null ? null : (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setPhoto(null);
+                    }}
+                  >
+                    {t('dreamImage.detail.remove')}
+                  </Button>
+                )}
               </div>
             </Field>
             <DialogFooter>
@@ -156,7 +185,14 @@ export function RealizeDreamDialog({ open, onOpenChange, dream }: RealizeDreamDi
         </DialogContent>
       </Dialog>
 
-      <ImagePicker open={pickerOpen} onOpenChange={setPickerOpen} scope={dream.cupolaId} />
+      <ImagePicker
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        scope={dream.cupolaId}
+        onPicked={(pair) => {
+          setPhoto(pair);
+        }}
+      />
     </>
   );
 }

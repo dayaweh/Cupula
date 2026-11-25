@@ -24,6 +24,7 @@ import {
   useCopyDream,
   useDismissDreamSuggestion,
   useDream,
+  useSetDreamImage,
   useUnlinkDream,
   useUnrealizeDream,
   useUpdateDream,
@@ -43,6 +44,7 @@ import {
 } from './dream-format.tsx';
 import { DreamForm, useNewDreamShortcut } from './dream-form.tsx';
 import { DreamProgress } from './dream-progress.tsx';
+import { ImagePicker } from './image-picker.tsx';
 import { LinkDialog } from './link-dialog.tsx';
 import { RealizeDreamDialog } from './realize-dialog.tsx';
 import { TransformDialog } from './transform-dialog.tsx';
@@ -281,6 +283,8 @@ export function DreamDetailPage() {
   const [copyOpen, setCopyOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [imageOpen, setImageOpen] = useState(false);
+  const setImage = useSetDreamImage();
 
   useNewDreamShortcut(
     () => {
@@ -354,6 +358,15 @@ export function DreamDetailPage() {
             />
           )}
           <DreamCreditLine dream={data} />
+          <Button
+            variant="secondary"
+            className="justify-self-start"
+            onClick={() => {
+              setImageOpen(true);
+            }}
+          >
+            {data.image === null ? t('dreamImage.detail.choose') : t('dreamImage.detail.change')}
+          </Button>
         </div>
 
         <div className="grid content-start gap-4">
@@ -757,6 +770,34 @@ export function DreamDetailPage() {
       <TransformDialog open={transformOpen} onOpenChange={setTransformOpen} dreamId={data.id} />
       <LinkDialog open={linkOpen} onOpenChange={setLinkOpen} dreamId={data.id} />
       <RealizeDreamDialog open={realizeOpen} onOpenChange={setRealizeOpen} dream={data} />
+      <ImagePicker
+        open={imageOpen}
+        onOpenChange={setImageOpen}
+        scope={data.cupolaId}
+        onPicked={(pair) => {
+          setImage.mutate(
+            {
+              id: data.id,
+              input: {
+                upload: {
+                  fileId: pair.fileId,
+                  thumbFileId: pair.thumbFileId,
+                  source: pair.source,
+                  ...(pair.credit === null ? {} : { credit: pair.credit }),
+                },
+              },
+            },
+            {
+              onSuccess: () => {
+                toast({ tone: 'success', title: t('dreamImage.detail.changed') });
+              },
+              onError: (error) => {
+                notifyError(error, t('dreamImage.detail.changeFailed'));
+              },
+            },
+          );
+        }}
+      />
       <PutOnBoardDialog dream={data} open={putOpen} onOpenChange={setPutOpen} />
       <CopyDreamDialog dream={data} open={copyOpen} onOpenChange={setCopyOpen} />
       <DeleteDreamDialog
