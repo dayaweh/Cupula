@@ -8,11 +8,15 @@ import { NotFoundPage, RouteErrorPage, HomePage } from './pages/pages.tsx';
 import { LoadingRows } from './pages/query-state.tsx';
 import { AppShell } from './shell/app-shell.tsx';
 
-const AreaPlaceholderPage = lazy(() =>
-  import('./pages/area-placeholder.tsx').then((module) => ({
-    default: module.AreaPlaceholderPage,
-  })),
+const dreamsModule = () => import('./pages/dreams/dreams-routes.tsx');
+const DreamsIndexPage = lazy(() => dreamsModule().then((m) => ({ default: m.DreamsIndexPage })));
+const DreamsBoardsPage = lazy(() => dreamsModule().then((m) => ({ default: m.DreamBoardsPage })));
+const DreamsBoardPage = lazy(() => dreamsModule().then((m) => ({ default: m.DreamBoardPage })));
+const DreamsLibraryPage = lazy(() => dreamsModule().then((m) => ({ default: m.DreamLibraryPage })));
+const DreamsRealizedPage = lazy(() =>
+  dreamsModule().then((m) => ({ default: m.DreamRealizedPage })),
 );
+const DreamsDetailPage = lazy(() => dreamsModule().then((m) => ({ default: m.DreamDetailPage })));
 const ActivityPage = lazy(() =>
   import('./pages/activity.tsx').then((module) => ({ default: module.ActivityPage })),
 );
@@ -306,7 +310,12 @@ export const routes: RouteObject[] = [
           { path: 'viagens/por-onde-andei', element: defer(<VisitedPage />) },
           { path: 'viagens/modelos', element: defer(<ChecklistTemplatesPage />) },
           { path: 'viagens/:tripId', element: defer(<TripPage />) },
-          { path: 'sonhos', element: defer(<AreaPlaceholderPage area="dreams" />) },
+          { path: 'sonhos', element: defer(<DreamsIndexPage />) },
+          { path: 'sonhos/quadros', element: defer(<DreamsBoardsPage />) },
+          { path: 'sonhos/quadros/:boardId', element: defer(<DreamsBoardPage />) },
+          { path: 'sonhos/todos', element: defer(<DreamsLibraryPage />) },
+          { path: 'sonhos/realizados', element: defer(<DreamsRealizedPage />) },
+          { path: 'sonhos/sonho/:dreamId', element: defer(<DreamsDetailPage />) },
           { path: ACTIVITY_PATH.slice(1), element: defer(<ActivityPage />) },
           { path: SETTINGS_PATH.slice(1), element: defer(<SettingsPage />) },
           { path: `${SETTINGS_PATH.slice(1)}/:section`, element: defer(<SettingsPage />) },

@@ -314,7 +314,6 @@ describe('rotas de viagens', () => {
     );
     expect(screen.getByRole('tab', { name: 'Roteiro' })).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Mapa' })).toBeVisible();
-    expect(screen.queryByText('O Quadro dos Sonhos chega na próxima etapa.')).toBeNull();
   });
 
   it('carrega cada tela de viagens num bloco lazy', () => {
@@ -325,6 +324,39 @@ describe('rotas de viagens', () => {
       'viagens/por-onde-andei',
       'viagens/modelos',
       'viagens/:tripId',
+    ]) {
+      const element = route(path).element;
+      expect(isValidElement(element), path).toBe(true);
+      if (!isValidElement(element)) continue;
+      expect(element.type, path).toBe(Symbol.for('react.suspense'));
+      expect(isLazyElement(childOf(element)), path).toBe(true);
+    }
+  });
+});
+
+describe('rotas do Quadro dos Sonhos', () => {
+  it('/sonhos abre o quadro principal pessoal', async () => {
+    const api = new FakeApi();
+    api.ensureMainDreamBoard();
+    renderApp('/sonhos', { api });
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Meu quadro' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeVisible();
+  });
+
+  it('carrega cada tela de sonhos num bloco lazy', () => {
+    for (const path of [
+      'sonhos',
+      'sonhos/quadros',
+      'sonhos/quadros/:boardId',
+      'sonhos/todos',
+      'sonhos/realizados',
+      'sonhos/sonho/:dreamId',
     ]) {
       const element = route(path).element;
       expect(isValidElement(element), path).toBe(true);
