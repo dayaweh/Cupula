@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { LIMITS, NOTE_LIMITS } from '@cupula/contracts';
 import type { CupolaRole } from '@cupula/contracts';
@@ -12,6 +12,10 @@ import {
   circles,
   cupolaMembers,
   cupolas,
+  dreamBoardItems,
+  dreamBoards,
+  dreamLinks,
+  dreams,
   eventPeople,
   events,
   files,
@@ -668,6 +672,444 @@ export const travelCompanionEntity: EntityDefinition = {
   table: travelCompanions,
   linkable: false,
   undoable: true,
+};
+
+function dreamHorizonText(row: JsonObject): string {
+  const kind = text(row.horizonKind);
+  if (kind === 'year') {
+    return typeof row.horizonYear === 'number' ? String(row.horizonYear) : '';
+  }
+  if (kind === 'someday') {
+    return 'Algum dia';
+  }
+  return text(row.horizonDay);
+}
+
+function dreamTagNames(db: CupulaDatabase, userId: string, dreamId: string): string[] {
+  return db
+    .select({ name: tags.name })
+    .from(taggings)
+    .innerJoin(
+      tags,
+      and(eq(tags.id, taggings.tagId), eq(tags.userId, userId), isNull(tags.deletedAt)),
+    )
+    .where(
+      and(
+        eq(taggings.userId, userId),
+        eq(taggings.entityType, 'dream'),
+        eq(taggings.entityId, dreamId),
+        isNull(taggings.deletedAt),
+      ),
+    )
+    .orderBy(asc(tags.nameKey))
+    .all()
+    .map((row) => row.name);
+}
+
+function dreamSearchDoc(row: JsonObject, db: CupulaDatabase): SearchDoc | null {
+  const dreamId = row.id;
+  const userId = row.userId;
+  if (typeof dreamId !== 'string' || typeof userId !== 'string') {
+    return null;
+  }
+  return {
+    title: text(row.title),
+    body: searchBody([
+      text(row.phrase),
+      ...dreamTagNames(db, userId, dreamId),
+      dreamHorizonText(row),
+    ]),
+  };
+}
+
+function dreamBoardSearchDoc(row: JsonObject): SearchDoc | null {
+  return { title: text(row.name), body: '' };
+}
+
+export const dreamEntity: EntityDefinition = {
+  type: 'dream',
+  table: dreams,
+  linkable: true,
+  undoable: true,
+  searchDoc: dreamSearchDoc,
+};
+
+export const dreamBoardEntity: EntityDefinition = {
+  type: 'dream_board',
+  table: dreamBoards,
+  linkable: false,
+  undoable: true,
+  searchDoc: dreamBoardSearchDoc,
+};
+
+export const dreamBoardItemEntity: EntityDefinition = {
+  type: 'dream_board_item',
+  table: dreamBoardItems,
+  linkable: false,
+  undoable: true,
+};
+
+export const dreamLinkEntity: EntityDefinition = {
+  type: 'dream_link',
+  table: dreamLinks,
+  linkable: false,
+  undoable: true,
+};
+
+export const DREAM_DELETE_TYPE = 'dream_delete';
+export const DREAM_BOARD_DELETE_TYPE = 'dream_board_delete';
+export const DREAM_BOARD_LAYOUT_TYPE = 'dream_board_layout';
+export const DREAM_TRANSFORM_TYPE = 'dream_transform';
+
+interface DreamDeleteState {
+  readonly dream: JsonObject;
+  readonly items: readonly JsonObject[];
+  readonly links: readonly JsonObject[];
+  readonly taggings: readonly JsonObject[];
+  readonly mentions: readonly JsonObject[];
+}
+
+export function dreamDeleteSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  dreamId: string,
+): JsonObject | null {
+  const dream = db.select().from(dreams).where(eq(dreams.id, dreamId)).get();
+  if (dream === undefined) {
+    return null;
+  }
+  return {
+    dream: toJsonObject(dream),
+    items: childRows(db, dreamBoardItems, eq(dreamBoardItems.dreamId, dreamId)),
+    links: childRows(db, dreamLinks, eq(dreamLinks.dreamId, dreamId)),
+    taggings: childRows(
+      db,
+      taggings,
+      and(eq(taggings.entityType, 'dream'), eq(taggings.entityId, dreamId)),
+    ),
+    mentions: childRows(
+      db,
+      links,
+      and(
+        eq(links.targetType, 'dream'),
+        eq(links.targetId, dreamId),
+        eq(links.relation, 'mentions'),
+      ),
+    ),
+  };
+}
+
+function readDreamDeleteState(value: unknown): DreamDeleteState {
+  const message = 'Retrato da exclusão de sonho inválido.';
+  const state = readObject(value, message);
+  return {
+    dream: readObject(state.dream, message),
+    items: readObjectsIfPresent(state.items, message),
+    links: readObjectsIfPresent(state.links, message),
+    taggings: readObjectsIfPresent(state.taggings, message),
+    mentions: readObjectsIfPresent(state.mentions, message),
+  };
+}
+
+export const dreamDeleteUndo: UndoHandler = {
+  type: DREAM_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return dreamDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const state = readDreamDeleteState(snapshot);
+    writeRow(db, dreams, state.dream, now);
+    for (const row of state.items) {
+      writeRow(db, dreamBoardItems, row, now);
+    }
+    for (const row of state.links) {
+      writeRow(db, dreamLinks, row, now);
+    }
+    for (const row of state.taggings) {
+      writeRow(db, taggings, row, now);
+    }
+    for (const row of state.mentions) {
+      writeRow(db, links, row, now);
+    }
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const row = db.select().from(dreams).where(eq(dreams.id, entityId)).get();
+    core.syncSearch(
+      row?.userId ?? userId,
+      'dream',
+      entityId,
+      row === undefined ? null : toJsonObject(row),
+    );
+  },
+};
+
+interface DreamBoardDeleteState {
+  readonly board: JsonObject;
+  readonly items: readonly JsonObject[];
+  readonly main: JsonObject | null;
+}
+
+function dreamBoardScope(scope: JsonObject): SQL {
+  const cupolaId = readNullableString(scope.cupolaId);
+  if (cupolaId !== null) {
+    return eq(dreamBoards.cupolaId, cupolaId);
+  }
+  const ownerId = requiredString(scope.userId, 'Retrato da exclusão de quadro inválido.');
+  return sql.join([eq(dreamBoards.userId, ownerId), isNull(dreamBoards.cupolaId)], sql` and `);
+}
+
+export function dreamBoardDeleteSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  boardId: string,
+): JsonObject | null {
+  const board = db.select().from(dreamBoards).where(eq(dreamBoards.id, boardId)).get();
+  if (board === undefined) {
+    return null;
+  }
+  const main = db
+    .select()
+    .from(dreamBoards)
+    .where(
+      and(
+        isNull(dreamBoards.deletedAt),
+        eq(dreamBoards.isMain, true),
+        dreamBoardScope({ userId: board.userId, cupolaId: board.cupolaId }),
+      ),
+    )
+    .orderBy(asc(dreamBoards.position), asc(dreamBoards.id))
+    .get();
+  return {
+    board: toJsonObject(board),
+    items: childRows(db, dreamBoardItems, eq(dreamBoardItems.boardId, boardId)),
+    main: main === undefined ? null : toJsonObject(main),
+  };
+}
+
+function readDreamBoardDeleteState(value: unknown): DreamBoardDeleteState {
+  const message = 'Retrato da exclusão de quadro inválido.';
+  const state = readObject(value, message);
+  return {
+    board: readObject(state.board, message),
+    items: readObjectsIfPresent(state.items, message),
+    main: readObjectOrNull(state.main, message),
+  };
+}
+
+export const dreamBoardDeleteUndo: UndoHandler = {
+  type: DREAM_BOARD_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return dreamBoardDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const state = readDreamBoardDeleteState(snapshot);
+    const boardId = readRowId(state.board, 'Retrato da exclusão de quadro inválido.');
+    if (state.board.isMain === true) {
+      db.update(dreamBoards)
+        .set({ isMain: false, updatedAt: now })
+        .where(
+          and(
+            isNull(dreamBoards.deletedAt),
+            eq(dreamBoards.isMain, true),
+            ne(dreamBoards.id, boardId),
+            dreamBoardScope(state.board),
+          ),
+        )
+        .run();
+    }
+    writeRow(db, dreamBoards, state.board, now);
+    for (const row of state.items) {
+      writeRow(db, dreamBoardItems, row, now);
+    }
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const row = db.select().from(dreamBoards).where(eq(dreamBoards.id, entityId)).get();
+    core.syncSearch(
+      row?.userId ?? userId,
+      'dream_board',
+      entityId,
+      row === undefined ? null : toJsonObject(row),
+    );
+  },
+};
+
+interface DreamBoardLayoutState {
+  readonly boardId: string;
+  readonly items: readonly JsonObject[];
+}
+
+export function dreamBoardLayoutSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  boardId: string,
+): JsonObject | null {
+  const board = db.select().from(dreamBoards).where(eq(dreamBoards.id, boardId)).get();
+  if (board === undefined) {
+    return null;
+  }
+  return {
+    boardId,
+    items: childRows(db, dreamBoardItems, eq(dreamBoardItems.boardId, boardId)),
+  };
+}
+
+function readDreamBoardLayoutState(value: unknown): DreamBoardLayoutState {
+  const message = 'Retrato do layout do quadro inválido.';
+  const state = readObject(value, message);
+  return {
+    boardId: requiredString(state.boardId, message),
+    items: readObjectsIfPresent(state.items, message),
+  };
+}
+
+export const dreamBoardLayoutUndo: UndoHandler = {
+  type: DREAM_BOARD_LAYOUT_TYPE,
+  snapshot(db, userId, entityId) {
+    return dreamBoardLayoutSnapshot(db, userId, entityId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const state = readDreamBoardLayoutState(snapshot);
+    for (const row of state.items) {
+      writeRow(db, dreamBoardItems, row, now);
+    }
+  },
+};
+
+const DREAM_TARGET_TABLES = {
+  goal: goals,
+  project: projects,
+  travel_trip: travelTrips,
+  travel_place: travelPlaces,
+} as const;
+
+function isDreamTargetType(value: string): value is keyof typeof DREAM_TARGET_TABLES {
+  return Object.hasOwn(DREAM_TARGET_TABLES, value);
+}
+
+function dreamTargetRow(
+  db: CupulaDatabase,
+  targetType: string,
+  targetId: string,
+): JsonObject | null {
+  switch (targetType) {
+    case 'goal': {
+      const row = db.select().from(goals).where(eq(goals.id, targetId)).get();
+      return row === undefined ? null : toJsonObject(row);
+    }
+    case 'project': {
+      const row = db.select().from(projects).where(eq(projects.id, targetId)).get();
+      return row === undefined ? null : toJsonObject(row);
+    }
+    case 'travel_trip': {
+      const row = db.select().from(travelTrips).where(eq(travelTrips.id, targetId)).get();
+      return row === undefined ? null : toJsonObject(row);
+    }
+    case 'travel_place': {
+      const row = db.select().from(travelPlaces).where(eq(travelPlaces.id, targetId)).get();
+      return row === undefined ? null : toJsonObject(row);
+    }
+    default:
+      return null;
+  }
+}
+
+function liveDreamLinks(db: CupulaDatabase, dreamId: string): JsonObject[] {
+  return db
+    .select()
+    .from(dreamLinks)
+    .where(and(eq(dreamLinks.dreamId, dreamId), isNull(dreamLinks.deletedAt)))
+    .orderBy(asc(dreamLinks.createdAt), asc(dreamLinks.id))
+    .all()
+    .map(toJsonObject);
+}
+
+export function dreamTransformSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  dreamId: string,
+): JsonObject | null {
+  const dream = db.select().from(dreams).where(eq(dreams.id, dreamId)).get();
+  if (dream === undefined) {
+    return null;
+  }
+  return {
+    dream: toJsonObject(dream),
+    entries: liveDreamLinks(db, dreamId).map((link) => {
+      const targetType = text(link.targetType);
+      const targetId = text(link.targetId);
+      return { link, targetType, target: dreamTargetRow(db, targetType, targetId) };
+    }),
+  };
+}
+
+interface DreamTransformEntry {
+  readonly link: JsonObject;
+  readonly targetType: string;
+  readonly target: JsonObject | null;
+}
+
+interface DreamTransformState {
+  readonly dream: JsonObject;
+  readonly entries: readonly DreamTransformEntry[];
+}
+
+function readDreamTransformState(value: unknown): DreamTransformState {
+  const message = 'Retrato da transformação do sonho inválido.';
+  const state = readObject(value, message);
+  return {
+    dream: readObject(state.dream, message),
+    entries: readObjectsIfPresent(state.entries, message).map((entry) => ({
+      link: readObject(entry.link, message),
+      targetType: requiredString(entry.targetType, message),
+      target: readObjectOrNull(entry.target, message),
+    })),
+  };
+}
+
+export const dreamTransformUndo: UndoHandler = {
+  type: DREAM_TRANSFORM_TYPE,
+  snapshot(db, userId, entityId) {
+    return dreamTransformSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const message = 'Retrato da transformação do sonho inválido.';
+    const state = readDreamTransformState(snapshot);
+    writeRow(db, dreams, state.dream, now);
+    const keep = new Set<string>();
+    for (const entry of state.entries) {
+      keep.add(readRowId(entry.link, message));
+      if (!isDreamTargetType(entry.targetType)) {
+        throw new ValidationError(message);
+      }
+      if (entry.target !== null) {
+        writeRow(db, DREAM_TARGET_TABLES[entry.targetType], entry.target, now);
+      }
+      writeRow(db, dreamLinks, entry.link, now);
+    }
+    for (const link of liveDreamLinks(db, entityId)) {
+      const linkId = readRowId(link, message);
+      if (keep.has(linkId)) {
+        continue;
+      }
+      const targetType = requiredString(link.targetType, message);
+      const targetId = requiredString(link.targetId, message);
+      if (!isDreamTargetType(targetType)) {
+        throw new ValidationError(message);
+      }
+      const registry = createRegistry();
+      registry.setDeleted(db, registry.get(targetType), userId, targetId, now, now);
+      writeRow(db, dreamLinks, { ...link, deletedAt: now }, now);
+    }
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const row = db.select().from(dreams).where(eq(dreams.id, entityId)).get();
+    core.syncSearch(
+      row?.userId ?? userId,
+      'dream',
+      entityId,
+      row === undefined ? null : toJsonObject(row),
+    );
+  },
 };
 
 export const TRAVEL_EXPENSE_TYPE = 'travel_expense';
@@ -2577,6 +3019,22 @@ function assertTravelTripAccess(
   assertLiveRole(db, userId, trip.cupolaId, minimum);
 }
 
+function assertDreamScopeAccess(
+  db: CupulaDatabase,
+  userId: string,
+  ownerId: string,
+  cupolaId: string | null,
+  minimum: CupolaRole,
+): void {
+  if (cupolaId === null) {
+    if (ownerId !== userId) {
+      conflict();
+    }
+    return;
+  }
+  assertLiveRole(db, userId, cupolaId, minimum);
+}
+
 function assertTravelPageFree(db: CupulaDatabase, tripId: string, pageId: string | null): void {
   if (pageId === null) {
     return;
@@ -3065,6 +3523,120 @@ export function assertUndoDestination(
       }
       return;
     }
+    case DREAM_DELETE_TYPE: {
+      const message = 'Retrato do sonho inválido.';
+      const dream = readObject(snapshot.dream, message);
+      const dreamId = readRowId(dream, message);
+      if (dreamId !== entityId) {
+        conflict();
+      }
+      assertDreamScopeAccess(
+        db,
+        userId,
+        requiredString(dream.userId, message),
+        readNullableString(dream.cupolaId),
+        'editor',
+      );
+      for (const item of readObjectsIfPresent(snapshot.items, message)) {
+        if (readNullableString(item.dreamId) !== dreamId) {
+          conflict();
+        }
+      }
+      for (const link of readObjectsIfPresent(snapshot.links, message)) {
+        if (readNullableString(link.dreamId) !== dreamId) {
+          conflict();
+        }
+      }
+      for (const mention of readObjectsIfPresent(snapshot.mentions, message)) {
+        if (
+          readNullableString(mention.targetType) !== 'dream' ||
+          readNullableString(mention.targetId) !== dreamId
+        ) {
+          conflict();
+        }
+      }
+      return;
+    }
+    case DREAM_TRANSFORM_TYPE: {
+      const message = 'Retrato da transformação do sonho inválido.';
+      const dream = readObject(snapshot.dream, message);
+      const dreamId = readRowId(dream, message);
+      if (dreamId !== entityId) {
+        conflict();
+      }
+      assertDreamScopeAccess(
+        db,
+        userId,
+        requiredString(dream.userId, message),
+        readNullableString(dream.cupolaId),
+        'editor',
+      );
+      for (const entry of readObjectsIfPresent(snapshot.entries, message)) {
+        const link = readObject(entry.link, message);
+        if (readNullableString(link.dreamId) !== dreamId) {
+          conflict();
+        }
+        if (!isDreamTargetType(requiredString(entry.targetType, message))) {
+          conflict();
+        }
+      }
+      return;
+    }
+    case DREAM_BOARD_DELETE_TYPE: {
+      const message = 'Retrato do quadro inválido.';
+      const board = readObject(snapshot.board, message);
+      if (readRowId(board, message) !== entityId) {
+        conflict();
+      }
+      assertDreamScopeAccess(
+        db,
+        userId,
+        requiredString(board.userId, message),
+        readNullableString(board.cupolaId),
+        'owner',
+      );
+      for (const item of readObjectsIfPresent(snapshot.items, message)) {
+        if (readNullableString(item.boardId) !== entityId) {
+          conflict();
+        }
+      }
+      const main = readObjectOrNull(snapshot.main, message);
+      if (main !== null) {
+        if (
+          readNullableString(main.userId) !== readNullableString(board.userId) ||
+          readNullableString(main.cupolaId) !== readNullableString(board.cupolaId)
+        ) {
+          conflict();
+        }
+      }
+      return;
+    }
+    case DREAM_BOARD_LAYOUT_TYPE: {
+      const message = 'Retrato do layout do quadro inválido.';
+      const boardId = requiredString(snapshot.boardId, message);
+      if (boardId !== entityId) {
+        conflict();
+      }
+      const board = db
+        .select({
+          userId: dreamBoards.userId,
+          cupolaId: dreamBoards.cupolaId,
+          deletedAt: dreamBoards.deletedAt,
+        })
+        .from(dreamBoards)
+        .where(eq(dreamBoards.id, boardId))
+        .get();
+      if (board === undefined || board.deletedAt !== null) {
+        conflict();
+      }
+      assertDreamScopeAccess(db, userId, board.userId, board.cupolaId, 'editor');
+      for (const item of readObjectsIfPresent(snapshot.items, message)) {
+        if (readNullableString(item.boardId) !== boardId) {
+          conflict();
+        }
+      }
+      return;
+    }
     case 'travel_trip':
       assertTravelTripAccess(db, entityId, userId, 'editor');
       return;
@@ -3267,6 +3839,10 @@ export function createRegistry(): EntityRegistry {
   registry.register(travelChecklistItemEntity);
   registry.register(travelChecklistTemplateItemEntity);
   registry.register(travelCompanionEntity);
+  registry.register(dreamEntity);
+  registry.register(dreamBoardEntity);
+  registry.register(dreamBoardItemEntity);
+  registry.register(dreamLinkEntity);
   registry.registerUndoHandler(projectDeleteUndo);
   registry.registerUndoHandler(projectNoteUndo);
   registry.registerUndoHandler(projectAreaUndo);
@@ -3289,5 +3865,9 @@ export function createRegistry(): EntityRegistry {
   registry.registerUndoHandler(travelChecklistApplyUndo);
   registry.registerUndoHandler(travelChecklistTemplateUndo);
   registry.registerUndoHandler(travelItineraryMoveUndo);
+  registry.registerUndoHandler(dreamDeleteUndo);
+  registry.registerUndoHandler(dreamBoardDeleteUndo);
+  registry.registerUndoHandler(dreamBoardLayoutUndo);
+  registry.registerUndoHandler(dreamTransformUndo);
   return registry;
 }

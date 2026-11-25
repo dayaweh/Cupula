@@ -10,6 +10,10 @@ import {
   circles,
   cupolaMembers,
   cupolas,
+  dreamBoardItems,
+  dreamBoards,
+  dreamLinks,
+  dreams,
   eventPeople,
   events,
   files,
@@ -3094,6 +3098,767 @@ describe('registro de entidades da fase 8 (contrato, seção 3.4)', () => {
     handle.close();
   });
 });
+
+describe('registro de entidades da fase 9 (contrato, seção 3.4)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('sonho é pesquisável pelo título, pela frase, pelas tags e pelo horizonte', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const graph = seedDreamGraph(db, { userId: env.grant.userId, now: env.clock.now() });
+    const doc = createRegistry().get('dream').searchDoc;
+    expect(doc).toBeTypeOf('function');
+    if (doc === undefined) {
+      return;
+    }
+    const row = db.select().from(dreams).where(eq(dreams.id, graph.dreamId)).get();
+    if (row === undefined) {
+      throw new Error('Sonho de teste ausente.');
+    }
+    expect(doc(row, db)).toEqual({
+      title: 'Casa de pedra',
+      body: 'Com um fogão a lenha\nFamília\nViagem\n2027',
+    });
+
+    handle.close();
+  });
+
+  it('sonho "algum dia" e com data entram na busca pelo horizonte em texto', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const somedayId = newId();
+    const dateId = newId();
+    db.insert(dreams)
+      .values([
+        {
+          ...stamps,
+          id: somedayId,
+          title: 'Aprender a velejar',
+          horizonKind: 'someday',
+          revision: 1,
+        },
+        {
+          ...stamps,
+          id: dateId,
+          title: 'Ver a aurora',
+          horizonKind: 'date',
+          horizonDay: '2027-03-15',
+          revision: 1,
+        },
+      ])
+      .run();
+    const doc = createRegistry().get('dream').searchDoc;
+    if (doc === undefined) {
+      throw new Error('Documento de busca do sonho ausente.');
+    }
+    const someday = db.select().from(dreams).where(eq(dreams.id, somedayId)).get();
+    const date = db.select().from(dreams).where(eq(dreams.id, dateId)).get();
+    if (someday === undefined || date === undefined) {
+      throw new Error('Sonho de teste ausente.');
+    }
+    expect(doc(someday, db)).toEqual({ title: 'Aprender a velejar', body: 'Algum dia' });
+    expect(doc(date, db)).toEqual({ title: 'Ver a aurora', body: '2027-03-15' });
+
+    handle.close();
+  });
+
+  it('quadro é pesquisável pelo nome', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const graph = seedDreamGraph(db, { userId: env.grant.userId, now: env.clock.now() });
+    const doc = createRegistry().get('dream_board').searchDoc;
+    expect(doc).toBeTypeOf('function');
+    if (doc === undefined) {
+      return;
+    }
+    const row = db.select().from(dreamBoards).where(eq(dreamBoards.id, graph.boardId)).get();
+    if (row === undefined) {
+      throw new Error('Quadro de teste ausente.');
+    }
+    expect(doc(row, db)).toEqual({ title: 'Meu quadro', body: '' });
+
+    handle.close();
+  });
+
+  it('declara os quatro tipos sem repetição, com o vínculo e o desfazer da tabela 3.4', () => {
+    const registry = createRegistry();
+    const expected = [
+      ['dream', dreams, true],
+      ['dream_board', dreamBoards, false],
+      ['dream_board_item', dreamBoardItems, false],
+      ['dream_link', dreamLinks, false],
+    ] as const;
+    for (const [type, table, linkable] of expected) {
+      const definition = registry.get(type);
+      expect(definition.table).toBe(table);
+      expect(definition.linkable).toBe(linkable);
+      expect(definition.undoable).toBe(true);
+    }
+    expect(new Set(registry.types()).size).toBe(registry.types().length);
+    expect(registry.searchableTypes()).toEqual(expect.arrayContaining(['dream', 'dream_board']));
+    expect(registry.get('dream_board_item').searchDoc).toBeUndefined();
+    expect(registry.get('dream_link').searchDoc).toBeUndefined();
+  });
+
+  it('`dream_delete` restaura os itens com a geometria, as ligações, as tags e as menções', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedDreamGraph(db, { userId, now });
+    const handler = handlerFor('dream_delete');
+
+    const before = handler.snapshot(db, userId, graph.dreamId);
+    expect(before).toMatchObject({
+      dream: { id: graph.dreamId, deletedAt: null, status: 'dreaming' },
+      items: [{ id: graph.itemId, x: 120, y: -40, width: 300, height: 240, rotation: -8, z: 3 }],
+      links: [{ id: graph.linkId, targetId: graph.goalId }],
+      mentions: [{ id: graph.mentionId, relation: 'mentions' }],
+    });
+    expect(before?.taggings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: graph.taggingId })]),
+    );
+
+    softDeleteDreamGraph(db, graph, now);
+    const after = handler.snapshot(db, userId, graph.dreamId);
+    expect(after?.items).toEqual([]);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'dream_delete',
+      entityId: graph.dreamId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(dreams).where(eq(dreams.id, graph.dreamId)).get()).toMatchObject({
+      deletedAt: null,
+      status: 'dreaming',
+    });
+    expect(
+      db.select().from(dreamBoardItems).where(eq(dreamBoardItems.id, graph.itemId)).get(),
+    ).toMatchObject({
+      deletedAt: null,
+      x: 120,
+      y: -40,
+      width: 300,
+      height: 240,
+      rotation: -8,
+      z: 3,
+    });
+    expect(db.select().from(dreamLinks).where(eq(dreamLinks.id, graph.linkId)).get()).toMatchObject(
+      { deletedAt: null, targetId: graph.goalId },
+    );
+    expect(db.select().from(taggings).where(eq(taggings.id, graph.taggingId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+    expect(db.select().from(links).where(eq(links.id, graph.mentionId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+
+    handle.close();
+  });
+
+  it('`dream_board_delete` restaura o quadro, os itens e o principal anterior', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedDreamGraph(db, { userId, now });
+    const otherBoardId = newId();
+    db.insert(dreamBoards)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: otherBoardId,
+        name: 'Sonhos da casa',
+        isMain: false,
+        background: 'lavender',
+        layoutRevision: 1,
+        position: 1,
+        revision: 1,
+      })
+      .run();
+    const handler = handlerFor('dream_board_delete');
+
+    const before = handler.snapshot(db, userId, graph.boardId);
+    expect(before).toMatchObject({
+      board: { id: graph.boardId, isMain: true, deletedAt: null },
+      main: { id: graph.boardId, isMain: true },
+    });
+    expect(before?.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: graph.itemId }),
+        expect.objectContaining({ id: graph.textItemId }),
+      ]),
+    );
+
+    db.update(dreamBoards)
+      .set({ deletedAt: now, updatedAt: now, isMain: false })
+      .where(eq(dreamBoards.id, graph.boardId))
+      .run();
+    db.update(dreamBoardItems)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(dreamBoardItems.boardId, graph.boardId))
+      .run();
+    db.update(dreamBoards)
+      .set({ isMain: true, updatedAt: now })
+      .where(eq(dreamBoards.id, otherBoardId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.boardId);
+    expect(after?.main).toMatchObject({ id: otherBoardId, isMain: true });
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'dream_board_delete',
+      entityId: graph.boardId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(dreamBoards).where(eq(dreamBoards.id, graph.boardId)).get(),
+    ).toMatchObject({ deletedAt: null, isMain: true });
+    expect(
+      db.select().from(dreamBoards).where(eq(dreamBoards.id, otherBoardId)).get(),
+    ).toMatchObject({ deletedAt: null, isMain: false });
+    for (const id of [graph.itemId, graph.textItemId]) {
+      expect(
+        db.select().from(dreamBoardItems).where(eq(dreamBoardItems.id, id)).get(),
+      ).toMatchObject({ deletedAt: null });
+    }
+
+    handle.close();
+  });
+
+  it('`dream_board_layout` restaura a geometria anterior dos itens tocados', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedDreamGraph(db, { userId, now });
+    const handler = handlerFor('dream_board_layout');
+
+    const before = handler.snapshot(db, userId, graph.boardId);
+    expect(before).toMatchObject({ boardId: graph.boardId });
+    expect(before?.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: graph.itemId,
+          x: 120,
+          y: -40,
+          width: 300,
+          height: 240,
+          rotation: -8,
+          z: 3,
+          revision: 1,
+        }),
+        expect.objectContaining({
+          id: graph.textItemId,
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 120,
+          rotation: 0,
+          z: 1,
+        }),
+      ]),
+    );
+
+    db.update(dreamBoardItems)
+      .set({
+        x: 640,
+        y: 220,
+        width: 320,
+        height: 260,
+        rotation: 12,
+        z: 5,
+        revision: 2,
+        updatedAt: now,
+      })
+      .where(eq(dreamBoardItems.id, graph.itemId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.boardId);
+    expect(after).not.toEqual(before);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'dream_board_layout',
+      entityId: graph.boardId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(dreamBoardItems).where(eq(dreamBoardItems.id, graph.itemId)).get(),
+    ).toMatchObject({
+      x: 120,
+      y: -40,
+      width: 300,
+      height: 240,
+      rotation: -8,
+      z: 3,
+      revision: 1,
+    });
+    expect(
+      db.select().from(dreamBoardItems).where(eq(dreamBoardItems.id, graph.textItemId)).get(),
+    ).toMatchObject({ x: 0, y: 0, width: 400, height: 120, rotation: 0, z: 1 });
+
+    handle.close();
+  });
+
+  it('`dream_transform` desfaz o alvo e a ligação e devolve o status anterior', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const dreamId = seedDream(db, { userId, now });
+    const handler = handlerFor('dream_transform');
+
+    const before = handler.snapshot(db, userId, dreamId);
+    expect(before).toMatchObject({
+      dream: { id: dreamId, status: 'dreaming', revision: 2 },
+      entries: [],
+    });
+
+    const goalId = newId();
+    db.insert(goals)
+      .values({
+        ...stamps,
+        id: goalId,
+        title: 'Juntar a entrada',
+        kind: 'numeric',
+        startDay: '2026-11-25',
+        position: 0,
+        revision: 1,
+      })
+      .run();
+    const linkId = newId();
+    db.insert(dreamLinks)
+      .values({ ...stamps, id: linkId, dreamId, targetType: 'goal', targetId: goalId, revision: 1 })
+      .run();
+    db.update(dreams)
+      .set({ status: 'on_the_way', revision: 3, updatedAt: now })
+      .where(eq(dreams.id, dreamId))
+      .run();
+
+    const after = handler.snapshot(db, userId, dreamId);
+    expect(after).toMatchObject({
+      dream: { status: 'on_the_way', revision: 3 },
+      entries: [
+        {
+          link: { id: linkId, targetType: 'goal', targetId: goalId },
+          targetType: 'goal',
+          target: { id: goalId, deletedAt: null },
+        },
+      ],
+    });
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'dream_transform',
+      entityId: dreamId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(dreams).where(eq(dreams.id, dreamId)).get()).toMatchObject({
+      status: 'dreaming',
+      revision: 2,
+    });
+    expect(db.select().from(goals).where(eq(goals.id, goalId)).get()).toMatchObject({
+      deletedAt: now,
+    });
+    expect(db.select().from(dreamLinks).where(eq(dreamLinks.id, linkId)).get()).toMatchObject({
+      deletedAt: now,
+    });
+
+    handle.close();
+  });
+
+  it('`dream_transform` desfaz só a viagem e a ligação da transformação, preservando as anteriores', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedDreamGraph(db, { userId, now });
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const handler = handlerFor('dream_transform');
+    const before = handler.snapshot(db, userId, graph.dreamId);
+
+    const tripId = newId();
+    db.insert(travelTrips)
+      .values({
+        ...stamps,
+        id: tripId,
+        name: 'Lisboa, Portugal',
+        status: 'dream',
+        timeZone: 'Europe/Lisbon',
+        revision: 1,
+      })
+      .run();
+    const linkId = newId();
+    db.insert(dreamLinks)
+      .values({
+        ...stamps,
+        id: linkId,
+        dreamId: graph.dreamId,
+        targetType: 'travel_trip',
+        targetId: tripId,
+        revision: 1,
+      })
+      .run();
+    db.update(dreams)
+      .set({ status: 'on_the_way', revision: 3, updatedAt: now })
+      .where(eq(dreams.id, graph.dreamId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.dreamId);
+    expect(after?.entries).toHaveLength(2);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'dream_transform',
+      entityId: graph.dreamId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(travelTrips).where(eq(travelTrips.id, tripId)).get()).toMatchObject({
+      deletedAt: now,
+    });
+    expect(db.select().from(dreamLinks).where(eq(dreamLinks.id, linkId)).get()).toMatchObject({
+      deletedAt: now,
+    });
+    expect(db.select().from(dreamLinks).where(eq(dreamLinks.id, graph.linkId)).get()).toMatchObject(
+      {
+        deletedAt: null,
+      },
+    );
+    expect(db.select().from(goals).where(eq(goals.id, graph.goalId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+    expect(db.select().from(dreams).where(eq(dreams.id, graph.dreamId)).get()).toMatchObject({
+      status: 'dreaming',
+    });
+
+    handle.close();
+  });
+
+  it('desfazer o desfazer de `dream_transform` devolve o alvo e a ligação', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const dreamId = seedDream(db, { userId, now });
+    const handler = handlerFor('dream_transform');
+    const before = handler.snapshot(db, userId, dreamId);
+
+    const goalId = newId();
+    db.insert(goals)
+      .values({
+        ...stamps,
+        id: goalId,
+        title: 'Juntar a entrada',
+        kind: 'numeric',
+        startDay: '2026-11-25',
+        position: 0,
+        revision: 1,
+      })
+      .run();
+    const linkId = newId();
+    db.insert(dreamLinks)
+      .values({ ...stamps, id: linkId, dreamId, targetType: 'goal', targetId: goalId, revision: 1 })
+      .run();
+    db.update(dreams)
+      .set({ status: 'on_the_way', revision: 3, updatedAt: now })
+      .where(eq(dreams.id, dreamId))
+      .run();
+    const after = handler.snapshot(db, userId, dreamId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'dream_transform',
+      entityId: dreamId,
+      before,
+      after,
+    });
+
+    const undoEntry = env.vault.services.activity.undo(env.ctx, activityId);
+    env.vault.services.activity.undo(env.ctx, undoEntry.id);
+
+    expect(db.select().from(goals).where(eq(goals.id, goalId)).get()).toMatchObject({
+      deletedAt: null,
+      title: 'Juntar a entrada',
+    });
+    expect(db.select().from(dreamLinks).where(eq(dreamLinks.id, linkId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+    expect(db.select().from(dreams).where(eq(dreams.id, dreamId)).get()).toMatchObject({
+      status: 'on_the_way',
+      revision: 3,
+    });
+
+    handle.close();
+  });
+
+  it('o desfazer confere o papel na cúpula antes de restaurar sonho, quadro e layout', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedDreamGraph(db, { userId, now });
+    const personalDreamId = seedDream(db, { userId, now });
+    const cupolaId = newId();
+    db.insert(cupolas)
+      .values({ id: cupolaId, userId, createdAt: now, updatedAt: now, name: 'Casa' })
+      .run();
+    const editorId = otherUser(db, 'Editor', now);
+    const viewerId = otherUser(db, 'Leitor', now);
+    db.insert(cupolaMembers)
+      .values([
+        { id: newId(), userId, createdAt: now, updatedAt: now, cupolaId, role: 'owner' },
+        { id: newId(), userId: editorId, createdAt: now, updatedAt: now, cupolaId, role: 'editor' },
+        { id: newId(), userId: viewerId, createdAt: now, updatedAt: now, cupolaId, role: 'viewer' },
+      ])
+      .run();
+    db.update(dreams).set({ cupolaId }).where(eq(dreams.id, graph.dreamId)).run();
+    db.update(dreamBoards).set({ cupolaId }).where(eq(dreamBoards.id, graph.boardId)).run();
+    const dreamSnapshot = { dream: { id: graph.dreamId, userId, cupolaId } };
+    const solutionSnapshot = { board: { id: graph.boardId, userId, cupolaId } };
+    const layoutSnapshot = { boardId: graph.boardId };
+
+    expect(() => {
+      assertUndoDestination(db, editorId, 'dream_delete', graph.dreamId, dreamSnapshot);
+    }).not.toThrow();
+    expect(() => {
+      assertUndoDestination(db, viewerId, 'dream_delete', graph.dreamId, dreamSnapshot);
+    }).toThrow(ConflictError);
+    expect(() => {
+      assertUndoDestination(db, editorId, 'dream_transform', graph.dreamId, dreamSnapshot);
+    }).not.toThrow();
+    expect(() => {
+      assertUndoDestination(db, editorId, 'dream_board_delete', graph.boardId, solutionSnapshot);
+    }).toThrow(ConflictError);
+    expect(() => {
+      assertUndoDestination(db, userId, 'dream_board_delete', graph.boardId, solutionSnapshot);
+    }).not.toThrow();
+    expect(() => {
+      assertUndoDestination(db, viewerId, 'dream_board_layout', graph.boardId, layoutSnapshot);
+    }).toThrow(ConflictError);
+    expect(() => {
+      assertUndoDestination(db, editorId, 'dream_board_layout', graph.boardId, layoutSnapshot);
+    }).not.toThrow();
+    expect(() => {
+      assertUndoDestination(db, editorId, 'dream_delete', personalDreamId, {
+        dream: { id: personalDreamId, userId, cupolaId: null },
+      });
+    }).toThrow(ConflictError);
+
+    handle.close();
+  });
+});
+
+interface DreamGraph {
+  readonly dreamId: string;
+  readonly boardId: string;
+  readonly itemId: string;
+  readonly textItemId: string;
+  readonly goalId: string;
+  readonly linkId: string;
+  readonly tagId: string;
+  readonly taggingId: string;
+  readonly mentionId: string;
+}
+
+function seedDream(db: CupulaDatabase, options: { userId: string; now: number }): string {
+  const { userId, now } = options;
+  const dreamId = newId();
+  db.insert(dreams)
+    .values({
+      userId,
+      createdAt: now,
+      updatedAt: now,
+      id: dreamId,
+      title: 'Casa de pedra',
+      phrase: 'Com um fogão a lenha',
+      horizonKind: 'year',
+      horizonYear: 2027,
+      status: 'dreaming',
+      position: 0,
+      revision: 2,
+    })
+    .run();
+  return dreamId;
+}
+
+function seedDreamGraph(db: CupulaDatabase, options: { userId: string; now: number }): DreamGraph {
+  const { userId, now } = options;
+  const stamps = { userId, createdAt: now, updatedAt: now };
+  const dreamId = seedDream(db, options);
+  const boardId = newId();
+  db.insert(dreamBoards)
+    .values({
+      ...stamps,
+      id: boardId,
+      name: 'Meu quadro',
+      isMain: true,
+      background: 'paper',
+      layoutRevision: 3,
+      position: 0,
+      revision: 1,
+    })
+    .run();
+  const itemId = newId();
+  db.insert(dreamBoardItems)
+    .values({
+      ...stamps,
+      id: itemId,
+      boardId,
+      kind: 'dream',
+      dreamId,
+      x: 120,
+      y: -40,
+      width: 300,
+      height: 240,
+      rotation: -8,
+      z: 3,
+      mosaicPosition: 0,
+      revision: 1,
+    })
+    .run();
+  const textItemId = newId();
+  db.insert(dreamBoardItems)
+    .values({
+      ...stamps,
+      id: textItemId,
+      boardId,
+      kind: 'text',
+      text: 'Um dia',
+      textStyle: 'phrase',
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 120,
+      rotation: 0,
+      z: 1,
+      mosaicPosition: 1,
+      revision: 1,
+    })
+    .run();
+  const goalId = newId();
+  db.insert(goals)
+    .values({
+      ...stamps,
+      id: goalId,
+      title: 'Juntar a entrada',
+      kind: 'numeric',
+      startDay: '2026-11-25',
+      position: 0,
+      revision: 1,
+    })
+    .run();
+  const linkId = newId();
+  db.insert(dreamLinks)
+    .values({ ...stamps, id: linkId, dreamId, targetType: 'goal', targetId: goalId, revision: 1 })
+    .run();
+  const tagVoyageId = newId();
+  const tagFamilyId = newId();
+  db.insert(tags)
+    .values([
+      { ...stamps, id: tagVoyageId, name: 'Viagem', nameKey: 'viagem' },
+      { ...stamps, id: tagFamilyId, name: 'Família', nameKey: 'familia' },
+    ])
+    .run();
+  const taggingId = newId();
+  const familyTaggingId = newId();
+  db.insert(taggings)
+    .values([
+      { ...stamps, id: taggingId, tagId: tagVoyageId, entityType: 'dream', entityId: dreamId },
+      {
+        ...stamps,
+        id: familyTaggingId,
+        tagId: tagFamilyId,
+        entityType: 'dream',
+        entityId: dreamId,
+      },
+    ])
+    .run();
+  const mentionId = newId();
+  db.insert(links)
+    .values({
+      ...stamps,
+      id: mentionId,
+      sourceType: 'page',
+      sourceId: newId(),
+      targetType: 'dream',
+      targetId: dreamId,
+      relation: 'mentions',
+    })
+    .run();
+  return {
+    dreamId,
+    boardId,
+    itemId,
+    textItemId,
+    goalId,
+    linkId,
+    tagId: tagVoyageId,
+    taggingId,
+    mentionId,
+  };
+}
+
+function softDeleteDreamGraph(db: CupulaDatabase, graph: DreamGraph, now: number): void {
+  db.update(dreams)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(dreams.id, graph.dreamId))
+    .run();
+  db.update(dreamBoardItems)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(dreamBoardItems.dreamId, graph.dreamId))
+    .run();
+  db.update(dreamLinks)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(dreamLinks.dreamId, graph.dreamId))
+    .run();
+  db.update(taggings)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(taggings.entityType, 'dream'), eq(taggings.entityId, graph.dreamId)))
+    .run();
+  db.update(links)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(links.targetType, 'dream'), eq(links.targetId, graph.dreamId)))
+    .run();
+}
 
 interface TravelGraph {
   readonly accountId: string;
