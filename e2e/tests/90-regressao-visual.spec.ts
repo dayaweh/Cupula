@@ -8,8 +8,16 @@ interface Screen {
   name: string;
   path: string;
   signedIn: boolean;
+  prepare?: (page: Page) => Promise<void>;
   ready: (page: Page) => Promise<void>;
   fullPage: boolean;
+  mobileFullPage?: boolean;
+}
+
+async function hideTodayDream(page: Page): Promise<void> {
+  await page.route('**/api/v1/dreams/today', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: 'null' }),
+  );
 }
 
 const screens: Screen[] = [
@@ -26,6 +34,7 @@ const screens: Screen[] = [
     name: 'tela-inicial',
     path: '/',
     signedIn: true,
+    prepare: hideTodayDream,
     fullPage: true,
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -49,6 +58,7 @@ const screens: Screen[] = [
     path: '/atividades',
     signedIn: true,
     fullPage: true,
+    mobileFullPage: false,
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'Atividades' })).toBeVisible();
       await expect(page.getByRole('listitem').first()).toBeVisible();
@@ -91,12 +101,18 @@ for (const theme of ['light', 'dark'] as const satisfies readonly Theme[]) {
         }, theme);
       }
 
+      await screen.prepare?.(page);
       await page.goto(screen.path);
       await screen.ready(page);
       await settle(page);
 
+      const viewport = page.viewportSize();
+      const fullPage =
+        viewport !== null && viewport.width < 500
+          ? (screen.mobileFullPage ?? screen.fullPage)
+          : screen.fullPage;
       await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-        fullPage: screen.fullPage,
+        fullPage,
         mask: [page.locator('time')],
       });
     });

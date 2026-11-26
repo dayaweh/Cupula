@@ -44,6 +44,42 @@ describe('Roda da Vida: sonhos por área (fase 9, 2.16)', () => {
     expect(within(region).getByText('1 sonho')).toBeInTheDocument();
   });
 
+  it('mantém a contagem de sonhos por área depois de salvar a avaliação', async () => {
+    const user = userEvent.setup();
+    const api = setup();
+    const lar = addArea(api, 'Lar', 0);
+    addArea(api, 'Saúde', 1);
+    addArea(api, 'Estudos', 2);
+    api.addDream('Casa de pedra', { lifeAreaId: lar.id });
+    renderPage(api);
+
+    const region = await screen.findByRole('region', { name: 'Sonhos por área' });
+    expect(within(region).getByText('1 sonho')).toBeInTheDocument();
+
+    const baseFetch = globalThis.fetch;
+    let delayed = false;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (!delayed && method === 'GET' && url.includes('/api/v1/life-wheel?')) {
+        delayed = true;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return baseFetch(input, init);
+    };
+    try {
+      await rate(user, 'Lar', 7);
+      await user.click(screen.getByRole('button', { name: 'Salvar avaliação' }));
+
+      expect(await screen.findByText('Avaliação salva')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('region', { name: 'Sonhos por área' })).getByText('1 sonho'),
+      ).toBeInTheDocument();
+    } finally {
+      globalThis.fetch = baseFetch;
+    }
+  });
+
   it('mostra zero para a área sem sonhos e nenhum item para sonho sem área', async () => {
     const api = new FakeApi();
     api.now = Date.now();

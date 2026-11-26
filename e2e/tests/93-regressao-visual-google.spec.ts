@@ -250,6 +250,12 @@ async function ensureSyncError(): Promise<void> {
   if (fake === null) throw new Error('O servidor falso não foi iniciado.');
   fake.failNext({ status: 500, pathIncludes: '/events' });
   await syncOnce();
+  const after = await request().get(`${VISUAL_URL}/api/v1/integrations/google/status`);
+  const afterBody: unknown = await after.json();
+  const afterError = isRecord(afterBody) ? afterBody['error'] : null;
+  if (afterError === null || afterError === undefined) {
+    throw new Error('A sincronização não deixou o erro de Google que a baseline precisa.');
+  }
 }
 
 function defineSemCredencial(width: 1280 | 360): void {
@@ -296,7 +302,7 @@ function defineConectado(width: 1280 | 360): void {
 }
 
 function defineErro(width: 1280 | 360): void {
-  test.beforeAll(async () => {
+  test.beforeEach(async () => {
     await ensureSyncError();
   });
 

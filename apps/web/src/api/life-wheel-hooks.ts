@@ -1,4 +1,4 @@
-import type { LifeWheelSaveInput } from '@cupula/contracts';
+import type { LifeWheelSaveInput, LifeWheelWithDreams } from '@cupula/contracts';
 import {
   useMutation,
   useQuery,
@@ -46,7 +46,10 @@ export function useSaveLifeWheel() {
     mutationFn: ({ month, input }: SaveLifeWheelVariables) =>
       lifeWheelApi.saveLifeWheelMonth(month, input),
     onSuccess: (saved) => {
-      client.setQueryData(lifeWheelKeys.month(saved.month), { items: [saved] });
+      client.setQueryData<LifeWheelWithDreams>(lifeWheelKeys.month(saved.month), (current) => ({
+        items: [saved],
+        dreamCounts: current?.dreamCounts ?? [],
+      }));
       return invalidate(client, [lifeWheelKeys.all, agendaKeys.activity]);
     },
   });
