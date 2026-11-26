@@ -1,5 +1,6 @@
 import { useT } from '@cupula/i18n/react';
 import { Sparkles } from 'lucide-react';
+import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { useDreamToday } from '../../api/dream-hooks.ts';
 import { dreamFileSrc, horizonLabel } from '../dreams/dream-format.tsx';
@@ -7,9 +8,31 @@ import { dreamFileSrc, horizonLabel } from '../dreams/dream-format.tsx';
 const VEIL =
   'linear-gradient(to bottom, color-mix(in oklab, var(--area-dreams-mid) 10%, transparent), color-mix(in oklab, var(--area-dreams-soft) 30%, transparent) 46%, color-mix(in oklab, var(--area-dreams-soft) 58%, transparent))';
 
+export function msUntilLocalMidnight(now: number): number {
+  const date = new Date(now);
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+  return next.getTime() - now;
+}
+
 export function TodayDream() {
   const t = useT();
   const today = useDreamToday();
+  const refetch = today.refetch;
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      timer = setTimeout(() => {
+        void refetch();
+        schedule();
+      }, msUntilLocalMidnight(Date.now()));
+    };
+    schedule();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [refetch]);
+
   const data = today.data;
   if (data === undefined || data === null) return null;
 

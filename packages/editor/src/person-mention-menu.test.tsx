@@ -1,6 +1,6 @@
 import type { EditorDoc, PersonMentionResolved, PersonMentionTarget } from '@cupula/contracts';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -315,8 +315,23 @@ describe('autocomplete da menção de sonho no mesmo @', () => {
       title: 'Casa de pedra',
     });
     await waitFor(() => {
-      expect(screen.queryByRole('listbox', { name: 'Sugestões de pessoas' })).toBeNull();
+      expect(screen.queryByRole('listbox', { name: 'Sugestões' })).toBeNull();
     });
+  });
+
+  it('chama o listbox de "Sugestões" quando há grupos além de pessoas', async () => {
+    const user = userEvent.setup();
+    const { textbox } = renderEditor({
+      search: () => Promise.resolve([HELENA]),
+      searchDreams: () => Promise.resolve([DREAM]),
+    });
+
+    await user.click(textbox);
+    await user.type(textbox, '@a');
+
+    const list = await screen.findByRole('listbox', { name: 'Sugestões' });
+    expect(within(list).getByRole('group', { name: 'Pessoas' })).toBeVisible();
+    expect(within(list).getByRole('group', { name: 'Sonhos' })).toBeVisible();
   });
 
   it('as setas atravessam pessoas e sonhos e Tab insere o sonho', async () => {

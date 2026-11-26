@@ -17,6 +17,7 @@ import {
 } from '@cupula/ui';
 import { useEffect, useState } from 'react';
 import { useCupolas } from '../../api/cupolas-hooks.ts';
+import { useDreamBoard } from '../../api/dream-board-hooks.ts';
 import { useCreateDream, useDream, useUpdateDream } from '../../api/dream-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useLifeAreas, useTags } from '../../api/hooks.ts';
@@ -73,6 +74,7 @@ export function DreamForm({
   const t = useT();
   const editing = dreamId !== null;
   const detail = useDream(dreamId ?? '', open && editing);
+  const board = useDreamBoard(boardId ?? '', open && !editing && boardId !== null);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -107,13 +109,17 @@ export function DreamForm({
               key={detail.data.id}
               detail={detail.data}
               boardId={null}
+              boardCupolaId={null}
               onOpenChange={onOpenChange}
               {...(onSaved === undefined ? {} : { onSaved })}
             />
           )
+        ) : boardId !== null && board.isPending ? (
+          <LoadingRows label={t('dreams.detail.loading')} rows={2} />
         ) : (
           <DreamFormBody
             boardId={boardId}
+            boardCupolaId={boardId === null ? null : (board.data?.cupolaId ?? null)}
             onOpenChange={onOpenChange}
             {...(onSaved === undefined ? {} : { onSaved })}
           />
@@ -126,11 +132,18 @@ export function DreamForm({
 interface DreamFormBodyProps {
   readonly detail?: DreamDetail;
   readonly boardId: string | null;
+  readonly boardCupolaId: string | null;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSaved?: (dream: DreamDetail) => void;
 }
 
-function DreamFormBody({ detail, boardId, onOpenChange, onSaved }: DreamFormBodyProps) {
+function DreamFormBody({
+  detail,
+  boardId,
+  boardCupolaId,
+  onOpenChange,
+  onSaved,
+}: DreamFormBodyProps) {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
@@ -156,6 +169,7 @@ function DreamFormBody({ detail, boardId, onOpenChange, onSaved }: DreamFormBody
   const [tagIds, setTagIds] = useState<string[]>(() => [...(detail?.tagIds ?? [])]);
   const [errors, setErrors] = useState<FormErrors>({});
   const editing = detail !== undefined;
+  const scopeCupolaId = boardCupolaId ?? cupolaId;
 
   const toggleTag = (id: string, checked: boolean) => {
     setTagIds((current) => (checked ? [...current, id] : current.filter((item) => item !== id)));
@@ -226,7 +240,7 @@ function DreamFormBody({ detail, boardId, onOpenChange, onSaved }: DreamFormBody
       {
         title: trimmed,
         phrase: phraseValue,
-        ...(cupolaId === '' ? {} : { cupolaId }),
+        ...(scopeCupolaId === '' ? {} : { cupolaId: scopeCupolaId }),
         ...(lifeArea === null ? {} : { lifeAreaId: lifeArea }),
         horizon,
         tagIds,
@@ -339,8 +353,8 @@ function DreamFormBody({ detail, boardId, onOpenChange, onSaved }: DreamFormBody
 
         <Field label={t('dreams.form.cupola')}>
           <Select
-            value={cupolaId}
-            disabled={editing}
+            value={scopeCupolaId}
+            disabled={editing || boardCupolaId !== null}
             onChange={(event) => {
               setCupolaId(event.target.value);
             }}

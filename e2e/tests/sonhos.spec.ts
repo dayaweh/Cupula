@@ -242,6 +242,7 @@ test.describe('Quadro dos Sonhos', () => {
         page.getByRole('heading', { level: 2, name: 'Seu quadro está vazio' }),
       ).toBeVisible();
       await expect(page.getByText('Crie um sonho ou traga de Viagens.').first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Criar o primeiro sonho' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Novo sonho' }).first()).toBeVisible();
 
       const boards = await apiGet(page, '/api/v1/dreams/boards');
@@ -252,7 +253,7 @@ test.describe('Quadro dos Sonhos', () => {
     });
 
     await test.step('cria o sonho com frase, horizonte 2027, área e tags', async () => {
-      await page.getByRole('button', { name: 'Novo sonho' }).first().click();
+      await page.getByRole('button', { name: 'Criar o primeiro sonho' }).click();
       const dialog = page.getByRole('dialog', { name: 'Novo sonho' });
       await expect(dialog).toBeVisible();
       await dialog.getByLabel('Título', { exact: true }).fill(DREAM);
@@ -727,7 +728,7 @@ test.describe('Quadro dos Sonhos', () => {
       await expect(editor).toBeVisible();
       await editor.click();
       await page.keyboard.type(`@${DREAM}`);
-      const menu = page.getByRole('listbox', { name: 'Sugestões de pessoas' });
+      const menu = page.getByRole('listbox', { name: /^Sugestões/u });
       await expect(menu).toBeVisible();
       await expect(menu.getByRole('group', { name: 'Sonhos' })).toBeVisible();
       const option = menu.getByRole('option', {

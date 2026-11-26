@@ -362,7 +362,7 @@ function WishPass({ place }: { readonly place: TravelPlace }) {
           {where.length === 0 ? null : (
             <>
               <bdi>{where}</bdi>
-              <span aria-hidden="true"> Â· </span>
+              <span aria-hidden="true"> · </span>
             </>
           )}
           {t('home.trip.wishMeta')}

@@ -4,6 +4,7 @@ import { IconButton } from '@cupula/ui';
 import { ExternalLink, X } from 'lucide-react';
 import { Link } from 'react-router';
 import { DreamStatusBadge, dreamFileSrc, horizonLabel } from '../dream-format.tsx';
+import { DreamSuggestion } from '../dream-suggestion.tsx';
 
 export interface CanvasDreamPanelProps {
   readonly dream: Dream;
@@ -46,6 +47,7 @@ export function CanvasDreamPanel({ dream, onClose }: CanvasDreamPanelProps) {
           </dd>
         </div>
       </dl>
+      <DreamSuggestion dream={dream} />
       <Link
         to={`/sonhos/sonho/${dream.id}`}
         className="inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"

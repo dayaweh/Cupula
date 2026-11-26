@@ -1,6 +1,7 @@
 import {
   dreamBoardBackgroundInputSchema,
   dreamBoardCreateInputSchema,
+  dreamBoardDeleteResultSchema,
   dreamBoardDetailSchema,
   dreamBoardItemCreateInputSchema,
   dreamBoardItemSchema,
@@ -14,6 +15,7 @@ import {
   type DreamBoard,
   type DreamBoardBackgroundInput,
   type DreamBoardCreateInput,
+  type DreamBoardDeleteResult,
   type DreamBoardDetail,
   type DreamBoardItem,
   type DreamBoardItemCreateInput,
@@ -76,11 +78,11 @@ export const updateDreamBoard = (
     schema: dreamBoardDetailSchema,
   });
 
-export const deleteDreamBoard = (id: string): Promise<{ ok: true }> =>
+export const deleteDreamBoard = (id: string): Promise<DreamBoardDeleteResult> =>
   apiRequest({
     method: 'DELETE',
     path: `/dreams/boards/${encode(id)}`,
-    schema: okSchema,
+    schema: dreamBoardDeleteResultSchema,
   });
 
 export const setDreamBoardMain = (id: string): Promise<DreamBoardDetail> =>
@@ -154,4 +156,10 @@ export const moveDreamBoardItemMosaic = (
     schema: dreamBoardDetailSchema,
   });
 
-export type { DreamBoard, DreamBoardDetail, DreamBoardItem, DreamBoardList };
+export type {
+  DreamBoard,
+  DreamBoardDeleteResult,
+  DreamBoardDetail,
+  DreamBoardItem,
+  DreamBoardList,
+};

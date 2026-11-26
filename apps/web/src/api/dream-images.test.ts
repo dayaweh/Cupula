@@ -2,6 +2,7 @@ import { LIMITS } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../test/fake-api.ts';
 import {
+  downloadDreamImage,
   dreamOpenverseImageUrl,
   dreamOpenverseThumbUrl,
   listDreamAppPhotos,
@@ -184,6 +185,39 @@ describe('cliente de Imagens: Openverse', () => {
       code: 'invalid_state',
     });
     expect(api.dreamOpenverseSearches).toBe(0);
+  });
+
+  it('lê o cabeçalho do repasse quando a imagem cai para resolução menor', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'content-type': 'image/png', 'X-Dream-Image-Full-Size': '0' },
+      })) as typeof fetch;
+    try {
+      const download = await downloadDreamImage('/api/v1/dreams/openverse/x/image');
+
+      expect(download.fullSize).toBe(false);
+      expect(download.file.type).toBe('image/png');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('trata o repasse sem o cabeçalho como imagem no tamanho cheio', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      })) as typeof fetch;
+    try {
+      const download = await downloadDreamImage('/api/v1/files/foto');
+
+      expect(download.fullSize).toBe(true);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   it('monta as URLs do repasse e responde 409 desligado', async () => {

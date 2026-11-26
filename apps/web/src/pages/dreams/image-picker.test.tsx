@@ -19,7 +19,10 @@ function fakeIo(overrides: Partial<ImagePickerIo> = {}): ImagePickerIo {
       }),
     ),
     download: vi.fn(() =>
-      Promise.resolve(new File([new Uint8Array([6, 7])], 'baixada.png', { type: 'image/png' })),
+      Promise.resolve({
+        file: new File([new Uint8Array([6, 7])], 'baixada.png', { type: 'image/png' }),
+        fullSize: true,
+      }),
     ),
     ...overrides,
   };
@@ -270,6 +273,29 @@ describe('seletor de imagem', () => {
       expect(picked[0]?.source).toBe('openverse');
     });
     expect(picked[0]?.credit?.creator).toBe('Ana Prado');
+  });
+
+  it('avisa quando o repasse entrega a imagem em resolução menor', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const io = fakeIo({
+      download: vi.fn(() =>
+        Promise.resolve({
+          file: new File([new Uint8Array([6, 7])], 'menor.png', { type: 'image/png' }),
+          fullSize: false,
+        }),
+      ),
+    });
+    setup(api, io);
+
+    await user.click(await screen.findByRole('tab', { name: 'Buscar online' }));
+    await user.type(await screen.findByLabelText('Buscar imagens'), 'farol{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Usar Farol na costa' }));
+
+    expect(await screen.findByText('Imagem em resolução menor')).toBeVisible();
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/dreams/images')).toHaveLength(1);
+    });
   });
 
   it('com Recursos online desligado mostra o aviso e não busca', async () => {

@@ -16054,6 +16054,7 @@ export class FakeApi {
       if (method === 'DELETE') {
         if (!this.#dreamCanOwn(board.cupolaId)) return fail(403, 'forbidden', 'Sem permissão.');
         const wasMain = board.isMain;
+        let mainBoardId: string | null = null;
         board.deletedAt = this.now;
         board.isMain = false;
         for (const item of this.dreamBoardItems) {
@@ -16064,10 +16065,11 @@ export class FakeApi {
           if (next !== undefined) {
             next.isMain = true;
             next.revision += 1;
+            mainBoardId = next.id;
           }
         }
         this.log('delete', 'dream_board_delete', board.id, 'Quadro apagado');
-        return ok({ ok: true });
+        return ok({ ok: true, mainBoardId });
       }
     }
 

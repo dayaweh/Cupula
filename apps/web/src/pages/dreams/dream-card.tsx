@@ -10,6 +10,7 @@ import {
   horizonLabel,
 } from './dream-format.tsx';
 import { DreamProgress } from './dream-progress.tsx';
+import { DreamSuggestion } from './dream-suggestion.tsx';
 
 export interface DreamCardProps {
   readonly dream: Dream;
@@ -63,6 +64,8 @@ export function DreamCard({ dream, areaName, href, actions, className }: DreamCa
         </p>
 
         {progress === undefined ? null : <DreamProgress progress={progress} />}
+
+        <DreamSuggestion dream={dream} />
 
         {dream.realized === null ? null : (
           <p className="text-sm text-ink-2">

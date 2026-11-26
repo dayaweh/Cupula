@@ -153,6 +153,17 @@ describe('página do quadro', () => {
 
     expect(await screen.findByText('Seu quadro está vazio')).toBeVisible();
     expect(screen.getByText('Crie um sonho ou traga de Viagens.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Criar o primeiro sonho' })).toBeVisible();
+  });
+
+  it('cria o primeiro sonho pelo vazio do quadro', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seeded = seedBoards(api);
+    renderBoard(api, `/sonhos/quadros/${seeded.friends.id}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Criar o primeiro sonho' }));
+    expect(await screen.findByRole('dialog', { name: 'Novo sonho' })).toBeVisible();
   });
 
   it('adiciona uma frase ao quadro pelo diálogo', async () => {
@@ -198,6 +209,26 @@ describe('página do quadro', () => {
       expect(screen.getByTestId('location')).toHaveTextContent('/sonhos/quadros');
     });
     expect(await screen.findByText('Quadro apagado')).toBeVisible();
+  });
+
+  it('avisa qual quadro virou principal ao apagar o principal', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seeded = seedBoards(api);
+    renderBoard(api, `/sonhos/quadros/${seeded.family.id}`);
+
+    await screen.findByRole('heading', { name: 'Família' });
+    await user.click(screen.getByRole('button', { name: 'Menu do quadro' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Apagar quadro' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(within(confirm).getByText(/o mais antigo do escopo vira principal/u)).toBeVisible();
+    await user.click(
+      within(confirm).getByRole('button', {
+        name: 'Apagar quadro',
+      }),
+    );
+
+    expect(await screen.findByText('Agora o quadro principal é "Amigos".')).toBeVisible();
   });
 
   it('mostra erro com voltar para os quadros', async () => {

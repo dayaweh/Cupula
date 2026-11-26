@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -211,6 +211,89 @@ describe('biblioteca de sonhos', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Apagar' }));
     expect(await screen.findByRole('alertdialog')).toBeVisible();
   });
+
+  it('oferece "Ligar a…" no cartão da biblioteca', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    seedDreams(api);
+    renderLibrary(api);
+
+    await screen.findByRole('link', { name: 'Casa de pedra com vista para o mar' });
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Ações de Casa de pedra com vista para o mar',
+      }),
+    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Ligar a…' }));
+    expect(await screen.findByRole('dialog', { name: 'Ligar a…' })).toBeVisible();
+  });
+
+  it('seleciona sonhos e os põe no quadro em lote', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const board = api.ensureMainDreamBoard();
+    api.addDream('Casa de pedra');
+    api.addDream('Aprender a velejar');
+    renderLibrary(api);
+
+    await screen.findByRole('link', { name: 'Casa de pedra' });
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    await user.click(screen.getByRole('checkbox', { name: 'Selecionar Casa de pedra' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Selecionar Aprender a velejar' }));
+    expect(await screen.findByText('2 selecionados')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Pôr no quadro…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Pôr no quadro' });
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Meu quadro' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Pôr no quadro' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/dreams/boards/${board.id}/items`)).toHaveLength(2);
+    });
+  });
+
+  it('limpa a seleção da biblioteca', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.addDream('Casa de pedra');
+    api.addDream('Aprender a velejar');
+    renderLibrary(api);
+
+    await screen.findByRole('link', { name: 'Casa de pedra' });
+    await user.click(screen.getByRole('checkbox', { name: 'Selecionar Casa de pedra' }));
+    expect(await screen.findByText('1 selecionado')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Limpar seleção' }));
+    expect(screen.queryByText('1 selecionado')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Selecionar Casa de pedra' })).not.toBeChecked();
+  });
+
+  it('para de selecionar no teto de 50 sonhos', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    for (let index = 1; index <= 51; index += 1) {
+      api.addDream(`Sonho ${String(index)}`);
+    }
+    renderLibrary(api);
+
+    await screen.findByRole('link', { name: 'Sonho 1' }, { timeout: 15_000 });
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes).toHaveLength(50);
+    for (const box of boxes) {
+      fireEvent.click(box);
+    }
+    await waitFor(
+      () => {
+        expect(screen.getByText('50 selecionados')).toBeVisible();
+      },
+      { timeout: 15_000 },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Carregar mais' }));
+    expect(
+      await screen.findByRole('checkbox', { name: 'Selecionar Sonho 51' }, { timeout: 15_000 }),
+    ).toBeDisabled();
+  }, 40_000);
 
   it('navega entre os quadros, todos e realizados', async () => {
     const api = new FakeApi();

@@ -13,9 +13,10 @@ import {
   type ReactNode,
 } from 'react';
 import { useErrorToast } from '../../../api/feedback.ts';
-import { type useCanvasController } from './canvas-controller.ts';
+import type { useCanvasController } from './canvas-controller.ts';
 import { paletteForTheme } from './canvas-colors.ts';
 import { boundsOf } from './canvas-geometry.ts';
+import { CanvasCardScopeProvider } from './canvas-scope.tsx';
 import { ExportDialog } from './export-dialog.tsx';
 import { runStageExport } from './export-run.ts';
 import type { ExportRequest } from './export-render.ts';
@@ -137,14 +138,16 @@ export function CanvasLazy({
   return (
     <>
       <Suspense fallback={loading}>
-        <CanvasErrorBoundary fallback={failed}>
-          <BoardCanvas
-            board={board}
-            controller={controller}
-            onShowMosaic={onShowMosaic}
-            stageRef={stageRef}
-          />
-        </CanvasErrorBoundary>
+        <CanvasCardScopeProvider>
+          <CanvasErrorBoundary fallback={failed}>
+            <BoardCanvas
+              board={board}
+              controller={controller}
+              onShowMosaic={onShowMosaic}
+              stageRef={stageRef}
+            />
+          </CanvasErrorBoundary>
+        </CanvasCardScopeProvider>
       </Suspense>
       <ExportDialog
         open={exportOpen}

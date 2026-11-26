@@ -1765,7 +1765,7 @@ export const ptBR = {
       group: 'Sonhos',
       peopleGroup: 'Pessoas',
       kind: 'Sonho',
-      suggestionsLabel: 'Sugestões de pessoas',
+      suggestionsLabel: 'Sugestões',
       typeToSearch: 'Digite o nome ou o apelido',
       suggestionsLoading: 'Procurando sonhos…',
       suggestionsEmpty: 'Nenhum sonho com esse nome',
@@ -6326,8 +6326,9 @@ export const ptBR = {
       renameFailed: 'Não foi possível renomear o quadro',
       deleteTitle: 'Apagar quadro "{name}"?',
       deleteDescription:
-        'O quadro e os itens dele saem, mas os sonhos continuam na biblioteca e nos outros quadros.',
+        'O quadro e os itens dele saem, mas os sonhos continuam na biblioteca e nos outros quadros. Se este for o principal, o mais antigo do escopo vira principal.',
       deleteConfirm: 'Apagar quadro',
+      deletePromoted: 'Agora o quadro principal é "{name}".',
       deleted: 'Quadro apagado',
       deleteFailed: 'Não foi possível apagar o quadro',
       setMainDone: 'Agora este é o quadro principal',
@@ -6338,6 +6339,7 @@ export const ptBR = {
       unavailable: 'Chega na próxima etapa',
       emptyTitle: 'Seu quadro está vazio',
       emptyDescription: 'Crie um sonho ou traga de Viagens.',
+      createFirstDream: 'Criar o primeiro sonho',
       visitFailed: 'Não foi possível registrar a visita',
     },
     mosaic: {
@@ -6530,6 +6532,7 @@ export const ptBR = {
       confirm: 'Copiar',
       done: 'Sonho copiado',
       failed: 'Não foi possível copiar o sonho',
+      empty: 'Nenhuma cúpula em que você possa editar. Peça um convite ou crie uma.',
     },
     transform: {
       title: 'Transformar em…',
@@ -6549,6 +6552,9 @@ export const ptBR = {
     image: {
       title: 'Escolher imagem',
       pending: 'O seletor de imagem chega na próxima etapa.',
+    },
+    suggestion: {
+      ask: 'Marcar como realizado?',
     },
   },
   dreamImage: {
@@ -6595,6 +6601,7 @@ export const ptBR = {
       noResults: 'Nenhuma imagem encontrada.',
       searchEmpty: 'Busque uma imagem para começar.',
       noCreator: 'Sem autor',
+      reducedWarning: 'Imagem em resolução menor',
     },
     background: {
       title: 'Fundo do quadro',

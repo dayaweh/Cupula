@@ -68,6 +68,30 @@ describe('formulário de sonho', () => {
     expect(await screen.findByText('Sonho criado')).toBeVisible();
   });
 
+  it('criar sonho dentro de um quadro de cúpula usa e trava o escopo do quadro', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const cupola = api.addCupola('Casa');
+    const board = api.addDreamBoard('Casa', { cupolaId: cupola.id });
+    renderForm(api, { boardId: board.id });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Novo sonho' });
+    const scope = await within(dialog).findByLabelText('Cúpula');
+    expect(scope).toBeDisabled();
+    await waitFor(() => {
+      expect(scope).toHaveValue(cupola.id);
+    });
+
+    await user.type(within(dialog).getByLabelText('Título'), 'Casa de pedra');
+    await user.click(within(dialog).getByRole('button', { name: 'Criar sonho' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/dreams').length).toBe(1);
+    });
+    const body = api.callsTo('POST', '/dreams')[0]?.body as Record<string, unknown>;
+    expect(body).toMatchObject({ title: 'Casa de pedra', boardId: board.id, cupolaId: cupola.id });
+  });
+
   it('exige o título e um ano válido', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

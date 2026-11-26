@@ -18,7 +18,10 @@ const pickerIo: ImagePickerIo = {
       thumb: new File([new Uint8Array([2])], 'fundo-thumb.webp', { type: 'image/webp' }),
     }),
   download: () =>
-    Promise.resolve(new File([new Uint8Array([3])], 'baixada.png', { type: 'image/png' })),
+    Promise.resolve({
+      file: new File([new Uint8Array([3])], 'baixada.png', { type: 'image/png' }),
+      fullSize: true,
+    }),
 };
 
 async function setupDialog(api: FakeApi, boardId: string) {

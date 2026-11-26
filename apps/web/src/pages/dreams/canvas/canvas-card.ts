@@ -9,6 +9,7 @@ export interface DreamCardContent {
   readonly status: string | null;
   readonly progress: string | null;
   readonly progressRatio: number | null;
+  readonly suggestion: string | null;
 }
 
 export function dreamCardContent(dream: Dream, t: Translate): DreamCardContent {
@@ -19,6 +20,7 @@ export function dreamCardContent(dream: Dream, t: Translate): DreamCardContent {
     status: dream.status === 'on_the_way' ? t('dreamCanvas.statusOnTheWay') : null,
     progress: percent === null ? null : (first?.label ?? null),
     progressRatio: percent === null ? null : Math.round(percent) / 100,
+    suggestion: dream.realizedSuggestion === null ? null : t('dreams.suggestion.ask'),
   };
 }
 

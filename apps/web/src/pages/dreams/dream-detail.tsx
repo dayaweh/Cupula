@@ -101,11 +101,11 @@ function DreamCreditLine({ dream }: { readonly dream: DreamDetail }) {
 }
 
 export function PutOnBoardDialog({
-  dream,
+  dreams,
   open,
   onOpenChange,
 }: {
-  readonly dream: Dream;
+  readonly dreams: readonly Dream[];
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
@@ -116,8 +116,9 @@ export function PutOnBoardDialog({
   const { toast } = useToast();
   const [selected, setSelected] = useState<readonly string[]>([]);
 
-  const options = (boards.data?.items ?? []).filter(
-    (board) => board.cupolaId === dream.cupolaId && !dream.boardIds.includes(board.id),
+  const boardList = boards.data?.items ?? [];
+  const options = boardList.filter((board) =>
+    dreams.some((dream) => dream.cupolaId === board.cupolaId && !dream.boardIds.includes(board.id)),
   );
 
   const toggle = (id: string, checked: boolean) => {
@@ -127,12 +128,19 @@ export function PutOnBoardDialog({
   const submit = () => {
     void (async () => {
       try {
+        let placed = 0;
         for (const boardId of selected) {
-          await add.mutateAsync({ id: boardId, input: { kind: 'dream', dreamId: dream.id } });
+          const board = boardList.find((item) => item.id === boardId);
+          if (board === undefined) continue;
+          for (const dream of dreams) {
+            if (dream.cupolaId !== board.cupolaId || dream.boardIds.includes(board.id)) continue;
+            await add.mutateAsync({ id: board.id, input: { kind: 'dream', dreamId: dream.id } });
+            placed += 1;
+          }
         }
         toast({
           tone: 'success',
-          title: t('dreams.library.putOnBoardDone', { count: selected.length }),
+          title: t('dreams.library.putOnBoardDone', { count: placed }),
         });
         setSelected([]);
         onOpenChange(false);
@@ -202,6 +210,9 @@ export function CopyDreamDialog({
   const notifyError = useErrorToast();
   const { toast } = useToast();
   const [cupolaId, setCupolaId] = useState('');
+  const editable = (cupolas.data?.items ?? []).filter(
+    (cupola) => !cupola.isPersonal && (cupola.role === 'owner' || cupola.role === 'editor'),
+  );
 
   const submit = () => {
     copy.mutate(
@@ -233,15 +244,16 @@ export function CopyDreamDialog({
             }}
           >
             <option value="">{t('dreams.copy.personal')}</option>
-            {(cupolas.data?.items ?? [])
-              .filter((cupola) => !cupola.isPersonal)
-              .map((cupola) => (
-                <option key={cupola.id} value={cupola.id}>
-                  {cupola.name}
-                </option>
-              ))}
+            {editable.map((cupola) => (
+              <option key={cupola.id} value={cupola.id}>
+                {cupola.name}
+              </option>
+            ))}
           </Select>
         </Field>
+        {editable.length === 0 ? (
+          <p className="text-sm text-ink-3">{t('dreams.copy.empty')}</p>
+        ) : null}
         <DialogFooter>
           <Button
             variant="secondary"
@@ -798,7 +810,7 @@ export function DreamDetailPage() {
           );
         }}
       />
-      <PutOnBoardDialog dream={data} open={putOpen} onOpenChange={setPutOpen} />
+      <PutOnBoardDialog dreams={[data]} open={putOpen} onOpenChange={setPutOpen} />
       <CopyDreamDialog dream={data} open={copyOpen} onOpenChange={setCopyOpen} />
       <DeleteDreamDialog
         dream={data}

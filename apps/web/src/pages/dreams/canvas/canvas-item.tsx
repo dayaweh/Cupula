@@ -6,6 +6,7 @@ import { dreamCardContent, textItemFontSize, textItemFontStyle } from './canvas-
 import { nodeGeometry, type TransformNode } from './canvas-geometry.ts';
 import type { CanvasPalette } from './canvas-colors.ts';
 import { dreamFileSrc } from '../dream-format.tsx';
+import { useCanvasCardScope } from './canvas-scope.tsx';
 
 const CARD_PADDING = 7;
 const CARD_RADIUS = 12;
@@ -57,7 +58,17 @@ export function CanvasItem({
   onCommit,
 }: CanvasItemProps) {
   const t = useT();
+  const scope = useCanvasCardScope();
   const content = item.kind === 'dream' && dream !== null ? dreamCardContent(dream, t) : null;
+
+  useEffect(() => {
+    if (scope === null || dream === null) return;
+    if (selected) scope.setSelectedDream(dream);
+    return () => {
+      if (selected) scope.setSelectedDream(null);
+    };
+  }, [scope, selected, dream]);
+
   const thumbSrc = dreamFileSrc(
     item.kind === 'dream'
       ? (dream?.image?.thumbFileId ?? null)
@@ -186,6 +197,34 @@ export function CanvasItem({
                 fill={palette.ink2}
               />
             </>
+          )}
+          {cardContent.suggestion === null ? null : (
+            <Group
+              x={Math.max(
+                13,
+                item.width - CARD_PADDING - 2 - cardContent.suggestion.length * 5.6 - 16,
+              )}
+              y={13}
+              onClick={(event) => {
+                event.cancelBubble = true;
+                onOpen(item.dreamId);
+              }}
+            >
+              <Rect
+                width={cardContent.suggestion.length * 5.6 + 16}
+                height={22}
+                fill={palette.areaSoft}
+                cornerRadius={5}
+              />
+              <Text
+                x={8}
+                y={5}
+                text={cardContent.suggestion}
+                fontSize={10.5}
+                fontFamily={palette.fontSans}
+                fill={palette.areaDeep}
+              />
+            </Group>
           )}
         </>
       ) : null}

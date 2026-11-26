@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
-import { DreamDetailPage } from './dream-detail.tsx';
+import { DreamDetailPage, CopyDreamDialog } from './dream-detail.tsx';
 
 function LocationProbe() {
   const location = useLocation();
@@ -208,6 +208,58 @@ describe('detalhe do sonho', () => {
     await user.click(screen.getByRole('button', { name: 'Copiar para…' }));
     expect(await screen.findByRole('dialog', { name: 'Copiar para…' })).toBeVisible();
     await user.keyboard('{Escape}');
+  });
+
+  it('"Copiar para…" lista só cúpulas em que posso editar', async () => {
+    const api = new FakeApi();
+    const dream = api.addDream('Casa de pedra');
+    const viewer = api.addCupola('Só leitura');
+    const editor = api.addCupola('Edição');
+    api.addCupola('Minha');
+    for (const member of api.cupolaMembers) {
+      if (member.cupolaId === viewer.id) member.role = 'viewer';
+      if (member.cupolaId === editor.id) member.role = 'editor';
+    }
+    api.install();
+    render(
+      <AppProviders initialStatus={api.status()}>
+        <MemoryRouter>
+          <CopyDreamDialog open dream={dream} onOpenChange={() => undefined} />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const select = await screen.findByLabelText('Escopo de destino');
+    await waitFor(() => {
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Pessoal', 'Edição', 'Minha']);
+    });
+  });
+
+  it('"Copiar para…" explica quando nenhuma cúpula aceita a cópia', async () => {
+    const api = new FakeApi();
+    const dream = api.addDream('Casa de pedra');
+    const viewer = api.addCupola('Só leitura');
+    for (const member of api.cupolaMembers) {
+      if (member.cupolaId === viewer.id) member.role = 'viewer';
+    }
+    api.install();
+    render(
+      <AppProviders initialStatus={api.status()}>
+        <MemoryRouter>
+          <CopyDreamDialog open dream={dream} onOpenChange={() => undefined} />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    expect(
+      await screen.findByText(
+        'Nenhuma cúpula em que você possa editar. Peça um convite ou crie uma.',
+      ),
+    ).toBeVisible();
   });
 
   it('marca como realizado com dia, nota e sem foto', async () => {

@@ -1,20 +1,7 @@
-import type { Dream, DreamHorizonKind, DreamSort, DreamStatus } from '@cupula/contracts';
+import type { DreamHorizonKind, DreamSort, DreamStatus } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
-import {
-  Button,
-  Card,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  EmptyState,
-  Field,
-  IconButton,
-  Input,
-  PageHeader,
-  Select,
-} from '@cupula/ui';
-import { MoreVertical, Plus, Sparkles, X } from 'lucide-react';
+import { Button, Card, Checkbox, EmptyState, Field, Input, PageHeader, Select } from '@cupula/ui';
+import { Plus, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useCupolas } from '../../api/cupolas-hooks.ts';
@@ -24,16 +11,15 @@ import { useLifeAreas, useTags } from '../../api/hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { DreamCard } from './dream-card.tsx';
-import { DeleteDreamDialog } from './delete-dialog.tsx';
-import { CopyDreamDialog, PutOnBoardDialog } from './dream-detail.tsx';
+import { DreamCardMenu } from './dream-card-menu.tsx';
+import { PutOnBoardDialog } from './dream-detail.tsx';
 import { DreamForm, NEW_DREAM_SHORTCUT, useNewDreamShortcut } from './dream-form.tsx';
 import { DreamsNav } from './dreams-nav.tsx';
-import { RealizeDreamDialog } from './realize-dialog.tsx';
-import { TransformDialog } from './transform-dialog.tsx';
 
 const STATUSES = ['dreaming', 'on_the_way'] as const;
 const HORIZONS: readonly DreamHorizonKind[] = ['year', 'someday', 'date'];
 const SORTS: readonly DreamSort[] = ['position', 'name', 'horizon', 'created'];
+const DREAMS_BATCH_LIMIT = 50;
 
 function statusParam(value: string | null): DreamStatus | '' {
   return value !== null && (STATUSES as readonly string[]).includes(value)
@@ -70,11 +56,8 @@ export function DreamLibraryPage() {
   const [sort, setSort] = useState<DreamSort>(() => sortParam(params.get('ordem')));
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
-  const [realizeDream, setRealizeDream] = useState<Dream | null>(null);
-  const [deleteDream, setDeleteDream] = useState<Dream | null>(null);
-  const [putDream, setPutDream] = useState<Dream | null>(null);
-  const [copyDream, setCopyDream] = useState<Dream | null>(null);
-  const [transformId, setTransformId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  const [batchOpen, setBatchOpen] = useState(false);
 
   useNewDreamShortcut(() => {
     setFormOpen(true);
@@ -150,6 +133,15 @@ export function DreamLibraryPage() {
   };
 
   const sharedCupolas = (cupolas.data?.items ?? []).filter((cupola) => !cupola.isPersonal);
+  const selectedDreams = items.filter((dream) => selectedIds.includes(dream.id));
+
+  const toggleSelected = (id: string, checked: boolean) => {
+    setSelectedIds((current) =>
+      checked
+        ? [...current.filter((item) => item !== id), id]
+        : current.filter((item) => item !== id),
+    );
+  };
 
   return (
     <div data-area="dreams" className="grid gap-5">
@@ -346,80 +338,68 @@ export function DreamLibraryPage() {
             <p className="text-sm text-ink-3" aria-live="polite">
               {t('dreams.library.count', { count: items.length })}
             </p>
+            {selectedDreams.length === 0 ? null : (
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 p-2">
+                <p className="text-sm font-medium text-ink" aria-live="polite">
+                  {t('dreams.library.selectionCount', { count: selectedDreams.length })}
+                </p>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setBatchOpen(true);
+                  }}
+                >
+                  {t('dreams.library.putOnBoard')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setSelectedIds([]);
+                  }}
+                >
+                  {t('dreams.library.clearSelection')}
+                </Button>
+              </div>
+            )}
             <ul
               aria-label={t('dreams.library.listLabel')}
               className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
             >
               {items.map((dream) => (
                 <li key={dream.id} className="min-w-0">
-                  <DreamCard
-                    dream={dream}
-                    areaName={
-                      (areas.data?.items ?? []).find((area) => area.id === dream.lifeAreaId)
-                        ?.name ?? null
-                    }
-                    actions={
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <IconButton
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      className="mt-2"
+                      aria-label={t('dreams.library.selectionLabel', { title: dream.title })}
+                      checked={selectedIds.includes(dream.id)}
+                      disabled={
+                        !selectedIds.includes(dream.id) &&
+                        selectedDreams.length >= DREAMS_BATCH_LIMIT
+                      }
+                      onCheckedChange={(checked) => {
+                        toggleSelected(dream.id, checked === true);
+                      }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <DreamCard
+                        dream={dream}
+                        areaName={
+                          (areas.data?.items ?? []).find((area) => area.id === dream.lifeAreaId)
+                            ?.name ?? null
+                        }
+                        actions={
+                          <DreamCardMenu
+                            dream={dream}
                             label={t('dreams.library.actions', { title: dream.title })}
-                            size="sm"
-                            variant="ghost"
-                          >
-                            <MoreVertical aria-hidden="true" />
-                          </IconButton>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem asChild>
-                            <Link to={`/sonhos/sonho/${dream.id}`}>{t('dreams.library.open')}</Link>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
+                            onEdit={() => {
                               setEditId(dream.id);
                             }}
-                          >
-                            {t('dreams.library.edit')}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setPutDream(dream);
-                            }}
-                          >
-                            {t('dreams.library.putOnBoard')}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setTransformId(dream.id);
-                            }}
-                          >
-                            {t('dreams.detail.transform')}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setCopyDream(dream);
-                            }}
-                          >
-                            {t('dreams.detail.copyTo')}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setRealizeDream(dream);
-                            }}
-                          >
-                            {t('dreams.detail.realize')}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            tone="danger"
-                            onSelect={() => {
-                              setDeleteDream(dream);
-                            }}
-                          >
-                            {t('dreams.library.remove')}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    }
-                  />
+                          />
+                        }
+                      />
+                    </div>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -449,51 +429,15 @@ export function DreamLibraryPage() {
           if (!open) setEditId(null);
         }}
       />
-      {realizeDream === null ? null : (
-        <RealizeDreamDialog
-          open
-          dream={realizeDream}
-          onOpenChange={(open) => {
-            if (!open) setRealizeDream(null);
-          }}
-        />
-      )}
-      {putDream === null ? null : (
+      {batchOpen ? (
         <PutOnBoardDialog
           open
-          dream={putDream}
+          dreams={selectedDreams}
           onOpenChange={(open) => {
-            if (!open) setPutDream(null);
+            if (!open) setBatchOpen(false);
           }}
         />
-      )}
-      {copyDream === null ? null : (
-        <CopyDreamDialog
-          open
-          dream={copyDream}
-          onOpenChange={(open) => {
-            if (!open) setCopyDream(null);
-          }}
-        />
-      )}
-      {transformId === null ? null : (
-        <TransformDialog
-          open
-          dreamId={transformId}
-          onOpenChange={(open) => {
-            if (!open) setTransformId(null);
-          }}
-        />
-      )}
-      {deleteDream === null ? null : (
-        <DeleteDreamDialog
-          open
-          dream={deleteDream}
-          onOpenChange={(open) => {
-            if (!open) setDeleteDream(null);
-          }}
-        />
-      )}
+      ) : null}
     </div>
   );
 }

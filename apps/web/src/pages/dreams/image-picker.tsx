@@ -22,7 +22,12 @@ import {
 } from '@cupula/ui';
 import { useEffect, useState } from 'react';
 import { API_PREFIX } from '../../api/client.ts';
-import { dreamOpenverseImageUrl, dreamOpenverseThumbUrl } from '../../api/dream-images.ts';
+import {
+  downloadDreamImage,
+  dreamOpenverseImageUrl,
+  dreamOpenverseThumbUrl,
+  type DreamImageDownload,
+} from '../../api/dream-images.ts';
 import {
   useDreamAppPhotos,
   useDreamImageSearch,
@@ -34,19 +39,12 @@ import { DreamImageError, reduceDreamImage, type DreamReducedImage } from './ima
 
 export interface ImagePickerIo {
   readonly reduce: (file: File) => Promise<DreamReducedImage>;
-  readonly download: (url: string) => Promise<File>;
+  readonly download: (url: string) => Promise<DreamImageDownload>;
 }
 
 const DEFAULT_IO: ImagePickerIo = {
   reduce: (file) => reduceDreamImage(file),
-  download: async (url) => {
-    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-    if (!response.ok) throw new Error('download_failed');
-    const blob = await response.blob();
-    const type = blob.type === '' ? 'image/png' : blob.type;
-    const name = url.split('/').pop() ?? 'imagem';
-    return new File([blob], name, { type });
-  },
+  download: (url) => downloadDreamImage(url),
 };
 
 export interface ImagePickerProps {
@@ -151,7 +149,7 @@ export function ImagePicker({ open, onOpenChange, scope, onPicked, io }: ImagePi
   const chooseAppPhoto = (photo: DreamAppPhoto) => {
     void (async () => {
       try {
-        const file = await download(`${API_PREFIX}/files/${encodeURIComponent(photo.fileId)}`);
+        const { file } = await download(`${API_PREFIX}/files/${encodeURIComponent(photo.fileId)}`);
         await send('app', file);
       } catch {
         fail(t('dreamImage.picker.downloadFailed'));
@@ -162,7 +160,10 @@ export function ImagePicker({ open, onOpenChange, scope, onPicked, io }: ImagePi
   const chooseOnline = (item: DreamImageSearchItem) => {
     void (async () => {
       try {
-        const file = await download(dreamOpenverseImageUrl(item.id));
+        const { file, fullSize } = await download(dreamOpenverseImageUrl(item.id));
+        if (!fullSize) {
+          toast({ tone: 'neutral', title: t('dreamImage.picker.reducedWarning') });
+        }
         await send('openverse', file, { openverseId: item.id });
       } catch {
         fail(t('dreamImage.picker.downloadFailed'));

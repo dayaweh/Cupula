@@ -106,6 +106,16 @@ describe('cliente de Quadros: escrita', () => {
     expect((await getDreamBoard(primeiro.id)).isMain).toBe(true);
   });
 
+  it('apagar o quadro principal devolve qual quadro virou principal', async () => {
+    const api = setup();
+    const primeiro = api.addDreamBoard('Primeiro');
+    const segundo = api.addDreamBoard('Segundo');
+
+    const result = await deleteDreamBoard(primeiro.id);
+
+    expect(result).toEqual({ ok: true, mainBoardId: segundo.id });
+  });
+
   it('renomeia com revisão e recusa revisão vencida', async () => {
     const api = setup();
     const board = api.addDreamBoard('Antigo');

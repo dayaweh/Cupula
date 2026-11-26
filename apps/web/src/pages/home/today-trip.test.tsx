@@ -163,6 +163,8 @@ describe('cartão de embarque da Início', () => {
     expect(within(card).getByText('Kyoto?')).toBeInTheDocument();
     expect(within(card).getAllByText(/Japão/).length).toBeGreaterThan(0);
     expect(within(card).getByText('Sem data marcada')).toBeInTheDocument();
+    expect(card.textContent).toContain('Kyoto, Japão · sorteado de Quero conhecer');
+    expect(card.textContent).not.toContain('Â·');
 
     await user.click(within(card).getByRole('button', { name: 'Planejar viagem' }));
 

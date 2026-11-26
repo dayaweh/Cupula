@@ -25,7 +25,6 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { MoreVertical } from 'lucide-react';
 import { useState, type DragEvent } from 'react';
-import { Link } from 'react-router';
 import {
   useMoveDreamBoardItemMosaic,
   useRemoveDreamBoardItem,
@@ -33,8 +32,10 @@ import {
 import { dreamKeys } from '../../api/dream-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { DeleteDreamDialog } from './delete-dialog.tsx';
+import { DreamCardMenu } from './dream-card-menu.tsx';
 import { dreamFileSrc, DreamStatusBadge, dreamStatusLabel, horizonLabel } from './dream-format.tsx';
 import { DreamProgress } from './dream-progress.tsx';
+import { DreamSuggestion } from './dream-suggestion.tsx';
 import { undoLatestActivity } from './dream-undo.ts';
 
 export interface BoardMosaicProps {
@@ -85,6 +86,7 @@ function itemLabel(t: Translate, item: DreamBoardItem, dream: Dream | undefined)
     dreamStatusLabel(t, dream.status),
     ...(progress === undefined ? [] : [progress.label]),
     horizonLabel(dream.horizon, t),
+    ...(dream.realizedSuggestion === null ? [] : [t('dreams.suggestion.ask')]),
   ]
     .filter((part) => part !== '')
     .join(', ');
@@ -123,6 +125,16 @@ interface MosaicMenuProps {
 function MosaicMenu({ item, dream, onMove, onRemove, onDelete }: MosaicMenuProps) {
   const t = useT();
   const title = itemTitle(t, item, dream);
+  if (item.kind === 'dream' && dream !== undefined) {
+    return (
+      <DreamCardMenu
+        dream={dream}
+        label={t('dreamImage.mosaic.menu', { title })}
+        onMove={onMove}
+        onRemoveFromBoard={onRemove}
+      />
+    );
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -131,11 +143,6 @@ function MosaicMenu({ item, dream, onMove, onRemove, onDelete }: MosaicMenuProps
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {item.kind === 'dream' ? (
-          <DropdownMenuItem asChild>
-            <Link to={`/sonhos/sonho/${item.dreamId}`}>{t('dreamImage.mosaic.open')}</Link>
-          </DropdownMenuItem>
-        ) : null}
         <DropdownMenuItem onSelect={onMove}>{t('dreamImage.mosaic.moveTo')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={onRemove}>
           {t('dreamImage.mosaic.removeFromBoard')}
@@ -177,6 +184,7 @@ function DreamCardBody({ dream }: { readonly dream: Dream }) {
         </p>
         {progress === undefined ? null : <DreamProgress progress={progress} />}
       </div>
+      <DreamSuggestion dream={dream} />
     </>
   );
 }

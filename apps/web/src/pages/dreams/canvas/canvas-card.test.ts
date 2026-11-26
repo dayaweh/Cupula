@@ -80,6 +80,20 @@ describe('cartão de sonho na área livre', () => {
     expect(content.progressRatio).toBe(0.34);
   });
 
+  it('mostra o selo da sugestão de realizado no cartão', () => {
+    const content = dreamCardContent(
+      makeDream({
+        realizedSuggestion: { targetType: 'goal', targetId: 'goal-1', title: 'Juntar a entrada' },
+      }),
+      t,
+    );
+    expect(content.suggestion).toBe('Marcar como realizado?');
+  });
+
+  it('sem sugestão, o cartão não mostra o selo', () => {
+    expect(dreamCardContent(makeDream(), t).suggestion).toBeNull();
+  });
+
   it('usa a serifa grande no título e a cursiva na frase', () => {
     expect(textItemFontSize(textItem().textStyle, 340)).toBe(38);
     expect(textItemFontStyle('title')).toBe('normal');

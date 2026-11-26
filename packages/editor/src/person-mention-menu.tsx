@@ -462,7 +462,11 @@ export function PersonMentionMenu({
         id={PERSON_MENTION_MENU_ID}
         className="note-slash__list"
         role="listbox"
-        aria-label={translate('editor.personMention.suggestionsLabel')}
+        aria-label={
+          dreamOffers.length > 0
+            ? translate('editor.dreamMention.suggestionsLabel')
+            : translate('editor.personMention.suggestionsLabel')
+        }
       >
         {personOffers.length === 0 && dreamOffers.length === 0 ? (
           <p className="note-slash__empty">{emptyMessage}</p>

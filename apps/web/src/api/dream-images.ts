@@ -41,6 +41,23 @@ export const dreamOpenverseThumbUrl = (imageId: string): string =>
 export const dreamOpenverseImageUrl = (imageId: string): string =>
   `${API_PREFIX}/dreams/openverse/${encode(imageId)}/image`;
 
+export interface DreamImageDownload {
+  readonly file: File;
+  readonly fullSize: boolean;
+}
+
+export async function downloadDreamImage(url: string): Promise<DreamImageDownload> {
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) throw new Error('download_failed');
+  const blob = await response.blob();
+  const type = blob.type === '' ? 'image/png' : blob.type;
+  const name = url.split('/').pop() ?? 'imagem';
+  return {
+    file: new File([blob], name, { type }),
+    fullSize: response.headers.get('X-Dream-Image-Full-Size') !== '0',
+  };
+}
+
 export const listDreamAppPhotos = (
   query: DreamAppPhotosRequest = {},
   signal?: AbortSignal,

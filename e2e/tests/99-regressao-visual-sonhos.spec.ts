@@ -407,6 +407,25 @@ async function seedVisualData(request: APIRequestContext): Promise<void> {
   seeded = { boardId, corridorBoardId: veilBoardId, detailDreamId: lighthouseId };
 }
 
+async function makeOnlyDreamEligible(request: APIRequestContext): Promise<() => Promise<void>> {
+  const list = await apiGet(request, '/api/v1/dreams?limit=100');
+  const ids: string[] = [];
+  for (const item of itemsOf(list)) {
+    if (!isRecord(item)) continue;
+    if (item['title'] !== LIGHTHOUSE && item['title'] !== SAIL) continue;
+    ids.push(stringField(item, 'id'));
+  }
+  if (ids.length !== 2) throw new Error('Os sonhos da cena da Início não estão na semente.');
+  for (const id of ids) {
+    await apiSend(request, 'POST', `/api/v1/dreams/${id}/realize`, { day: '2026-10-03' });
+  }
+  return async () => {
+    for (const id of ids) {
+      await apiSend(request, 'POST', `/api/v1/dreams/${id}/unrealize`);
+    }
+  };
+}
+
 test.beforeAll(async ({ request }) => {
   if (test.info().project.name !== 'desktop') return;
   await ensureVault(request);
@@ -450,6 +469,7 @@ interface Screen {
   readonly path: () => string;
   readonly online: boolean;
   readonly dialog?: boolean;
+  readonly arrange?: (request: APIRequestContext) => Promise<() => Promise<void>>;
   readonly ready: (page: Page) => Promise<void>;
   readonly target?: (page: Page) => Locator;
 }
@@ -538,6 +558,7 @@ const screens: readonly Screen[] = [
     name: 'inicio-cartao',
     path: () => '/',
     online: false,
+    arrange: makeOnlyDreamEligible,
     ready: async (page) => {
       await expect(page.getByRole('region', { name: 'Do Quadro dos Sonhos' })).toBeVisible();
     },
@@ -579,18 +600,23 @@ function defineShots(width: 1280 | 360): void {
           online: { enabled: screen.online },
         });
 
-        await page.goto(screen.path());
-        await screen.ready(page);
-        await settle(page);
+        const restore = screen.arrange === undefined ? null : await screen.arrange(page.request);
+        try {
+          await page.goto(screen.path());
+          await screen.ready(page);
+          await settle(page);
 
-        const name = `${screen.name}-${String(width)}-${theme}.png`;
-        const mask = shellMasks(page);
-        const target = screen.target?.(page);
-        if (target !== undefined) {
-          await expect(target).toHaveScreenshot(name, { mask });
-          return;
+          const name = `${screen.name}-${String(width)}-${theme}.png`;
+          const mask = shellMasks(page);
+          const target = screen.target?.(page);
+          if (target !== undefined) {
+            await expect(target).toHaveScreenshot(name, { mask });
+            return;
+          }
+          await expect(page).toHaveScreenshot(name, { fullPage: true, mask });
+        } finally {
+          if (restore !== null) await restore();
         }
-        await expect(page).toHaveScreenshot(name, { fullPage: true, mask });
       });
     }
   }

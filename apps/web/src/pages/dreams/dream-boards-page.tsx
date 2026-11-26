@@ -579,13 +579,20 @@ export function DreamBoardPage() {
 
   const confirmDelete = () => {
     remove.mutate(data.id, {
-      onSuccess: () => {
+      onSuccess: (result) => {
         setDeleteOpen(false);
         void navigate('/sonhos/quadros');
+        const promoted =
+          result.mainBoardId === null
+            ? null
+            : ((boards.data?.items ?? []).find((item) => item.id === result.mainBoardId) ?? null);
         toast({
           tone: 'neutral',
           title: t('dreams.board.deleted'),
-          description: data.name,
+          description:
+            promoted === null
+              ? data.name
+              : t('dreams.board.deletePromoted', { name: promoted.name }),
           action: {
             label: t('dreams.board.undo'),
             altText: t('dreams.board.undoAlt', { name: data.name }),
@@ -682,7 +689,7 @@ export function DreamBoardPage() {
                   setFormOpen(true);
                 }}
               >
-                {t('dreams.board.newDream')}
+                {t('dreams.board.createFirstDream')}
               </Button>
             }
           />

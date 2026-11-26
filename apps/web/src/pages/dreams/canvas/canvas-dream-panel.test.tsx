@@ -1,9 +1,21 @@
 ﻿import type { Dream } from '@cupula/contracts';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '../../../app.tsx';
+import { FakeApi } from '../../../test/fake-api.ts';
 import { CanvasDreamPanel } from './canvas-dream-panel.tsx';
+
+function wrap(ui: ReactElement, api: FakeApi = new FakeApi()) {
+  api.install();
+  return render(
+    <AppProviders initialStatus={api.status()}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </AppProviders>,
+  );
+}
 
 function makeDream(overrides: Partial<Dream> = {}): Dream {
   return {
@@ -33,11 +45,7 @@ function makeDream(overrides: Partial<Dream> = {}): Dream {
 
 describe('painel lateral do sonho na área livre', () => {
   it('mostra título, frase, horizonte e status', () => {
-    render(
-      <MemoryRouter>
-        <CanvasDreamPanel dream={makeDream()} onClose={vi.fn()} />
-      </MemoryRouter>,
-    );
+    wrap(<CanvasDreamPanel dream={makeDream()} onClose={vi.fn()} />);
     const panel = screen.getByRole('complementary', { name: 'Detalhe do sonho' });
     expect(panel).toBeVisible();
     expect(screen.getByText('Casa de pedra')).toBeVisible();
@@ -47,11 +55,7 @@ describe('painel lateral do sonho na área livre', () => {
   });
 
   it('leva ao detalhe completo do sonho', () => {
-    render(
-      <MemoryRouter>
-        <CanvasDreamPanel dream={makeDream()} onClose={vi.fn()} />
-      </MemoryRouter>,
-    );
+    wrap(<CanvasDreamPanel dream={makeDream()} onClose={vi.fn()} />);
     expect(screen.getByRole('link', { name: 'Abrir detalhe' })).toHaveAttribute(
       'href',
       '/sonhos/sonho/dream-1',
@@ -61,12 +65,36 @@ describe('painel lateral do sonho na área livre', () => {
   it('fecha pelo botão', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    render(
-      <MemoryRouter>
-        <CanvasDreamPanel dream={makeDream()} onClose={onClose} />
-      </MemoryRouter>,
-    );
+    wrap(<CanvasDreamPanel dream={makeDream()} onClose={onClose} />);
     await user.click(screen.getByRole('button', { name: 'Fechar detalhe' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('mostra a sugestão de realizado no painel do sonho', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const goal = api.addGoal('Juntar a entrada', { completedAt: api.now });
+    const dream = makeDream({
+      progress: [
+        {
+          linkId: 'link-1',
+          targetType: 'goal',
+          targetId: goal.id,
+          title: 'Juntar a entrada',
+          label: 'meta 100%',
+          percent: 100,
+          fulfilled: true,
+        },
+      ],
+      realizedSuggestion: { targetType: 'goal', targetId: goal.id, title: 'Juntar a entrada' },
+    });
+    wrap(<CanvasDreamPanel dream={dream} onClose={vi.fn()} />, api);
+
+    const suggestion = await screen.findByRole('region', { name: 'Sugestão de realizado' });
+    expect(
+      within(suggestion).getByText('Você concluiu "Juntar a entrada". Marcar como realizado?'),
+    ).toBeVisible();
+    await user.click(within(suggestion).getByRole('button', { name: 'Marcar' }));
+    expect(await screen.findByRole('dialog', { name: 'Marcar como realizado' })).toBeVisible();
   });
 });

@@ -194,6 +194,18 @@ describe('itens desenhados na área livre', () => {
     expect(screen.queryByText('meta 40%')).toBeNull();
   });
 
+  it('desenha o selo "Marcar como realizado?" e abre o painel ao clicar nele', () => {
+    const { onOpen } = renderItem(
+      dreamItem(),
+      makeDream({
+        realizedSuggestion: { targetType: 'goal', targetId: 'goal-1', title: 'Juntar a entrada' },
+      }),
+    );
+    const badge = screen.getByText('Marcar como realizado?');
+    fireEvent.click(badge);
+    expect(onOpen).toHaveBeenCalledWith('dream-1');
+  });
+
   it('desenha a frase-título na serifa e a frase na cursiva', () => {
     renderItem(textItem());
     const title = screen.getByText('2027 é o ano da casa');

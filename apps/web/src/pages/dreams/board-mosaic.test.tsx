@@ -104,7 +104,7 @@ describe('mosaico do quadro', () => {
     expect(list.className).toContain('lg:columns-4');
   });
 
-  it('abre o menu do cartão com as quatro ações', async () => {
+  it('abre o menu do cartão com as ações do sonho e do quadro', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const seeded = seed(api);
@@ -121,7 +121,51 @@ describe('mosaico do quadro', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Abrir', 'Mover para…', 'Tirar do quadro', 'Apagar']);
+    ).toEqual([
+      'Abrir',
+      'Transformar em…',
+      'Ligar a…',
+      'Pôr no quadro…',
+      'Copiar para…',
+      'Marcar como realizado',
+      'Mover para…',
+      'Tirar do quadro',
+      'Apagar',
+    ]);
+  });
+
+  it('abre "Transformar em…" e "Ligar a…" pelo cartão do mosaico', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seeded = seed(api);
+    setup(api, seeded.board.id);
+
+    await user.click(await screen.findByRole('button', { name: 'Ações de Casa de pedra' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Transformar em…' }));
+    expect(await screen.findByRole('dialog', { name: 'Transformar em…' })).toBeVisible();
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'Ações de Casa de pedra' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Ligar a…' }));
+    expect(await screen.findByRole('dialog', { name: 'Ligar a…' })).toBeVisible();
+  });
+
+  it('mostra a sugestão de realizado no cartão e acrescenta ao nome acessível', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const seeded = seed(api);
+    const goal = api.goals.find((item) => item.id === seeded.goal.id);
+    if (goal !== undefined) goal.completedAt = api.now;
+    setup(api, seeded.board.id);
+
+    const card = await screen.findByRole('article', {
+      name: /Casa de pedra, sonho, a caminho.*Marcar como realizado\?/u,
+    });
+    expect(
+      within(card).getByText('Você concluiu "Juntar a entrada". Marcar como realizado?'),
+    ).toBeVisible();
+    await user.click(within(card).getByRole('button', { name: 'Marcar' }));
+    expect(await screen.findByRole('dialog', { name: 'Marcar como realizado' })).toBeVisible();
   });
 
   it('move um cartão para o topo pelo teclado e oferece desfazer', async () => {

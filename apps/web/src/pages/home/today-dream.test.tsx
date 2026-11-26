@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { RouterProvider, createMemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { HomePage } from '../pages.tsx';
-import { TodayDream } from './today-dream.tsx';
+import { TodayDream, msUntilLocalMidnight } from './today-dream.tsx';
 
 function renderCard(api: FakeApi) {
   api.install();
@@ -129,6 +129,37 @@ describe('cartão "Do Quadro dos Sonhos" da Início', () => {
 
     const card = await screen.findByRole('region', { name: 'Do Quadro dos Sonhos' });
     expect(within(card).getByText('Sem frase, com imagem')).toBeInTheDocument();
+  });
+
+  it('conta até a meia-noite local', () => {
+    const almost = new Date(2026, 10, 25, 23, 59, 30).getTime();
+    expect(msUntilLocalMidnight(almost)).toBe(30_000);
+    const midnight = new Date(2026, 10, 26, 0, 0, 0).getTime();
+    expect(msUntilLocalMidnight(midnight)).toBe(86_400_000);
+  });
+
+  it('busca outro sonho quando o dia local vira', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 10, 25, 23, 59, 30));
+      const api = new FakeApi();
+      const board = api.ensureMainDreamBoard();
+      const dream = api.addDream('Casa de pedra', { phrase: 'Ver o mar todo dia.' });
+      api.addDreamBoardItem(board.id, { kind: 'dream', dreamId: dream.id });
+      renderCard(api);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(api.callsTo('GET', '/dreams/today')).toHaveLength(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(31_000);
+      });
+      expect(api.callsTo('GET', '/dreams/today').length).toBeGreaterThanOrEqual(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('aparece depois do cartão de viagem na Início', async () => {
