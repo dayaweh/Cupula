@@ -151,6 +151,26 @@ export function fitPan(
   };
 }
 
+export function viewCenter(
+  viewport: { readonly width: number; readonly height: number },
+  transform: ViewTransform,
+): { readonly x: number; readonly y: number } {
+  return {
+    x: Math.round((viewport.width / 2 - transform.pan.x) / transform.zoom),
+    y: Math.round((viewport.height / 2 - transform.pan.y) / transform.zoom),
+  };
+}
+
+export function centeredGeometry(
+  size: { readonly width: number; readonly height: number },
+  center: { readonly x: number; readonly y: number },
+): { readonly x: number; readonly y: number } {
+  return {
+    x: Math.round(center.x - size.width / 2),
+    y: Math.round(center.y - size.height / 2),
+  };
+}
+
 export function boundsOf(items: readonly LayoutNode[]): ItemBounds | null {
   if (items.length === 0) return null;
   let minX = Number.POSITIVE_INFINITY;

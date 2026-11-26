@@ -1,9 +1,11 @@
-import type { DreamCredit } from '@cupula/contracts';
+import type { DreamCredit, Dream, DreamBoardDetail, DreamBoardItem } from '@cupula/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  boardCredits,
   boardExportConfig,
   exportCredits,
   exportFileName,
+  itemsInRect,
   moveCrop,
   requestStageBlob,
   resizeCrop,
@@ -157,6 +159,127 @@ describe('rodapé de crédito da exportação', () => {
       text: null,
       file: null,
     });
+  });
+});
+
+function boardItem(
+  id: string,
+  geometry: { x: number; y: number; width: number; height: number; rotation?: number },
+  extra: { kind: 'image'; credit: DreamCredit | null } | { kind: 'dream'; dreamId: string },
+): DreamBoardItem {
+  const base = {
+    id,
+    x: geometry.x,
+    y: geometry.y,
+    width: geometry.width,
+    height: geometry.height,
+    rotation: geometry.rotation ?? 0,
+    z: 1,
+    mosaicPosition: 0,
+    revision: 1,
+  };
+  return extra.kind === 'image'
+    ? {
+        ...base,
+        kind: 'image',
+        image: { fileId: 'f', thumbFileId: 't', source: 'openverse' },
+        credit: extra.credit,
+      }
+    : { ...base, kind: 'dream', dreamId: extra.dreamId };
+}
+
+function boardWith(
+  items: DreamBoardItem[],
+  dreams: Dream[],
+): Pick<DreamBoardDetail, 'items' | 'dreams'> {
+  return { items, dreams };
+}
+
+function simpleDream(id: string, credit: DreamCredit | null): Dream {
+  return {
+    id,
+    title: id,
+    phrase: null,
+    cupolaId: null,
+    myRole: null,
+    status: 'dreaming',
+    horizon: { kind: 'year', year: 2027, day: null },
+    image: null,
+    credit,
+    lifeAreaId: null,
+    tagIds: [],
+    page: null,
+    boardIds: ['board-1'],
+    progress: [],
+    realizedSuggestion: null,
+    realized: null,
+    position: 0,
+    revision: 1,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  };
+}
+
+describe('recorte da exportação e rodapé de crédito', () => {
+  const CROP = { x: 0, y: 0, width: 100, height: 100 };
+
+  it('pula o item que ficou inteiro fora do recorte', () => {
+    const inside = boardItem(
+      'a',
+      { x: 10, y: 10, width: 40, height: 40 },
+      { kind: 'image', credit: null },
+    );
+    const outside = boardItem(
+      'b',
+      { x: 200, y: 10, width: 40, height: 40 },
+      { kind: 'image', credit: null },
+    );
+    expect(itemsInRect([inside, outside], CROP).map((item) => item.id)).toEqual(['a']);
+  });
+
+  it('conta o item que só cruza o recorte', () => {
+    const crossing = boardItem(
+      'a',
+      { x: 80, y: 10, width: 40, height: 40 },
+      { kind: 'image', credit: null },
+    );
+    expect(itemsInRect([crossing], CROP).map((item) => item.id)).toEqual(['a']);
+  });
+
+  it('usa a caixa envolvente girada para decidir a interseção', () => {
+    const rotated = boardItem(
+      'a',
+      { x: 95, y: 0, width: 40, height: 20, rotation: 90 },
+      { kind: 'image', credit: null },
+    );
+    expect(itemsInRect([rotated], CROP)).toEqual([]);
+    expect(itemsInRect([{ ...rotated, rotation: 0 }], CROP).map((item) => item.id)).toEqual(['a']);
+  });
+
+  it('lista só o crédito da imagem que cruza o recorte', () => {
+    const visible = credit('Ana Lima', 'by', '4.0');
+    const hidden = credit('Tomás Reis', 'by', '4.0');
+    const board = boardWith(
+      [
+        boardItem('a', { x: 10, y: 10, width: 40, height: 40 }, { kind: 'image', credit: visible }),
+        boardItem('b', { x: 500, y: 10, width: 40, height: 40 }, { kind: 'image', credit: hidden }),
+      ],
+      [],
+    );
+    expect(boardCredits(board, CROP).text).toBe('Imagens: Ana Lima (CC BY 4.0)');
+  });
+
+  it('lista só o crédito do sonho cujo cartão cruza o recorte', () => {
+    const near = simpleDream('near', credit('Bia Nunes', 'by-sa', '4.0'));
+    const far = simpleDream('far', credit('Caio Sá', 'by', '4.0'));
+    const board = boardWith(
+      [
+        boardItem('a', { x: 10, y: 10, width: 40, height: 40 }, { kind: 'dream', dreamId: 'near' }),
+        boardItem('b', { x: 500, y: 10, width: 40, height: 40 }, { kind: 'dream', dreamId: 'far' }),
+      ],
+      [near, far],
+    );
+    expect(boardCredits(board, CROP).text).toBe('Imagens: Bia Nunes (CC BY-SA 4.0)');
   });
 });
 

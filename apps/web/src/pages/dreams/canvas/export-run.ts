@@ -1,16 +1,17 @@
-import type { DreamBoardDetail, DreamBoardItem, DreamCredit } from '@cupula/contracts';
+import type { DreamBoardDetail, DreamBoardItem } from '@cupula/contracts';
 import type Konva from 'konva';
 import type { CanvasPalette } from './canvas-colors.ts';
 import {
+  boardCredits,
   boardExportConfig,
   downloadBlob,
-  exportCredits,
   exportFileName,
   requestStageBlob,
   wallpaperConfig,
   type ExportConfig,
-  type ExportRequest,
+  type ExportCredits,
   type ExportRect,
+  type ExportRequest,
 } from './export-render.ts';
 import { boundsOf } from './canvas-geometry.ts';
 
@@ -29,12 +30,8 @@ export interface StageExportResult {
   readonly creditsFile: string | null;
 }
 
-function creditsOf(board: DreamBoardDetail): { text: string | null; file: string | null } {
-  const credits: { readonly credit: DreamCredit | null }[] = [
-    ...board.items.flatMap((item) => (item.kind === 'image' ? [{ credit: item.credit }] : [])),
-    ...board.dreams.flatMap((dream) => [{ credit: dream.credit }]),
-  ];
-  return exportCredits(credits);
+export function creditsOf(board: DreamBoardDetail, rect: ExportRect): ExportCredits {
+  return boardCredits(board, rect);
 }
 
 async function footerLayer(
@@ -91,7 +88,7 @@ export async function runStageExport(input: StageExportInput): Promise<StageExpo
   stage.position({ x: 0, y: 0 });
   stage.batchDraw();
 
-  const credits = creditsOf(board);
+  const credits = creditsOf(board, config.rect);
   let footer: Konva.Layer | null = null;
   try {
     if (credits.text !== null) {

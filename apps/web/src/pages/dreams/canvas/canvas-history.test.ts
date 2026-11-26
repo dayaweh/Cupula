@@ -1,7 +1,13 @@
 ﻿import type { DreamBoardItem } from '@cupula/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client.ts';
-import { createCanvasHistory, layoutPayload, saveCanvasStep } from './canvas-history.ts';
+import {
+  createCanvasHistory,
+  diffLayout,
+  layoutPayload,
+  sameLayout,
+  saveCanvasStep,
+} from './canvas-history.ts';
 
 function item(id: string, x: number): DreamBoardItem {
   return {
@@ -90,11 +96,32 @@ describe('gravação do layout', () => {
     });
   });
 
-  it('grava o passo e devolve "saved"', async () => {
+  it('leva só os itens alterados entre a geometria anterior e a nova', () => {
+    const before = [item('a', 0), item('b', 10), item('c', 20)];
+    const after = [item('a', 0), item('b', 40), item('c', 20)];
+    expect(diffLayout(before, after).map((entry) => entry.id)).toEqual(['b']);
+  });
+
+  it('inclui o item novo e não manda o item que saiu', () => {
+    const before = [item('a', 0), item('b', 10)];
+    const after = [{ ...item('a', 0), rotation: 8 }, item('novo', 30)];
+    const diff = diffLayout(before, after);
+    expect(diff.map((entry) => entry.id)).toEqual(['a', 'novo']);
+    expect(diff[0]?.rotation).toBe(8);
+  });
+
+  it('reconhece o mesmo layout mesmo com outra lista de objetos', () => {
+    expect(sameLayout([item('a', 0), item('b', 10)], [item('b', 10), item('a', 0)])).toBe(true);
+    expect(sameLayout([item('a', 0)], [item('a', 1)])).toBe(false);
+    expect(sameLayout([item('a', 0)], [item('a', 0), item('b', 0)])).toBe(false);
+  });
+
+  it('grava o passo e devolve "saved" com só o item alterado', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const result = await saveCanvasStep(
       { save, reload: vi.fn(), onConflict: vi.fn() },
-      [item('a', 12)],
+      [item('a', 0), item('b', 10)],
+      [item('a', 12), item('b', 10)],
       7,
     );
     expect(result).toBe('saved');
@@ -104,13 +131,30 @@ describe('gravação do layout', () => {
     });
   });
 
+  it('não grava quando o gesto não mudou nenhuma geometria', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const result = await saveCanvasStep(
+      { save, reload: vi.fn(), onConflict: vi.fn() },
+      [item('a', 4)],
+      [item('a', 4)],
+      7,
+    );
+    expect(result).toBe('unchanged');
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('em 409 recarrega o quadro e avisa em vez de insistir', async () => {
     const save = vi
       .fn()
       .mockRejectedValue(new ApiError({ status: 409, code: 'conflict', message: 'Vencida.' }));
     const reload = vi.fn().mockResolvedValue(undefined);
     const onConflict = vi.fn();
-    const result = await saveCanvasStep({ save, reload, onConflict }, [item('a', 1)], 3);
+    const result = await saveCanvasStep(
+      { save, reload, onConflict },
+      [item('a', 0)],
+      [item('a', 1)],
+      3,
+    );
     expect(result).toBe('reloaded');
     expect(reload).toHaveBeenCalledTimes(1);
     expect(onConflict).toHaveBeenCalledTimes(1);
@@ -122,7 +166,7 @@ describe('gravação do layout', () => {
       .mockRejectedValue(new ApiError({ status: 500, code: 'internal_error', message: 'Erro.' }));
     const reload = vi.fn();
     await expect(
-      saveCanvasStep({ save, reload, onConflict: vi.fn() }, [item('a', 1)], 3),
+      saveCanvasStep({ save, reload, onConflict: vi.fn() }, [item('a', 0)], [item('a', 1)], 3),
     ).rejects.toThrow('Erro.');
     expect(reload).not.toHaveBeenCalled();
   });

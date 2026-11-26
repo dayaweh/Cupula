@@ -72,15 +72,17 @@ function makeBoard(): DreamBoardDetail {
 
 const BOUNDS = { x: 0, y: 0, width: 1_308, height: 768 };
 
-function setup(options: { readOnly?: boolean } = {}) {
+function setup(
+  options: { readOnly?: boolean; board?: DreamBoardDetail; bounds?: typeof BOUNDS } = {},
+) {
   const onExport = vi.fn();
   const onOpenChange = vi.fn();
   render(
     <ExportDialog
       open
       onOpenChange={onOpenChange}
-      board={makeBoard()}
-      bounds={BOUNDS}
+      board={options.board ?? makeBoard()}
+      bounds={options.bounds ?? BOUNDS}
       readOnly={options.readOnly ?? false}
       onExport={onExport}
     />,
@@ -109,6 +111,63 @@ describe('diálogo de exportar', () => {
   it('mostra o rodapé de crédito do Openverse na prévia', () => {
     setup();
     expect(screen.getByText(/Imagens: Ana Lima \(CC BY 4.0\)/)).toBeVisible();
+  });
+
+  it('no papel de parede, o rodapé só lista o crédito do que cruza o recorte', async () => {
+    const user = userEvent.setup();
+    const creditOf = (creator: string) => ({
+      creator,
+      creatorUrl: null,
+      license: 'by' as const,
+      licenseVersion: '4.0',
+      licenseUrl: null,
+      landingUrl: null,
+      sourceId: 'source-1',
+    });
+    const board: DreamBoardDetail = {
+      ...makeBoard(),
+      items: [
+        {
+          id: 'item-a',
+          kind: 'dream',
+          dreamId: 'dream-a',
+          x: 520,
+          y: 0,
+          width: 240,
+          height: 180,
+          rotation: 0,
+          z: 1,
+          mosaicPosition: 0,
+          revision: 1,
+        },
+        {
+          id: 'item-b',
+          kind: 'dream',
+          dreamId: 'dream-b',
+          x: 900,
+          y: 0,
+          width: 240,
+          height: 180,
+          rotation: 0,
+          z: 2,
+          mosaicPosition: 1,
+          revision: 1,
+        },
+      ],
+      dreams: [
+        makeDream({ id: 'dream-a', credit: creditOf('Ana Lima') }),
+        makeDream({ id: 'dream-b', credit: creditOf('Tomás Reis') }),
+      ],
+    };
+    setup({ board, bounds: { x: 0, y: 0, width: 1_200, height: 300 } });
+
+    expect(screen.getByText(/Ana Lima/)).toBeVisible();
+    expect(screen.getByText(/Tomás Reis/)).toBeVisible();
+
+    await user.click(screen.getByRole('radio', { name: 'Papel de parede' }));
+    await user.click(screen.getByRole('radio', { name: /^9:16/ }));
+    expect(screen.getByText(/Ana Lima/)).toBeVisible();
+    expect(screen.queryByText(/Tomás Reis/)).toBeNull();
   });
 
   it('baixa o quadro inteiro com a área calculada', async () => {

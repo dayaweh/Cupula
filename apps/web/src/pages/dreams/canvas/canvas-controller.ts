@@ -9,16 +9,26 @@ import {
 } from '../../../api/dream-board-hooks.ts';
 import { useErrorToast } from '../../../api/feedback.ts';
 import { canvasAnnouncement, type CanvasAnnouncement } from './canvas-announce.ts';
-import { createCanvasHistory, saveCanvasStep, type CanvasHistory } from './canvas-history.ts';
 import {
+  createCanvasHistory,
+  diffLayout,
+  sameLayout,
+  saveCanvasStep,
+  type CanvasHistory,
+} from './canvas-history.ts';
+import {
+  centeredGeometry,
+  clampGeometry,
   moveGeometry,
   resizeGeometry,
   rotateGeometry,
+  viewCenter,
   type ViewTransform,
 } from './canvas-geometry.ts';
 import { undoLatestActivity } from '../dream-undo.ts';
 
 const SAVE_DEBOUNCE_MS = 400;
+const FALLBACK_VIEWPORT = { width: 1_280, height: 700 };
 
 export interface CanvasController {
   readonly items: readonly DreamBoardItem[];
@@ -41,6 +51,7 @@ export interface CanvasController {
   redo(): void;
   setZoom(zoom: number): void;
   setPan(pan: { readonly x: number; readonly y: number }): void;
+  setViewport?(size: { readonly width: number; readonly height: number }): void;
   announce(action: CanvasAnnouncement): void;
 }
 
@@ -58,6 +69,11 @@ export function useCanvasController(
   const historyRef = useRef<CanvasHistory>(createCanvasHistory());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestRef = useRef<readonly DreamBoardItem[]>([]);
+  const baselineRef = useRef<readonly DreamBoardItem[]>([]);
+  const knownIdsRef = useRef<Set<string>>(new Set());
+  const initializedRef = useRef(false);
+  const resetRequestedRef = useRef(false);
+  const viewportRef = useRef({ ...FALLBACK_VIEWPORT });
   const revisionRef = useRef(board?.layoutRevision ?? 0);
   const [items, setItems] = useState<readonly DreamBoardItem[]>(board?.items ?? []);
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
@@ -66,13 +82,19 @@ export function useCanvasController(
   const [transform, setTransform] = useState<ViewTransform>({ zoom: 1, pan: { x: 0, y: 0 } });
   const itemsRef = useRef<readonly DreamBoardItem[]>(items);
   const selectedRef = useRef<readonly string[]>(selectedIds);
+  const transformRef = useRef<ViewTransform>(transform);
 
   revisionRef.current = board?.layoutRevision ?? revisionRef.current;
   itemsRef.current = items;
   selectedRef.current = selectedIds;
+  transformRef.current = transform;
 
   useEffect(() => {
     historyRef.current.clear();
+    baselineRef.current = [];
+    knownIdsRef.current = new Set();
+    initializedRef.current = false;
+    resetRequestedRef.current = false;
     setSelectedIds([]);
     selectedRef.current = [];
     setFlags({ canUndo: false, canRedo: false });
@@ -84,12 +106,22 @@ export function useCanvasController(
     };
   }, [boardId]);
 
-  useEffect(() => {
-    if (board === null) return;
-    itemsRef.current = board.items;
-    setItems(board.items);
-    if (historyRef.current.size === 0) historyRef.current.reset(board.items);
-  }, [board]);
+  const syncFlags = useCallback(() => {
+    setFlags({ canUndo: historyRef.current.canUndo, canRedo: historyRef.current.canRedo });
+  }, []);
+
+  const reanchor = useCallback((snapshot: readonly DreamBoardItem[]) => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    latestRef.current = snapshot;
+    historyRef.current.reset(snapshot);
+    baselineRef.current = snapshot;
+    itemsRef.current = snapshot;
+    setItems(snapshot);
+    setFlags({ canUndo: false, canRedo: false });
+  }, []);
 
   const announce = useCallback(
     (action: CanvasAnnouncement) => {
@@ -99,29 +131,31 @@ export function useCanvasController(
     [t],
   );
 
-  const syncFlags = useCallback(() => {
-    setFlags({ canUndo: historyRef.current.canUndo, canRedo: historyRef.current.canRedo });
-  }, []);
-
   const flush = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    const before = baselineRef.current;
     const next = latestRef.current;
     void (async () => {
       try {
-        await saveCanvasStep(
+        const result = await saveCanvasStep(
           {
             save: (input) => save.mutateAsync({ id: boardId, input }),
             reload: () => live.refetch(),
             onConflict: () => {
+              resetRequestedRef.current = true;
+              historyRef.current.clear();
+              setFlags({ canUndo: false, canRedo: false });
               toast({ tone: 'warning', title: t('dreamCanvas.conflict') });
             },
           },
+          before,
           next,
           revisionRef.current,
         );
+        if (result === 'saved') baselineRef.current = next;
       } catch (error) {
         notifyError(error, t('dreamCanvas.layoutFailed'));
       }
@@ -131,6 +165,7 @@ export function useCanvasController(
   const schedulePersist = useCallback(
     (next: readonly DreamBoardItem[]) => {
       latestRef.current = next;
+      if (diffLayout(baselineRef.current, next).length === 0) return;
       if (timerRef.current !== null) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => {
         flush();
@@ -138,6 +173,52 @@ export function useCanvasController(
     },
     [flush],
   );
+  const persistRef = useRef(schedulePersist);
+  persistRef.current = schedulePersist;
+
+  useEffect(() => {
+    if (board === null) return;
+    const incoming = board.items;
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      for (const item of incoming) knownIdsRef.current.add(item.id);
+      reanchor(incoming);
+      return;
+    }
+    const fresh = incoming.filter((item) => !knownIdsRef.current.has(item.id));
+    for (const item of incoming) knownIdsRef.current.add(item.id);
+    const echo = sameLayout(itemsRef.current, incoming);
+    if (echo && fresh.length === 0 && !resetRequestedRef.current) {
+      baselineRef.current = incoming;
+      return;
+    }
+    resetRequestedRef.current = false;
+    reanchor(incoming);
+    if (fresh.length === 0 || readOnly) return;
+    const center = viewCenter(viewportRef.current, transformRef.current);
+    const freshIds = new Set(fresh.map((item) => item.id));
+    let top = incoming.reduce(
+      (highest, item) => (freshIds.has(item.id) ? highest : Math.max(highest, item.z)),
+      0,
+    );
+    const placed = incoming.map((item) => {
+      if (!freshIds.has(item.id)) return item;
+      top = Math.max(item.z, top + 1);
+      return {
+        ...item,
+        ...clampGeometry({
+          ...centeredGeometry(item, center),
+          width: item.width,
+          height: item.height,
+          rotation: item.rotation,
+          z: top,
+        }),
+      };
+    });
+    itemsRef.current = placed;
+    setItems(placed);
+    persistRef.current(placed);
+  }, [board, readOnly, reanchor]);
 
   const apply = useCallback(
     (next: readonly DreamBoardItem[], action: CanvasAnnouncement) => {
@@ -333,6 +414,10 @@ export function useCanvasController(
     setTransform((current) => ({ ...current, pan }));
   }, []);
 
+  const setViewport = useCallback((size: { readonly width: number; readonly height: number }) => {
+    viewportRef.current = { width: size.width, height: size.height };
+  }, []);
+
   const clearSelection = useCallback(() => {
     selectedRef.current = [];
     setSelectedIds([]);
@@ -360,6 +445,7 @@ export function useCanvasController(
     redo,
     setZoom,
     setPan,
+    setViewport,
     announce,
   };
 }

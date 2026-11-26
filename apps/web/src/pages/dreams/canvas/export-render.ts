@@ -1,6 +1,6 @@
-import type { DreamCredit, DreamLicense } from '@cupula/contracts';
+import type { DreamBoardDetail, DreamCredit, DreamLicense } from '@cupula/contracts';
 import { LIMITS } from '@cupula/contracts';
-import type { ItemBounds } from './canvas-geometry.ts';
+import { boundsOf, type ItemBounds, type LayoutNode } from './canvas-geometry.ts';
 
 export type WallpaperRatio = '16:9' | '9:16';
 
@@ -75,6 +75,25 @@ export interface ExportCredits {
   readonly file: string | null;
 }
 
+export function intersectsRect(bounds: ItemBounds, rect: ExportRect): boolean {
+  return (
+    bounds.x < rect.x + rect.width &&
+    rect.x < bounds.x + bounds.width &&
+    bounds.y < rect.y + rect.height &&
+    rect.y < bounds.y + bounds.height
+  );
+}
+
+export function itemsInRect<T extends LayoutNode>(
+  items: readonly T[],
+  rect: ExportRect,
+): readonly T[] {
+  return items.filter((item) => {
+    const bounds = boundsOf([item]);
+    return bounds !== null && intersectsRect(bounds, rect);
+  });
+}
+
 export function exportCredits(
   items: readonly { readonly credit: DreamCredit | null }[],
   max = 3,
@@ -86,6 +105,21 @@ export function exportCredits(
   const text = `Imagens: ${shown.join(', ')}${extra > 0 ? ` +${String(extra)}` : ''}`;
   const file = extra > 0 ? ['Imagens do Quadro dos Sonhos', '', ...unique, ''].join('\n') : null;
   return { text, file };
+}
+
+export function boardCredits(
+  board: Pick<DreamBoardDetail, 'items' | 'dreams'>,
+  rect: ExportRect,
+): ExportCredits {
+  const dreams = new Map(board.dreams.map((dream) => [dream.id, dream]));
+  const credits = itemsInRect(board.items, rect).flatMap((item) => {
+    if (item.kind === 'image') return [{ credit: item.credit }];
+    if (item.kind === 'dream') {
+      return [{ credit: dreams.get(item.dreamId)?.credit ?? null }];
+    }
+    return [];
+  });
+  return exportCredits(credits);
 }
 
 export function boardExportConfig(bounds: ItemBounds | null): ExportConfig | null {

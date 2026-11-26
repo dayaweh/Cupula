@@ -309,10 +309,12 @@ test.describe('Quadro dos Sonhos', () => {
       const initial = geometryOf(await boardOf(page, boardId), (item) =>
         item['kind'] === 'dream' ? item['dreamId'] === dreamId : false,
       );
-      expect(initial).toMatchObject({ x: 0, y: 0, width: 240, height: 180, rotation: 0 });
+      expect(initial).toMatchObject({ width: 240, height: 180, rotation: 0 });
 
       const surface = region.locator('div[aria-hidden="true"]').first();
-      await surface.click({ position: { x: 100, y: 70 } });
+      await surface.click({
+        position: { x: initial.x + initial.width / 2, y: initial.y + initial.height / 2 },
+      });
       const toolbar = page.getByRole('toolbar', { name: 'Ações do item selecionado' });
       await expect(toolbar).toBeVisible();
       await expect(toolbar.getByRole('button', { name: 'Abrir' })).toBeVisible();
@@ -332,7 +334,7 @@ test.describe('Quadro dos Sonhos', () => {
             item['kind'] === 'dream' ? item['dreamId'] === dreamId : false,
           ),
         )
-        .toMatchObject({ x: 10, y: 0, width: 265, height: 198, rotation: 8 });
+        .toMatchObject({ x: initial.x + 10, y: initial.y, width: 265, height: 198, rotation: 8 });
 
       for (let step = 0; step < 11; step += 1) await page.keyboard.press('Control+z');
       await expect(live).toHaveText('Desfeito');
@@ -342,7 +344,7 @@ test.describe('Quadro dos Sonhos', () => {
             item['kind'] === 'dream' ? item['dreamId'] === dreamId : false,
           ),
         )
-        .toMatchObject({ x: 0, y: 0, width: 240, height: 180, rotation: 0 });
+        .toMatchObject({ x: initial.x, y: initial.y, width: 240, height: 180, rotation: 0 });
 
       for (let step = 0; step < 11; step += 1) await page.keyboard.press('Control+Shift+z');
       await expect(live).toHaveText('Refeito');
@@ -352,17 +354,24 @@ test.describe('Quadro dos Sonhos', () => {
             item['kind'] === 'dream' ? item['dreamId'] === dreamId : false,
           ),
         )
-        .toMatchObject({ x: 10, y: 0, width: 265, height: 198, rotation: 8 });
+        .toMatchObject({ x: initial.x + 10, y: initial.y, width: 265, height: 198, rotation: 8 });
 
       await page.reload();
       await waitCanvas(page);
       const afterReload = geometryOf(await boardOf(page, boardId), (item) =>
         item['kind'] === 'dream' ? item['dreamId'] === dreamId : false,
       );
-      expect(afterReload).toMatchObject({ x: 10, y: 0, width: 265, height: 198, rotation: 8 });
+      expect(afterReload).toMatchObject({
+        x: initial.x + 10,
+        y: initial.y,
+        width: 265,
+        height: 198,
+        rotation: 8,
+      });
     });
 
     await test.step('acrescenta a frase solta e a vê no mosaico', async () => {
+      const region = await waitCanvas(page);
       await page.getByRole('button', { name: 'Adicionar frase' }).click();
       const dialog = page.getByRole('dialog', { name: 'Adicionar frase' });
       await expect(dialog).toBeVisible();
@@ -371,8 +380,30 @@ test.describe('Quadro dos Sonhos', () => {
       await dialog.getByRole('button', { name: 'Adicionar', exact: true }).click();
       await expect(toast(page, 'Frase adicionada ao quadro')).toBeVisible();
 
+      const surface = region.locator('div[aria-hidden="true"]').first();
+      const viewport = await surface.evaluate((element) => ({
+        width: element.clientWidth,
+        height: element.clientHeight,
+      }));
+      await expect
+        .poll(async () => {
+          const current = geometryOf(
+            await boardOf(page, boardId),
+            (item) => item['kind'] === 'text',
+          );
+          return { x: current.x + current.width / 2, y: current.y + current.height / 2 };
+        })
+        .toEqual({
+          x: Math.round(viewport.width / 2),
+          y: Math.round(viewport.height / 2),
+        });
+
       const board = await boardOf(page, boardId);
       const text = geometryOf(board, (item) => item['kind'] === 'text');
+      const textRecord = boardItems(board).find((item) => item['kind'] === 'text');
+      if (textRecord === undefined) throw new Error('A frase não entrou no quadro.');
+      const topZ = Math.max(...boardItems(board).map((item) => Number(item['z'])));
+      expect(Number(textRecord['z'])).toBe(topZ);
       looseTextId = text.id;
       await saveGeometry(page, boardId, [
         {
@@ -579,6 +610,9 @@ test.describe('Quadro dos Sonhos', () => {
 
     await test.step('marca como realizado com foto e "como foi", e leva de volta', async () => {
       const day = localDayInput();
+      const beforeRealize = geometryOf(await boardOf(page, boardId), (item) =>
+        item['kind'] === 'dream' ? item['dreamId'] === dreamId : false,
+      );
       await page
         .getByRole('region', { name: 'Sugestão de realizado' })
         .getByRole('button', { name: 'Marcar' })
@@ -626,7 +660,13 @@ test.describe('Quadro dos Sonhos', () => {
       const restored = geometryOf(await boardOf(page, boardId), (item) =>
         item['kind'] === 'dream' ? item['dreamId'] === dreamId : false,
       );
-      expect(restored).toMatchObject({ x: 10, y: 0, width: 265, height: 198, rotation: 8 });
+      expect(restored).toMatchObject({
+        x: beforeRealize.x,
+        y: beforeRealize.y,
+        width: 265,
+        height: 198,
+        rotation: 8,
+      });
     });
 
     await test.step('traz Sintra de Viagens e vê a sugestão ao visitar o lugar', async () => {
@@ -761,16 +801,16 @@ test.describe('Quadro dos Sonhos', () => {
       await apiPatch(page, '/api/v1/settings', { dreams: { revisit: 'off' } });
     });
 
-    await test.step('exporta o papel de parede 9:16 com o crédito no rodapé', async () => {
+    await test.step('exporta com o crédito no rodapé e baixa o papel de parede 9:16', async () => {
       await openBoard(page, boardId, 'livre');
       await page.getByRole('button', { name: 'Exportar' }).click();
       const dialog = page.getByRole('dialog', { name: 'Exportar o quadro' });
       await expect(dialog).toBeVisible();
+      const preview = dialog.getByLabel('Prévia', { exact: true });
+      await expect(preview).toContainText(`Imagens: ${OPENVERSE_CREATOR} (CC BY 4.0)`);
       await dialog.getByRole('radio', { name: 'Papel de parede', exact: true }).check();
       await dialog.getByRole('radio', { name: '9:16' }).check();
       await expect(dialog).toContainText('2160 × 3840');
-      const preview = dialog.getByLabel('Prévia', { exact: true });
-      await expect(preview).toContainText(`Imagens: ${OPENVERSE_CREATOR} (CC BY 4.0)`);
 
       const [download] = await Promise.all([
         page.waitForEvent('download'),

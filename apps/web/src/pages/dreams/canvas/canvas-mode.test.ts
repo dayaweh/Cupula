@@ -1,7 +1,14 @@
 import { t } from '@cupula/i18n';
 import { describe, expect, it } from 'vitest';
 import { canvasAnnouncement } from './canvas-announce.ts';
-import { canEditRole, readOnlyMode, wheelZoom } from './canvas-mode.ts';
+import {
+  canEditRole,
+  pinchTransform,
+  readOnlyMode,
+  touchCenter,
+  touchDistance,
+  wheelZoom,
+} from './canvas-mode.ts';
 
 describe('celular na área livre', () => {
   it('é só leitura em 360 px e com ponteiro grosso', () => {
@@ -32,6 +39,54 @@ describe('zoom com Ctrl e roda', () => {
     expect(wheelZoom(1, 100)).toBe(0.75);
     expect(wheelZoom(0.25, 100)).toBe(0.25);
     expect(wheelZoom(4, -100)).toBe(4);
+  });
+});
+
+describe('gesto de dois dedos', () => {
+  it('mede a distância e o meio entre os dedos', () => {
+    expect(touchDistance({ clientX: 100, clientY: 100 }, { clientX: 200, clientY: 100 })).toBe(100);
+    expect(touchDistance({ clientX: 0, clientY: 0 }, { clientX: 30, clientY: 40 })).toBe(50);
+    expect(touchCenter({ clientX: 100, clientY: 100 }, { clientX: 200, clientY: 200 })).toEqual({
+      x: 150,
+      y: 150,
+    });
+  });
+
+  it('anda com os dois dedos sem mudar o zoom', () => {
+    const start = {
+      zoom: 1,
+      pan: { x: 0, y: 0 },
+      center: { x: 150, y: 100 },
+      distance: 100,
+    };
+    expect(pinchTransform(start, { x: 200, y: 100 }, 100)).toEqual({
+      zoom: 1,
+      pan: { x: 50, y: 0 },
+    });
+  });
+
+  it('aproxima mantendo o ponto do meio parado', () => {
+    const start = {
+      zoom: 1,
+      pan: { x: 50, y: 0 },
+      center: { x: 150, y: 100 },
+      distance: 100,
+    };
+    expect(pinchTransform(start, { x: 150, y: 100 }, 200)).toEqual({
+      zoom: 2,
+      pan: { x: -50, y: -100 },
+    });
+  });
+
+  it('prende a pinça entre 25% e 400%', () => {
+    const start = {
+      zoom: 1,
+      pan: { x: 0, y: 0 },
+      center: { x: 0, y: 0 },
+      distance: 100,
+    };
+    expect(pinchTransform(start, { x: 0, y: 0 }, 10).zoom).toBe(0.25);
+    expect(pinchTransform(start, { x: 0, y: 0 }, 1_000).zoom).toBe(4);
   });
 });
 

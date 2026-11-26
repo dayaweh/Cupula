@@ -18,8 +18,14 @@ import {
   zoomOut,
 } from './canvas-geometry.ts';
 import { CanvasItem } from './canvas-item.tsx';
-import { useCanvasKeyboard } from './canvas-keyboard.ts';
-import { wheelZoom } from './canvas-mode.ts';
+import { isEditableTarget, useCanvasKeyboard } from './canvas-keyboard.ts';
+import {
+  pinchTransform,
+  touchCenter,
+  touchDistance,
+  wheelZoom,
+  type PinchStart,
+} from './canvas-mode.ts';
 import { paletteForTheme } from './canvas-colors.ts';
 import { CanvasToolbar } from './canvas-toolbar.tsx';
 
@@ -63,6 +69,39 @@ function useShiftHeld(): boolean {
   return held;
 }
 
+function useSpaceHeld(): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.repeat) return;
+      const active = document.activeElement;
+      if (
+        isEditableTarget(event.target) ||
+        (active instanceof HTMLElement && (active.tagName === 'BUTTON' || active.tagName === 'A'))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setHeld(true);
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.code === 'Space') setHeld(false);
+    };
+    const blur = () => {
+      setHeld(false);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
+  return held;
+}
+
 export interface BoardCanvasProps {
   readonly board: DreamBoardDetail;
   readonly controller: CanvasController;
@@ -83,12 +122,20 @@ export default function BoardCanvas({
   const [panelDreamId, setPanelDreamId] = useState<string | null>(null);
   const viewport = useViewportSize(containerRef);
   const shift = useShiftHeld();
+  const spaceHeld = useSpaceHeld();
+  const gestureRef = useRef<PinchStart | null>(null);
   const readOnly = controller.readOnly;
+  const panning = spaceHeld && !readOnly;
+  const locked = readOnly || panning;
   const { zoom, pan } = controller.transform;
   const items = controller.items;
   const palette = useMemo(() => paletteForTheme(theme.resolved), [theme.resolved]);
 
   useCanvasKeyboard(controller);
+
+  useEffect(() => {
+    controller.setViewport?.(viewport);
+  }, [controller, viewport]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -101,6 +148,52 @@ export default function BoardCanvas({
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       element.removeEventListener('wheel', onWheel);
+    };
+  }, [controller]);
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (element === null) return;
+    const begin = (event: TouchEvent) => {
+      if (event.touches.length !== 2) {
+        gestureRef.current = null;
+        return;
+      }
+      const first = event.touches[0];
+      const second = event.touches[1];
+      if (first === undefined || second === undefined) return;
+      event.stopPropagation();
+      gestureRef.current = {
+        zoom: controller.transform.zoom,
+        pan: controller.transform.pan,
+        center: touchCenter(first, second),
+        distance: touchDistance(first, second),
+      };
+    };
+    const move = (event: TouchEvent) => {
+      const start = gestureRef.current;
+      if (start === null || event.touches.length !== 2) return;
+      const first = event.touches[0];
+      const second = event.touches[1];
+      if (first === undefined || second === undefined) return;
+      event.stopPropagation();
+      event.preventDefault();
+      const next = pinchTransform(start, touchCenter(first, second), touchDistance(first, second));
+      controller.setZoom(next.zoom);
+      controller.setPan(next.pan);
+    };
+    const end = () => {
+      gestureRef.current = null;
+    };
+    element.addEventListener('touchstart', begin, { capture: true });
+    element.addEventListener('touchmove', move, { capture: true, passive: false });
+    element.addEventListener('touchend', end);
+    element.addEventListener('touchcancel', end);
+    return () => {
+      element.removeEventListener('touchstart', begin, { capture: true });
+      element.removeEventListener('touchmove', move, { capture: true });
+      element.removeEventListener('touchend', end);
+      element.removeEventListener('touchcancel', end);
     };
   }, [controller]);
 
@@ -174,7 +267,7 @@ export default function BoardCanvas({
               y={pan.y}
               scaleX={zoom}
               scaleY={zoom}
-              draggable={readOnly}
+              draggable={readOnly || panning}
               onDragEnd={(event) => {
                 controller.setPan({ x: event.target.x(), y: event.target.y() });
               }}
@@ -195,7 +288,7 @@ export default function BoardCanvas({
                     }
                     palette={palette}
                     selected={controller.selectedIds.includes(item.id)}
-                    readOnly={readOnly}
+                    readOnly={locked}
                     onSelect={(id, additive) => {
                       controller.select(id, additive);
                     }}
@@ -206,7 +299,7 @@ export default function BoardCanvas({
                   />
                 ))}
               </Layer>
-              {readOnly ? null : (
+              {locked ? null : (
                 <Layer>
                   <Transformer
                     ref={transformerRef}
@@ -273,7 +366,7 @@ export default function BoardCanvas({
             </p>
           ) : null}
 
-          {!readOnly && primary !== null ? (
+          {!readOnly && !panning && primary !== null ? (
             <CanvasToolbar
               hasDream={primary.kind === 'dream'}
               position={toolbarPosition(primary, zoom, pan)}

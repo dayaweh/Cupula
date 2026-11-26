@@ -13,8 +13,8 @@ import { useRef, useState } from 'react';
 import type { ItemBounds } from './canvas-geometry.ts';
 import type { ExportRequest, ExportRect, WallpaperRatio } from './export-render.ts';
 import {
+  boardCredits,
   boardExportConfig,
-  exportCredits,
   moveCrop,
   resizeCrop,
   wallpaperConfig,
@@ -61,10 +61,7 @@ export function ExportDialog({
   const activeCrop = crop ?? wallpaperCrop(ratio, area);
   const wallpaper = wallpaperConfig(activeCrop, ratio);
   const size = mode === 'board' ? boardConfig : wallpaper;
-  const credits = exportCredits([
-    ...board.items.flatMap((item) => (item.kind === 'image' ? [{ credit: item.credit }] : [])),
-    ...board.dreams.flatMap((dream) => [{ credit: dream.credit }]),
-  ]);
+  const credits = boardCredits(board, size === null ? area : size.rect);
 
   const changeRatio = (next: WallpaperRatio) => {
     setRatio(next);

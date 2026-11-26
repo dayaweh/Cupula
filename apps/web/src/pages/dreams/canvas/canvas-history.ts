@@ -1,4 +1,4 @@
-﻿import type { DreamBoardItem, DreamLayoutInput } from '@cupula/contracts';
+import type { DreamBoardItem, DreamLayoutInput } from '@cupula/contracts';
 import { LIMITS } from '@cupula/contracts';
 import { isApiError } from '../../../api/client.ts';
 
@@ -84,6 +84,40 @@ export function layoutPayload(
   };
 }
 
+function sameGeometry(left: DreamBoardItem, right: DreamBoardItem): boolean {
+  return (
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height &&
+    left.rotation === right.rotation &&
+    left.z === right.z
+  );
+}
+
+export function diffLayout(
+  before: readonly DreamBoardItem[],
+  after: readonly DreamBoardItem[],
+): DreamBoardItem[] {
+  const previous = new Map(before.map((item) => [item.id, item]));
+  return after.filter((item) => {
+    const prior = previous.get(item.id);
+    return prior === undefined || !sameGeometry(prior, item);
+  });
+}
+
+export function sameLayout(
+  left: readonly DreamBoardItem[],
+  right: readonly DreamBoardItem[],
+): boolean {
+  if (left.length !== right.length) return false;
+  const byId = new Map(left.map((item) => [item.id, item]));
+  return right.every((item) => {
+    const other = byId.get(item.id);
+    return other !== undefined && sameGeometry(other, item);
+  });
+}
+
 export interface CanvasStepDeps {
   save(input: DreamLayoutInput): Promise<unknown>;
   reload(): Promise<unknown>;
@@ -92,11 +126,14 @@ export interface CanvasStepDeps {
 
 export async function saveCanvasStep(
   deps: CanvasStepDeps,
-  items: readonly DreamBoardItem[],
+  before: readonly DreamBoardItem[],
+  after: readonly DreamBoardItem[],
   layoutRevision: number,
-): Promise<'saved' | 'reloaded'> {
+): Promise<'saved' | 'reloaded' | 'unchanged'> {
+  const changed = diffLayout(before, after);
+  if (changed.length === 0) return 'unchanged';
   try {
-    await deps.save(layoutPayload(items, layoutRevision));
+    await deps.save(layoutPayload(changed, layoutRevision));
     return 'saved';
   } catch (error) {
     if (isApiError(error) && error.status === 409) {

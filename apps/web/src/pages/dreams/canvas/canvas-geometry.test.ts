@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   boundsOf,
+  centeredGeometry,
   clampGeometry,
   clampZoom,
   fitPan,
@@ -13,6 +14,7 @@ import {
   snapRotation,
   toolbarPosition,
   transformGeometry,
+  viewCenter,
   zoomIn,
   zoomOut,
 } from './canvas-geometry.ts';
@@ -139,5 +141,31 @@ describe('posições em espaço de tela', () => {
       height: 200,
     });
     expect(boundsOf([])).toBeNull();
+  });
+});
+
+describe('item novo no centro da vista', () => {
+  it('acha o centro do mundo visível com pan e zoom', () => {
+    expect(viewCenter({ width: 1_280, height: 700 }, { zoom: 1, pan: { x: 0, y: 0 } })).toEqual({
+      x: 640,
+      y: 350,
+    });
+    expect(viewCenter({ width: 1_280, height: 700 }, { zoom: 2, pan: { x: 100, y: -50 } })).toEqual(
+      {
+        x: 270,
+        y: 200,
+      },
+    );
+  });
+
+  it('centraliza o item novo e mantém o tamanho do servidor', () => {
+    expect(centeredGeometry({ width: 240, height: 180 }, { x: 640, y: 350 })).toEqual({
+      x: 520,
+      y: 260,
+    });
+    expect(centeredGeometry({ width: 265, height: 199 }, { x: 270, y: 200 })).toEqual({
+      x: 138,
+      y: 101,
+    });
   });
 });
