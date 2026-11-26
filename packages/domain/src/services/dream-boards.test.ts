@@ -227,6 +227,49 @@ describe('DreamBoardsService', () => {
     expect(listed.find((board) => board.id === second.id)?.isMain).toBe(true);
   });
 
+  it('reordena os quadros do escopo e desfaz a ordem', () => {
+    const main = fixture.boards.ensureMain(fixture.ctx);
+    const second = fixture.boards.create(fixture.ctx, { name: 'Família', background: 'paper' });
+    const third = fixture.boards.create(fixture.ctx, { name: 'Trabalho', background: 'paper' });
+
+    fixture.boards.reorder(fixture.ctx, [third.id, main.id, second.id]);
+    expect(fixture.boards.list(fixture.ctx, {}).items.map((board) => board.id)).toEqual([
+      third.id,
+      main.id,
+      second.id,
+    ]);
+
+    const entry = fixture.activity.list(fixture.ctx, {
+      limit: 10,
+      entityType: 'dream_board_edit',
+    }).items[0];
+    expect(entry?.action).toBe('update');
+    expect(entry?.undoable).toBe(true);
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+    expect(fixture.boards.list(fixture.ctx, {}).items.map((board) => board.id)).toEqual([
+      main.id,
+      second.id,
+      third.id,
+    ]);
+  });
+
+  it('recusa ordem que mistura escopos e quadro inexistente', () => {
+    const main = fixture.boards.ensureMain(fixture.ctx);
+    const cupolaId = seedCupola(fixture.ctx, [{ ctx: fixture.ctx, role: 'owner' }]);
+    const shared = fixture.boards.create(fixture.ctx, {
+      name: 'Casa',
+      cupolaId,
+      background: 'paper',
+    });
+    expect(() => {
+      fixture.boards.reorder(fixture.ctx, [main.id, shared.id]);
+    }).toThrow(ValidationError);
+    expect(() => {
+      fixture.boards.reorder(fixture.ctx, [newId()]);
+    }).toThrow(NotFoundError);
+    expect(fixture.boards.list(fixture.ctx, {}).items[0]?.id).toBe(main.id);
+  });
+
   it('promove o mais antigo ao apagar o principal', () => {
     const main = fixture.boards.ensureMain(fixture.ctx);
     const second = fixture.boards.create(fixture.ctx, { name: 'Família', background: 'paper' });

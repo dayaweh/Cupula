@@ -448,6 +448,52 @@ describe('layout e mosaico', () => {
   });
 });
 
+describe('ordem dos quadros', () => {
+  it('grava a ordem inteira do escopo e recusa ordem que mistura escopos', async () => {
+    harness = await openHarness();
+    const main = await call(current().app, `${API}/dreams/boards`, {
+      cookie: current().cookie,
+    });
+    const mainId = text(record(((await readJson(main)).items as unknown[])[0]).id);
+    const family = await createBoard({ name: 'Família' });
+    const work = await createBoard({ name: 'Trabalho' });
+
+    const reordered = await call(current().app, `${API}/dreams/boards/order`, {
+      cookie: current().cookie,
+      method: 'PUT',
+      json: { ids: [text(work.id), mainId, text(family.id)] },
+    });
+    expect(reordered.status).toBe(200);
+    expect(await readJson(reordered)).toEqual({ ok: true });
+
+    const list = await call(current().app, `${API}/dreams/boards`, { cookie: current().cookie });
+    const items = ((await readJson(list)).items as unknown[]).map(record);
+    expect(items.map((board) => board.id)).toEqual([text(work.id), mainId, text(family.id)]);
+
+    const cupola = await call(current().app, `${API}/cupolas`, {
+      cookie: current().cookie,
+      json: { name: 'Casa' },
+    });
+    expect(cupola.status).toBe(201);
+    const cupolaId = text((await readJson(cupola)).id);
+    const shared = await createBoard({ name: 'Casa', cupolaId });
+    const mixed = await call(current().app, `${API}/dreams/boards/order`, {
+      cookie: current().cookie,
+      method: 'PUT',
+      json: { ids: [mainId, text(shared.id)] },
+    });
+    expect(mixed.status).toBe(400);
+    expect(await readError(mixed)).toMatchObject({ code: 'validation_error' });
+
+    const missing = await call(current().app, `${API}/dreams/boards/order`, {
+      cookie: current().cookie,
+      method: 'PUT',
+      json: { ids: ['01234567-89ab-7def-8123-456789abcdef'] },
+    });
+    expect(missing.status).toBe(404);
+  });
+});
+
 describe('fundo do quadro', () => {
   it('troca entre os prontos e exige o par de arquivos no fundo com imagem', async () => {
     harness = await openHarness();

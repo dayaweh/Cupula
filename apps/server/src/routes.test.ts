@@ -815,6 +815,7 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['post', '/dreams/{id}/links/{linkId}/dismiss'],
   ['get', '/dreams/boards'],
   ['post', '/dreams/boards'],
+  ['put', '/dreams/boards/order'],
   ['get', '/dreams/boards/{id}'],
   ['patch', '/dreams/boards/{id}'],
   ['delete', '/dreams/boards/{id}'],

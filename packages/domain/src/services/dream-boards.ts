@@ -168,6 +168,7 @@ export interface DreamBoardsService {
     baseRevision: number,
     patch: Omit<DreamBoardUpdateInput, 'baseRevision'>,
   ): DreamBoardDetail;
+  reorder(ctx: Ctx, ids: readonly string[]): void;
   remove(ctx: Ctx, id: string): void;
   setMain(ctx: Ctx, id: string): DreamBoardDetail;
   setBackground(ctx: Ctx, id: string, input: DreamBoardBackgroundInput): DreamBoardDetail;
@@ -612,6 +613,40 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
             insert(false);
           }
           return detailOf(ctx, liveBoard(id));
+        },
+      );
+    },
+
+    reorder(ctx, ids) {
+      const rows = ids.map((id) => requireBoard(db, ctx, id, 'editor').row);
+      const first = rows[0];
+      if (first === undefined) {
+        return;
+      }
+      for (const row of rows) {
+        if (row.cupolaId !== first.cupolaId || row.userId !== first.userId) {
+          throw new ValidationError('A ordem mistura escopos.');
+        }
+      }
+      core.mutate(
+        ctx,
+        {
+          action: 'update',
+          entityType: BOARD_EDIT_TYPE,
+          entityId: ctx.userId,
+          summary: 'Ordem dos quadros alterada',
+          snapshot: () => boardEditSnapshot(db, ctx.userId),
+        },
+        () => {
+          const now = ctx.now();
+          rows.forEach((row, position) => {
+            if (row.position !== position) {
+              db.update(dreamBoards)
+                .set({ position, revision: row.revision + 1, ...touch(now) })
+                .where(eq(dreamBoards.id, row.id))
+                .run();
+            }
+          });
         },
       );
     },
@@ -1125,13 +1160,32 @@ function extractCredit(credit: unknown, key: string): string | null {
 
 function boardEditSnapshot(db: CupulaDatabase, boardId: string): JsonObject {
   const row = db.select().from(dreamBoards).where(eq(dreamBoards.id, boardId)).get();
-  const fileIds =
-    row === undefined
-      ? []
-      : [row.backgroundFileId, row.backgroundThumbFileId].filter((id): id is string => id !== null);
+  if (row === undefined) {
+    const positions = db
+      .select({
+        id: dreamBoards.id,
+        position: dreamBoards.position,
+        revision: dreamBoards.revision,
+      })
+      .from(dreamBoards)
+      .where(and(eq(dreamBoards.userId, boardId), isNull(dreamBoards.deletedAt)))
+      .orderBy(asc(dreamBoards.position), asc(dreamBoards.id))
+      .all();
+    return {
+      kind: 'order',
+      positions: positions.map((entry) => ({
+        id: entry.id,
+        position: entry.position,
+        revision: entry.revision,
+      })),
+    };
+  }
+  const fileIds = [row.backgroundFileId, row.backgroundThumbFileId].filter(
+    (id): id is string => id !== null,
+  );
   return {
     kind: 'board',
-    board: row === undefined ? null : toJsonObject(row),
+    board: toJsonObject(row),
     files:
       fileIds.length === 0
         ? []
@@ -1203,6 +1257,22 @@ function boardEditUndo(core: Core): UndoHandler {
       return boardEditSnapshot(db, boardId);
     },
     restore(db, userId, boardId, snapshot, now) {
+      if (snapshot.kind === 'order') {
+        for (const entry of readSnapshotObjects(snapshot.positions)) {
+          if (typeof entry.id !== 'string') {
+            continue;
+          }
+          db.update(dreamBoards)
+            .set({
+              position: typeof entry.position === 'number' ? entry.position : 0,
+              revision: typeof entry.revision === 'number' ? entry.revision : 1,
+              updatedAt: now,
+            })
+            .where(eq(dreamBoards.id, entry.id))
+            .run();
+        }
+        return;
+      }
       const row = snapshot.board;
       if (row === null || row === undefined || typeof row !== 'object') {
         return;

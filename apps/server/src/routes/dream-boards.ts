@@ -10,6 +10,7 @@ import {
   dreamBoardItemUpdateInputSchema,
   dreamBoardListQuerySchema,
   dreamBoardListSchema,
+  dreamBoardOrderInputSchema,
   dreamBoardParamsSchema,
   dreamBoardUpdateInputSchema,
   dreamLayoutInputSchema,
@@ -41,6 +42,15 @@ const boardCreate = createRoute({
   summary: 'Cria o quadro no escopo pessoal ou da cúpula',
   request: { body: jsonBody(dreamBoardCreateInputSchema) },
   responses: { 201: jsonContent(dreamBoardDetailSchema, 'Quadro criado.'), default: errorResponse },
+});
+
+const boardOrder = createRoute({
+  method: 'put',
+  path: '/api/v1/dreams/boards/order',
+  tags,
+  summary: 'Grava a ordem inteira dos quadros do escopo numa transação',
+  request: { body: jsonBody(dreamBoardOrderInputSchema) },
+  responses: { 200: jsonContent(okSchema, 'Ordem gravada.'), default: errorResponse },
 });
 
 const boardGet = createRoute({
@@ -182,6 +192,10 @@ export function registerDreamBoardRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(boardCreate, (c) =>
     c.json(vault.services.dreamBoards.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
+  app.openapi(boardOrder, (c) => {
+    vault.services.dreamBoards.reorder(ctxOf(c, vault), c.req.valid('json').ids);
+    return c.json(OK, 200);
+  });
   app.openapi(boardGet, (c) =>
     c.json(vault.services.dreamBoards.get(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
