@@ -268,9 +268,9 @@ describe('cliente de Quadros: fundo', () => {
     const api = setup();
     const board = api.ensureMainDreamBoard();
 
-    const lavanda = await setDreamBoardBackground(board.id, { background: 'lavender' });
-    expect(lavanda.background).toBe('lavender');
-    expect(lavanda.backgroundImage).toBeNull();
+    const noite = await setDreamBoardBackground(board.id, { background: 'night' });
+    expect(noite.background).toBe('night');
+    expect(noite.backgroundImage).toBeNull();
 
     const fileId = api.id();
     const thumbFileId = api.id();

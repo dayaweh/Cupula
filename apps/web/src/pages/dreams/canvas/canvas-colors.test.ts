@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { meanLuminanceOf, readCanvasPalette, veilAlpha } from './canvas-colors.ts';
 
 const TOKENS: Record<string, string> = {
-  '--paper': 'oklch(96.6% 0.013 85)',
-  '--surface': 'oklch(99.2% 0.006 88)',
-  '--surface-2': 'oklch(96.2% 0.012 85)',
-  '--line': 'oklch(90.5% 0.015 82)',
-  '--ink': 'oklch(26% 0.016 60)',
-  '--ink-2': 'oklch(42% 0.016 65)',
-  '--ink-3': 'oklch(49% 0.016 70)',
-  '--area-dreams-soft': 'oklch(93.5% 0.028 300)',
-  '--area-dreams-mid': 'oklch(66% 0.065 300)',
-  '--area-dreams-deep': 'oklch(42% 0.075 300)',
-  '--area-dreams-wash': 'oklch(93.5% 0.032 300)',
+  '--paper': 'token-paper',
+  '--surface': 'token-surface',
+  '--surface-2': 'token-surface-2',
+  '--line': 'token-line',
+  '--ink': 'token-ink',
+  '--ink-2': 'token-ink-2',
+  '--ink-3': 'token-ink-3',
+  '--area-dreams-soft': 'token-area-soft',
+  '--area-dreams-mid': 'token-area-mid',
+  '--area-dreams-deep': 'token-area-deep',
+  '--area-dreams-wash': 'token-area-wash',
   '--font-display': "'Fraunces', Georgia, serif",
   '--font-sans': "'Figtree', system-ui, sans-serif",
 };
@@ -26,11 +26,11 @@ function fakeStyle(values: Record<string, string>) {
 describe('cores do quadro lidas das variáveis CSS', () => {
   it('lê os tokens da área e da tinta', () => {
     const palette = readCanvasPalette(fakeStyle(TOKENS));
-    expect(palette.paper).toBe('oklch(96.6% 0.013 85)');
-    expect(palette.ink).toBe('oklch(26% 0.016 60)');
-    expect(palette.areaSoft).toBe('oklch(93.5% 0.028 300)');
-    expect(palette.areaMid).toBe('oklch(66% 0.065 300)');
-    expect(palette.wash).toBe('oklch(93.5% 0.032 300)');
+    expect(palette.paper).toBe('token-paper');
+    expect(palette.ink).toBe('token-ink');
+    expect(palette.areaSoft).toBe('token-area-soft');
+    expect(palette.areaMid).toBe('token-area-mid');
+    expect(palette.wash).toBe('token-area-wash');
   });
 
   it('usa as fontes do app quando o token falta', () => {

@@ -303,8 +303,9 @@ describe('configurações', () => {
     const user = userEvent.setup();
     renderApp('/configuracoes');
     const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(11);
+    expect(within(nav).getAllByRole('link')).toHaveLength(12);
     expect(within(nav).getByRole('link', { name: 'Recursos online' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Quadro dos Sonhos' })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Aparência' })).toHaveAttribute(
       'aria-current',
       'page',

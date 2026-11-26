@@ -189,11 +189,13 @@ describe('cliente de Imagens: Openverse', () => {
 
   it('lê o cabeçalho do repasse quando a imagem cai para resolução menor', async () => {
     const original = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new Response(new Uint8Array([1, 2, 3]), {
-        status: 200,
-        headers: { 'content-type': 'image/png', 'X-Dream-Image-Full-Size': '0' },
-      })) as typeof fetch;
+    globalThis.fetch = () =>
+      Promise.resolve(
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'content-type': 'image/png', 'X-Dream-Image-Full-Size': '0' },
+        }),
+      );
     try {
       const download = await downloadDreamImage('/api/v1/dreams/openverse/x/image');
 
@@ -206,11 +208,13 @@ describe('cliente de Imagens: Openverse', () => {
 
   it('trata o repasse sem o cabeçalho como imagem no tamanho cheio', async () => {
     const original = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new Response(new Uint8Array([1, 2, 3]), {
-        status: 200,
-        headers: { 'content-type': 'image/png' },
-      })) as typeof fetch;
+    globalThis.fetch = () =>
+      Promise.resolve(
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        }),
+      );
     try {
       const download = await downloadDreamImage('/api/v1/files/foto');
 
