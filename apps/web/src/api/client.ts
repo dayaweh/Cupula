@@ -81,7 +81,6 @@ function buildUrl(path: string, query: RequestOptions<unknown>['query']): string
   return `${API_PREFIX}${path}${search ? `?${search}` : ''}`;
 }
 
-/** `Retry-After` em segundos (a forma que o servidor usa) ou data HTTP. */
 function parseRetryAfter(header: string | null, now: number): number | undefined {
   if (header === null) return undefined;
   const text = header.trim();

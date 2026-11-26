@@ -1142,7 +1142,6 @@ export function createGoogleSyncPullService(
       const request = {
         calendarId: calendar.googleCalendarId,
         accessToken: run.accessToken ?? '',
-        // O Google exige os mesmos parâmetros na completa e na incremental com `syncToken`.
         syncToken: complete ? null : calendar.syncToken,
         pageToken,
         maxResults: GOOGLE_LIMITS.remotePageSize,

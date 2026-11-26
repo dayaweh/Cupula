@@ -19,10 +19,6 @@ const HIGH_START = 0x80;
 const HIGH_END = 0x9f;
 const BYTE_MASK = 0xff;
 
-/**
- * Bytes de 0x80 a 0x9F que o Windows-1252 difere do Latin-1 (o resto é igual). `null`
- * significa "mesmo caractere do Latin-1" (o que inclui os bytes indefinidos da tabela).
- */
 const WINDOWS_1252_HIGH: readonly (string | null)[] = [
   '€',
   null,
@@ -110,7 +106,6 @@ export function decodeTextFile(bytes: Uint8Array, options: DecodeTextFileOptions
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(body);
   } catch {
-    // Extrato brasileiro fora do UTF-8: a tabela do Windows-1252 cobre todo byte sem perder conteúdo.
     return decodeWindows1252(body);
   }
 }

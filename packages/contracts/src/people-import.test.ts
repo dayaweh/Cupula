@@ -23,7 +23,7 @@ import {
 
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
 const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
-const TOKEN = 'abcDEF123_-xyzABC'; // scan-secrets: allow (token de prévia fictício)
+const TOKEN = 'abcDEF123_-xyzABC'; // scan-secrets: allow
 
 const row = {
   line: 2,

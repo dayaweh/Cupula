@@ -19,10 +19,6 @@ export function coreColumns() {
 
 export const notDeletedSql: SQL = sql`"deleted_at" is null`;
 
-/**
- * DDL não aceita parâmetros: os valores entram literais, sempre de listas constantes deste
- * pacote, e o formato é conferido aqui.
- */
 export function enumCheck(name: string, columnName: string, values: readonly string[]) {
   for (const value of values) {
     if (!/^[a-z][a-z_]*$/.test(value)) {

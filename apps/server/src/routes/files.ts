@@ -15,7 +15,6 @@ import { errorResponse, jsonContent, OK } from '../http.ts';
 const tags = ['files'];
 const FILE_FIELD = 'file';
 export const USER_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
-/** O visualizador de PDF do Chrome precisa da moldura sem `sandbox`; a CSP da resposta mantém o sandbox sem `allow-scripts`. */
 export const PDF_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'self'";
 const PDF_MIME = 'application/pdf';
 
@@ -79,7 +78,6 @@ const deleteRoute = createRoute({
   responses: { 200: jsonContent(okSchema, 'Arquivo excluído.'), default: errorResponse },
 });
 
-/** RFC 5987: tudo que não é `attr-char` vai em percentual sobre UTF-8. */
 function encodeRfc5987(value: string): string {
   return encodeURIComponent(value).replace(
     /['()*]/g,
@@ -155,7 +153,6 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
     if (uploads.length !== 1 || !(file instanceof File)) {
       throw new ValidationError('Envie exatamente um arquivo no campo "file".');
     }
-    // `Object.fromEntries` cria propriedade própria para `__proto__`; um objeto literal a descartaria.
     const fields: Record<string, unknown> = Object.fromEntries(
       [...form.entries()].filter(([name]) => name !== FILE_FIELD),
     );

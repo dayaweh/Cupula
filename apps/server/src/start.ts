@@ -51,7 +51,7 @@ export function startServer(options: StartServerOptions = {}): void {
     scheduler: { autoStart: true },
     google: {
       clientId: googleCredentials.clientId,
-      clientSecret: googleCredentials.clientSecret, // scan-secrets: allow (identificador, não é valor)
+      clientSecret: googleCredentials.clientSecret, // scan-secrets: allow
       redirectUri: googleRedirectUri(port),
     },
     ...(options.external === undefined ? {} : { external: options.external }),

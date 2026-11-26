@@ -571,7 +571,6 @@ describe('lançamentos', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
 
     const bytes = new Uint8Array(await response.clone().arrayBuffer());
-    // UTF-8 com BOM (a decodificação de `text()` descarta o BOM; os bytes não).
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const body = await response.text();
     expect(body.startsWith('Data;Descrição;Categoria;Conta;Tipo;Valor;Situação;Nota\r\n')).toBe(

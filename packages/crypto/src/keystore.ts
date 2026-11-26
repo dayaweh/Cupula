@@ -174,8 +174,6 @@ async function deriveKek(password: string, salt: Buffer, params: KdfParams): Pro
   const passwordBytes = Buffer.from(password, 'utf8');
   try {
     return await hashRaw(passwordBytes, {
-      // Os enums do pacote não existem em tempo de execução (o objeto exportado é vazio); o número
-      // literal é o único jeito de fixar algoritmo e versão.
       // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
       algorithm: ARGON2ID,
       // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment

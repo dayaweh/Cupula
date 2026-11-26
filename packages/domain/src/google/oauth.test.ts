@@ -36,7 +36,7 @@ async function exchange(verifier = VERIFIER): Promise<TokenSet> {
     codeVerifier: verifier,
     redirectUri: FAKE_GOOGLE_REDIRECT_URI,
     clientId: FAKE_GOOGLE_CLIENT_ID,
-    clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+    clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     endpoints: fake.endpoints,
     now: () => fake.now(),
   });
@@ -116,7 +116,7 @@ describe('exchangeCode (2.2, passo 4)', () => {
         codeVerifier: OTHER_VERIFIER,
         redirectUri: FAKE_GOOGLE_REDIRECT_URI,
         clientId: FAKE_GOOGLE_CLIENT_ID,
-        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
         endpoints: fake.endpoints,
       }),
     ).rejects.toMatchObject({ code: 'revoked', status: 400 });
@@ -130,7 +130,7 @@ describe('exchangeCode (2.2, passo 4)', () => {
         codeVerifier: VERIFIER,
         redirectUri: 'http://127.0.0.1:4318/api/v1/integrations/google/callback',
         clientId: FAKE_GOOGLE_CLIENT_ID,
-        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
         endpoints: fake.endpoints,
       }),
     ).rejects.toMatchObject({ code: 'invalid_request', status: 400 });
@@ -143,7 +143,7 @@ describe('exchangeCode (2.2, passo 4)', () => {
         codeVerifier: VERIFIER,
         redirectUri: FAKE_GOOGLE_REDIRECT_URI,
         clientId: FAKE_GOOGLE_CLIENT_ID,
-        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
         endpoints: fake.endpoints,
       }),
     ).rejects.toMatchObject({ code: 'revoked' });
@@ -157,7 +157,7 @@ describe('exchangeCode (2.2, passo 4)', () => {
         codeVerifier: 'curto',
         redirectUri: FAKE_GOOGLE_REDIRECT_URI,
         clientId: FAKE_GOOGLE_CLIENT_ID,
-        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
         endpoints: fake.endpoints,
       }),
     ).rejects.toBeInstanceOf(ValidationError);
@@ -182,7 +182,7 @@ describe('exchangeCode (2.2, passo 4)', () => {
         codeVerifier: VERIFIER,
         redirectUri: FAKE_GOOGLE_REDIRECT_URI,
         clientId: FAKE_GOOGLE_CLIENT_ID,
-        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
         endpoints: fake.endpoints,
         fetch: oversized,
       }),
@@ -194,7 +194,7 @@ describe('exchangeCode (2.2, passo 4)', () => {
         codeVerifier: VERIFIER,
         redirectUri: FAKE_GOOGLE_REDIRECT_URI,
         clientId: FAKE_GOOGLE_CLIENT_ID,
-        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
         endpoints: fake.endpoints,
         fetch: withControl,
       }),
@@ -211,7 +211,7 @@ describe('refreshAccessToken (2.3 e 4.3)', () => {
     const refreshed = await refreshAccessToken({
       refreshToken: first.refreshToken,
       clientId: FAKE_GOOGLE_CLIENT_ID,
-      clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+      clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
       endpoints: fake.endpoints,
       now: () => fake.now(),
     });
@@ -227,7 +227,7 @@ describe('refreshAccessToken (2.3 e 4.3)', () => {
       refreshAccessToken({
         refreshToken: first.refreshToken ?? '',
         clientId: FAKE_GOOGLE_CLIENT_ID,
-        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
         endpoints: fake.endpoints,
       }),
     ).rejects.toMatchObject({ code: 'revoked', status: 400 });

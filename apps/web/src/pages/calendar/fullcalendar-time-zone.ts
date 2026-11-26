@@ -1,10 +1,5 @@
 import { createPlugin, type PluginDef } from '@fullcalendar/core';
 
-/**
- * O FullCalendar 6 só conhece `local` e `UTC`; um nome IANA passa pelo `DateEnv` como UTC. O
- * gancho `namedTimeZonedImpl` é a via oficial da biblioteca, aqui sobre o `Intl` do navegador.
- */
-
 const WALL_CLOCK_PARTS = {
   year: 'numeric',
   month: '2-digit',

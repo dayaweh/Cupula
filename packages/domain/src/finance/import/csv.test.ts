@@ -232,7 +232,6 @@ describe('importação CSV: applyMapping', () => {
   });
 
   it('conta zero na coluna do par débito/crédito como célula vazia', () => {
-    // Extrato bancário escreve `0,00` na coluna que não se aplica (2.9); zero não é valor.
     const parsed = parseCsv(
       lines(
         'Data;Histórico;Débito;Crédito',

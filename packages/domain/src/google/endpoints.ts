@@ -9,7 +9,7 @@ export interface GoogleEndpoints {
 
 export const GOOGLE_ENDPOINTS: GoogleEndpoints = Object.freeze({
   auth: 'https://accounts.google.com/o/oauth2/v2/auth',
-  token: 'https://oauth2.googleapis.com/token', // scan-secrets: allow (URL pública do endpoint)
+  token: 'https://oauth2.googleapis.com/token', // scan-secrets: allow
   revoke: 'https://oauth2.googleapis.com/revoke',
   api: 'https://www.googleapis.com/calendar/v3',
 });

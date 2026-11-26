@@ -77,7 +77,7 @@ beforeEach(async () => {
     tokensKey: TOKENS_KEY,
     redirectUri: FAKE_GOOGLE_REDIRECT_URI,
     clientId: FAKE_GOOGLE_CLIENT_ID,
-    clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (fixture do servidor falso)
+    clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     endpoints: fake.endpoints,
   });
 });

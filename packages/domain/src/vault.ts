@@ -1749,8 +1749,8 @@ export class Vault {
     const clientId = trimmedOrNull(
       google === undefined ? process.env.GOOGLE_CLIENT_ID : google.clientId,
     );
-    const clientSecret /* scan-secrets: allow (identificador) */ = trimmedOrNull(
-      google === undefined ? process.env.GOOGLE_CLIENT_SECRET : google.clientSecret, // scan-secrets: allow (identificador, não é valor)
+    const clientSecret /* scan-secrets: allow */ = trimmedOrNull(
+      google === undefined ? process.env.GOOGLE_CLIENT_SECRET : google.clientSecret, // scan-secrets: allow
     );
     return {
       tokensKey,

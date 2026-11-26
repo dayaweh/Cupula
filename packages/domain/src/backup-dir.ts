@@ -8,7 +8,6 @@ const INVALID_MESSAGE =
 
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 const WINDOWS_DRIVE_ROOT = /^[A-Za-z]:[\\/]/;
-// Regras de nome do Windows: caracteres proibidos e nomes de dispositivo (valem com extensão).
 const WINDOWS_FORBIDDEN = /[<>:"|?*]/;
 const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
 

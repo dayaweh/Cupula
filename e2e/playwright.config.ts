@@ -147,7 +147,7 @@ export default defineConfig({
         CUPULA_E2E: '1',
         CUPULA_GOOGLE_TEST_ENDPOINTS: `http://127.0.0.1:${String(GOOGLE_FAKE_PORT)}`,
         GOOGLE_CLIENT_ID: 'test-client-id',
-        GOOGLE_CLIENT_SECRET: 'test-client-secret', // scan-secrets: allow (valor fictício do falso)
+        GOOGLE_CLIENT_SECRET: 'test-client-secret', // scan-secrets: allow
       },
     },
     {
@@ -162,7 +162,7 @@ export default defineConfig({
         CUPULA_PORT: String(NOTES_VISUAL_PORT),
         CUPULA_DATA_DIR: visualDataDir,
         GOOGLE_CLIENT_ID: ' ',
-        GOOGLE_CLIENT_SECRET: ' ', // scan-secrets: allow (espaço, valor nenhum)
+        GOOGLE_CLIENT_SECRET: ' ',
       },
     },
     {
@@ -179,7 +179,7 @@ export default defineConfig({
         CUPULA_E2E: '1',
         CUPULA_GOOGLE_TEST_ENDPOINTS: `http://127.0.0.1:${String(INTEGRACOES_VISUAL_FAKE_PORT)}`,
         GOOGLE_CLIENT_ID: 'test-client-id',
-        GOOGLE_CLIENT_SECRET: 'test-client-secret', // scan-secrets: allow (valor fictício do falso)
+        GOOGLE_CLIENT_SECRET: 'test-client-secret', // scan-secrets: allow
       },
     },
     {
@@ -194,7 +194,7 @@ export default defineConfig({
         CUPULA_PORT: String(INTEGRACOES_SEM_CREDENCIAL_PORT),
         CUPULA_DATA_DIR: integracoesSemCredencialDataDir,
         GOOGLE_CLIENT_ID: ' ',
-        GOOGLE_CLIENT_SECRET: ' ', // scan-secrets: allow (espaço, valor nenhum)
+        GOOGLE_CLIENT_SECRET: ' ',
       },
     },
   ],

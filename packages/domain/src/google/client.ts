@@ -79,7 +79,6 @@ export interface RemoteCalendar {
   readonly timeZone: string | null;
 }
 
-/** Página de `events.list`; `nextSyncToken` só vem na última (2.5). */
 export interface RemoteEventPage {
   readonly items: readonly RemoteEvent[];
   readonly nextPageToken: string | null;
@@ -645,7 +644,6 @@ export function createGoogleCalendarClient(
         accessToken: input.accessToken,
         signal: input.signal,
         attempt: input.attempt,
-        // `410` só fala do `syncToken` quando há um; a busca por `iCalUID`, não (REV-3-04).
         goneMeansDeleted: syncToken === null,
       });
       return toEventPage(json);

@@ -148,7 +148,7 @@ async function seedAccount(): Promise<void> {
     code_verifier: verifier,
     redirect_uri: FAKE_GOOGLE_REDIRECT_URI,
     client_id: FAKE_GOOGLE_CLIENT_ID,
-    client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (valor fictício do servidor falso)
+    client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
   });
   const response = await fetch(fake.endpoints.token, {
     method: 'POST',

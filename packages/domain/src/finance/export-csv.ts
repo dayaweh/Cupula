@@ -29,7 +29,6 @@ const STATUS_LABELS: Readonly<Record<FinanceStatus, string>> = {
   planned: 'Previsto',
 };
 
-/** Caracteres que abrem fórmula no Excel/LibreOffice; tab e CR também são recusados (2.9). */
 const DANGEROUS_FIRST = new Set(['=', '+', '-', '@', '\t', '\r']);
 
 /** O Excel só reconhece número sem `R$`: sinal, milhar com ponto e decimal com vírgula. */
@@ -59,7 +58,6 @@ function quoteCell(value: string): string {
   return value;
 }
 
-/** Célula de texto do usuário: neutraliza fórmula e depois aplica as aspas do RFC 4180. */
 function textCell(value: string): string {
   const first = value.charAt(0);
   const guarded = DANGEROUS_FIRST.has(first) ? `'${value}` : value;

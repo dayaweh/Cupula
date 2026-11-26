@@ -40,7 +40,6 @@ export class RequestValidationError extends Error {
 
 const MAX_REPORTED_FIELDS = 20;
 const SAFE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-// As mensagens padrão do Zod vêm em inglês e ecoam o valor enviado; só as dos contratos passam.
 const ZOD_DEFAULT_MESSAGE = /^(Invalid|Too big|Too small|Unrecognized|Expected|Required)/;
 
 const GENERIC_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
@@ -129,7 +128,6 @@ export function createErrorHandler(logger: Logger) {
       return envelope(error.status, error.code, error.message);
     }
     if (error instanceof HTTPException) {
-      // O Hono lança isto para corpo JSON malformado e tipo de mídia não aceito.
       if (error.status === 400) {
         return envelope(400, 'validation_error', 'O corpo da requisição não é um JSON válido.');
       }

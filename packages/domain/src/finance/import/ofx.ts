@@ -74,7 +74,6 @@ function sanitizeOfx(text: string): string {
     }
 
     if (text.startsWith('<!', next)) {
-      // Declaração: o `>` só fecha fora do subconjunto interno `[ ... ]`.
       let cursor = next + 2;
       let depth = 0;
       while (cursor < text.length) {

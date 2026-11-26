@@ -746,7 +746,6 @@ function escapeCodeBlockHtml(content: string): string {
   return content.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-// O `encodeURIComponent` deixa `!'()*` sem escapar; a RFC 3986 exige o escape.
 function percentEncodeChar(char: string): string {
   return encodeURIComponent(char)
     .replaceAll('!', '%21')

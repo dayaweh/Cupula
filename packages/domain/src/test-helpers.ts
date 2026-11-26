@@ -9,7 +9,6 @@ import type { Ctx } from './ctx.ts';
 import { createCupula } from './vault.ts';
 import type { SessionGrant, Vault } from './vault.ts';
 
-/** Só para testes: o mínimo que o Argon2 aceita. */
 export const TEST_KDF: KdfParams = { memoryKiB: 8, iterations: 1, parallelism: 1 };
 export const PASSWORD = 'senha mestra de teste';
 export const START = 1_800_000_000_000;

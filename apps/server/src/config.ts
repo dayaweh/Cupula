@@ -8,7 +8,6 @@ export const LOOPBACK_HOST = '127.0.0.1';
 export const CANONICAL_HOSTNAME = 'cupula.localhost';
 export const LEGACY_HOSTNAMES: readonly string[] = ['127.0.0.1', 'localhost'];
 
-/** `cupula.localhost:<porta>`, sem a porta quando é a padrão do http (o navegador a omite). */
 export function canonicalHost(port: number): string {
   return port === 80 ? CANONICAL_HOSTNAME : `${CANONICAL_HOSTNAME}:${port}`;
 }

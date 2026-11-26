@@ -134,7 +134,6 @@ export interface LocalEventInput {
 export interface RemoteBodyOptions {
   readonly iCalUID?: string | undefined;
   readonly cancelledExceptions?: readonly number[] | undefined;
-  /** Série que virou evento único: envia `recurrence: []` para limpar no Google. */
   readonly clearRecurrence?: boolean | undefined;
   readonly extendedProperties?: Readonly<Record<string, string>> | undefined;
 }
@@ -756,7 +755,6 @@ function padded(value: number, size = 2): string {
   return String(value).padStart(size, '0');
 }
 
-/** `dateTime` RFC 3339 com o offset do fuso do evento (o Google aceita e o instante manda). */
 export function formatGoogleDateTime(
   instant: number,
   timeZone: string,
@@ -801,7 +799,6 @@ function eventTimes(
   };
 }
 
-/** Só os campos modelados vão no `PATCH`; `attendees`, `conferenceData` e `attachments` o Google preserva. */
 export function toRemoteEventBody(
   input: LocalEventInput,
   options: RemoteBodyOptions = {},

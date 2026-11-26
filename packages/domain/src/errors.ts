@@ -85,7 +85,6 @@ function readCode(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Violação de índice único do SQLite, direta ou embrulhada pelo Drizzle. */
 export function isUniqueViolation(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {

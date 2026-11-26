@@ -9,7 +9,6 @@ const SUBKEY_INFO: Record<SubkeyPurpose, string> = {
   db: 'cupula/db/v1',
   files: 'cupula/files/v1',
   backup: 'cupula/backup/v1',
-  // O `info` de cada subchave é formato gravado: mudá-lo tornaria ilegíveis os tokens já guardados.
   tokens: 'cupula/tokens/v1',
 };
 

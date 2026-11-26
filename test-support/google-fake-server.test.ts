@@ -12,12 +12,6 @@ import {
 import type { GoogleFakeServer } from './google-fake-server.ts';
 import type { FakeEventInput } from './google-fake-server.ts';
 
-/**
- * Contrato executável do servidor falso (fase 3, 6.9). Cada teste aqui é o que as pistas B, C e F
- * podem assumir: OAuth com PKCE conferido, `syncToken`/`410`/`412`/`409 duplicate` injetáveis e
- * `updated` saindo do relógio injetado. Nenhuma requisição sai de 127.0.0.1.
- */
-
 const VERIFIER = 'v'.repeat(43);
 const OTHER_VERIFIER = 'w'.repeat(43);
 const CALENDAR = 'cal-1';
@@ -84,7 +78,7 @@ async function connect(): Promise<Connected> {
     code_verifier: VERIFIER,
     redirect_uri: FAKE_GOOGLE_REDIRECT_URI,
     client_id: FAKE_GOOGLE_CLIENT_ID,
-    client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (constante do servidor falso)
+    client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
   });
   expect(response.status).toBe(200);
   const body = await json(response);
@@ -183,7 +177,7 @@ describe('servidor falso: OAuth com PKCE', () => {
       code_verifier: VERIFIER,
       redirect_uri: FAKE_GOOGLE_REDIRECT_URI,
       client_id: FAKE_GOOGLE_CLIENT_ID,
-      client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (constante do servidor falso)
+      client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     });
     expect(response.status).toBe(200);
     expect(await json(response)).toMatchObject({
@@ -207,7 +201,7 @@ describe('servidor falso: OAuth com PKCE', () => {
       code_verifier: OTHER_VERIFIER,
       redirect_uri: FAKE_GOOGLE_REDIRECT_URI,
       client_id: FAKE_GOOGLE_CLIENT_ID,
-      client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (constante do servidor falso)
+      client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     });
     expect(response.status).toBe(400);
     expect(await json(response)).toMatchObject({ error: 'invalid_grant' });
@@ -221,7 +215,7 @@ describe('servidor falso: OAuth com PKCE', () => {
       code_verifier: VERIFIER,
       redirect_uri: 'http://127.0.0.1:4317/outro-caminho',
       client_id: FAKE_GOOGLE_CLIENT_ID,
-      client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (constante do servidor falso)
+      client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     });
     expect(response.status).toBe(400);
     expect(await json(response)).toMatchObject({ error: 'redirect_uri_mismatch' });
@@ -235,7 +229,7 @@ describe('servidor falso: OAuth com PKCE', () => {
       code_verifier: VERIFIER,
       redirect_uri: FAKE_GOOGLE_REDIRECT_URI,
       client_id: FAKE_GOOGLE_CLIENT_ID,
-      client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (constante do servidor falso)
+      client_secret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     };
     expect((await exchangeToken(params)).status).toBe(200);
     const repetido = await exchangeToken(params);

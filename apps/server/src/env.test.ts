@@ -68,19 +68,19 @@ describe('loadProjectEnv', () => {
 describe('credenciais do Google (fase 3, 2.2)', () => {
   it('sem as variáveis, o app sobe com as duas nulas', () => {
     expect(googleCredentialsFromEnv({})).toEqual({ clientId: null, clientSecret: null });
-    expect(
-      googleCredentialsFromEnv({ GOOGLE_CLIENT_ID: '   ', GOOGLE_CLIENT_SECRET: '' }), // scan-secrets: allow (identificador, não é valor)
-    ).toEqual({ clientId: null, clientSecret: null });
+    expect(googleCredentialsFromEnv({ GOOGLE_CLIENT_ID: '   ', GOOGLE_CLIENT_SECRET: '' })).toEqual(
+      { clientId: null, clientSecret: null },
+    );
   });
 
   it('lê as duas com trim, sem inventar a que falta', () => {
     const env = {
       GOOGLE_CLIENT_ID: '  cliente-de-teste.apps.googleusercontent.com  ',
-      GOOGLE_CLIENT_SECRET: '  segredo-ficticio  ', // scan-secrets: allow (valor fictício de teste)
+      GOOGLE_CLIENT_SECRET: '  segredo-ficticio  ',
     };
     expect(googleCredentialsFromEnv(env)).toEqual({
       clientId: 'cliente-de-teste.apps.googleusercontent.com',
-      clientSecret: 'segredo-ficticio', // scan-secrets: allow (valor fictício de teste)
+      clientSecret: 'segredo-ficticio', // scan-secrets: allow
     });
     expect(
       googleCredentialsFromEnv({ GOOGLE_CLIENT_ID: 'cliente-de-teste' }).clientSecret,

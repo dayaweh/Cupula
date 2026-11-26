@@ -170,7 +170,6 @@ export async function backupRemovalRefusal(
   }
   let real: string;
   try {
-    // No Windows o `lstat` também acusa junção como ligação simbólica.
     const info = await lstat(dir);
     if (info.isSymbolicLink()) {
       return 'link';

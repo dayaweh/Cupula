@@ -37,7 +37,6 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
-    // A CSP só aceita fontes e imagens da própria origem (font-src 'self'):
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 500,
   },

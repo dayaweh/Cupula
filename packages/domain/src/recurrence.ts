@@ -288,7 +288,6 @@ function ruleCannotMatch(parts: RuleParts): boolean {
       return true;
     }
   }
-  // Em MONTHLY o ordinal de `BYDAY` é do mês; em YEARLY é do ano, onde `53MO` existe.
   if (parts.freq === 'MONTHLY' && parts.byDay.length > 0) {
     const feasibleWeekday = parts.byDay.some(
       (part) => part.ordinal === null || Math.abs(part.ordinal) <= 5,

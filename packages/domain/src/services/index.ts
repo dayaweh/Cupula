@@ -325,7 +325,7 @@ function googleAccountsOptions(google: GoogleServiceOptions | undefined): Google
     tokensKey: google.tokensKey,
     redirectUri: google.redirectUri,
     clientId: google.clientId ?? null,
-    clientSecret: google.clientSecret ?? null, // scan-secrets: allow (identificador, não é valor)
+    clientSecret: google.clientSecret ?? null, // scan-secrets: allow
     endpoints,
   };
 }
@@ -349,9 +349,9 @@ export function createServices(
   const googleMotor = createGoogleMotor(core, {
     tokensKey: accountsOptions.tokensKey,
     ...(accountsOptions.clientId === null ? {} : { clientId: accountsOptions.clientId }),
-    ...(accountsOptions.clientSecret === null // scan-secrets: allow (identificador, não é valor)
+    ...(accountsOptions.clientSecret === null
       ? {}
-      : { clientSecret: accountsOptions.clientSecret }), // scan-secrets: allow (identificador, não é valor)
+      : { clientSecret: accountsOptions.clientSecret }), // scan-secrets: allow
     endpoints,
     ...(google?.fetch === undefined ? {} : { fetch: google.fetch }),
     logger: core.logger,

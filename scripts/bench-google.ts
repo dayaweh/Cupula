@@ -162,7 +162,7 @@ async function openBench(): Promise<Bench> {
     testKdf: TEST_KDF,
     google: {
       clientId: FAKE_GOOGLE_CLIENT_ID,
-      clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (valor fictício do falso)
+      clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
       redirectUri: REDIRECT_URI,
     },
   });

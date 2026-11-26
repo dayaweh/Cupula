@@ -7,7 +7,6 @@ export const name = 'acesso';
 export const description =
   'primeiro acesso pela tela (senha fraca recusada, cofre criado) e ciclo sair/entrar';
 
-// O Chrome registra toda resposta 4xx como erro de console, inclusive o 401 da senha errada.
 export const allowedConsoleErrors = ['status of 401'];
 
 export async function run({ page, state, api, apiExpect }) {

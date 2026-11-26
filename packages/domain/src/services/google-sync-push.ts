@@ -128,7 +128,6 @@ function instanceSuffix(instant: number, allDay: boolean, timeZone: string): str
   return allDay ? formatDay(instant, timeZone).replaceAll('-', '') : compactUtc(instant);
 }
 
-/** O Google nomeia a instância como `"<masterId>_<originalStart>"`. */
 function instanceIdOf(seriesId: string, instant: number, allDay: boolean, zone: string): string {
   return `${seriesId}_${instanceSuffix(instant, allDay, zone)}`;
 }
@@ -991,7 +990,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         throw error;
       }
       if (error.status === 404 || error.status === 410 || (synthesized && error.status === 400)) {
-        // O `410` de item no Google é "não existe mais", não "syncToken expirou".
         return autonomous();
       }
       if (error.status === 412) {

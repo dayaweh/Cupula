@@ -1,147 +1,15 @@
-/**
- * Servidor falso do Google — contrato da fase 3 (`docs/contratos/fase-3.md`, seção 6.9).
- *
- * Um único servidor HTTP em `127.0.0.1` que implementa **só** o subconjunto do Google que a
- * Cúpula usa: OAuth 2.0 (authorize/token/revoke, com PKCE S256 conferido de verdade) e Calendar v3
- * (calendarList; events list/insert/patch/delete/instances/move). Sem rede externa, sem
- * dependência nova (`node:http`) e determinístico: o relógio é injetado e nenhuma resposta depende
- * do relógio real. Nenhum teste chama o Google de verdade.
- *
- * Este arquivo é contrato para as pistas B, C e F. Mudança nele é avisada a todos (seção 9.7).
- *
- * ## Como subir e derrubar
- *
- * ```ts
- * import { startGoogleFakeServer } from '../../../test-support/google-fake-server.ts';
- *
- * const fake = await startGoogleFakeServer();                  // porta 0, escolhida pelo SO
- * const e2e = await startGoogleFakeServer({ port: 4452 });    // e2e: porta fixa (6.9)
- * fake.url;       // http://127.0.0.1:<porta>
- * fake.endpoints; // { auth, token, revoke, api } já apontando para o falso
- * await fake.close();
- * ```
- *
- * `fake.endpoints` tem o formato de `GoogleEndpoints` (contrato 4.1). A URL pública é sempre
- * `127.0.0.1` (nunca `localhost`, nunca outro host): o servidor recusa `redirect_uri` que não seja
- * loopback, para servir a testes de OAuth sem nenhuma chance de redirecionar para fora.
- *
- * ## OAuth de mentira, PKCE de verdade
- *
- * - `GET  /o/oauth2/v2/auth` — valida `client_id`, `response_type=code`, `redirect_uri` loopback,
- *   `code_challenge` e `code_challenge_method=S256`, e responde `302` para o `redirect_uri` com
- *   `code` + `state`.
- * - `POST /token` — `grant_type=authorization_code` (confere `code`, `code_verifier` S256,
- *   `redirect_uri` e `client_id`) ou `grant_type=refresh_token`. Recusa verifier que não casa com
- *   o challenge (`400 invalid_grant`), que é o que prova que o fluxo usa PKCE e não só o parâmetro.
- * - `POST /revoke?token=…` — `200` para token conhecido, `400 invalid_token` caso contrário; revoga
- *   todos os tokens (comportamento documentado do Google).
- *
- * Tokens são fixos e falsos: `test-access-1`, `test-refresh-1` (as constantes abaixo). O primeiro
- * `authorization_code` devolve `test-refresh-1`; reconectar devolve `test-refresh-2`, etc.
- *
- * Para pular o navegador num teste de domínio:
- *
- * ```ts
- * const code = fake.authorize({ codeVerifier, redirectUri }); // registra o par PKCE e devolve code
- * ```
- *
- * ## Fixtures
- *
- * ```ts
- * const cal = fake.addCalendar({ id: 'primary@exemplo.com', primary: true });
- * const evento = fake.addEvent(cal.id, {
- *   summary: 'Reunião',
- *   start: { dateTime: '2026-11-16T09:00:00-03:00', timeZone: 'America/Sao_Paulo' },
- *   end: { dateTime: '2026-11-16T10:00:00-03:00', timeZone: 'America/Sao_Paulo' },
- * });
- * fake.addSeries(cal.id, { summary: 'Diária', start: ..., end: ..., recurrence: ['RRULE:FREQ=DAILY'] });
- * fake.addException(cal.id, serie.id, { originalStartTime: { dateTime: '2026-11-17T09:00:00-03:00' } });
- * fake.deleteEvent(cal.id, evento.id);
- * ```
- *
- * `addException` cria a exceção/instância com id no formato do Google
- * (`<idDaSérie>_<originalStart em UTC>`, ex.: `evt_1_20261116T120000Z`), que é o id que o envio
- * usa em `PATCH`. `status` padrão da exceção é `cancelled`; para uma ocorrência alterada, passe
- * `status: 'confirmed'` com `start`/`end`. O falso **não expande RRULE**: `/instances` devolve as
- * exceções/instâncias criadas por fixture (o espelho de série da pista B5 monta as ocorrências
- * assim).
- *
- * ## Falhas injetáveis
- *
- * ```ts
- * fake.failNext({ status: 403, reason: 'rateLimitExceeded' }); // próxima requisição
- * fake.failNext({ status: 500, times: 2 });                    // duas seguidas
- * fake.failNext({ status: 200, body: 'x'.repeat(2 * 1024 * 1024) }); // corpo hostil (S21)
- * fake.failNext({ status: 403, reason: 'insufficientPermissions', pathIncludes: '/events' });
- * fake.delay(120);                                             // atrasa a próxima requisição
- * fake.expireSyncToken(calendarId);                            // próximo syncToken → 410
- * fake.expireAccessToken();                                    // próximo Bearer → 401
- * fake.setAccessTokenTtl(1_000);                               // expiração curta, no relógio injetado
- * fake.invalidateRefreshToken();                               // próximo refresh → 400 invalid_grant
- * fake.setConsent('denied');                                   // authorize volta error=access_denied
- * fake.failNext({ status: 400, reason: 'invalid_grant', pathIncludes: '/token' }); // erro OAuth
- * ```
- *
- * Erros do Calendar saem no formato do Google (`{ error: { code, message, errors: [{ reason }] } }`);
- * erros do OAuth saem como `{ error, error_description }`.
- *
- * ## Estado e relógio
- *
- * ```ts
- * fake.requests;                 // log de todas as requisições (método, caminho, query, headers, corpo cru)
- * fake.countRequests({ method: 'POST', pathIncludes: '/events' });
- * fake.listCalendars();          // cópias das fixtures
- * fake.listEvents(calendarId);   // eventos vivos (sem tombstones)
- * fake.getEvent(calendarId, id); // null quando não existe ou foi apagado
- * fake.getTokens();              // { access: ['test-access-1'], refresh: ['test-refresh-1'] }
- * fake.revokedTokens;            // tokens que passaram pelo /revoke
- * fake.now(); fake.setNow(ms); fake.advance(ms); // relógio injetado
- * fake.reset(); fake.clearRequests();            // zera fixtures/log entre cenários
- * fake.codeChallenge(verifier);  // BASE64URL(SHA256(code_verifier)), sem padding
- * ```
- *
- * O relógio começa em `FAKE_GOOGLE_DEFAULT_NOW` e **avança `tickMs` (1 s por padrão) a cada
- * mutação**; `updated`/`created` saem sempre dele, nunca de `Date.now()`. `created` é congelado na
- * criação e `updated` muda a cada `PATCH`/`DELETE`. `setNow` fixa a base e `advance` move o relógio
- * (usado no teste de "vence o mais recente"). `tickMs: 0` deixa o relógio parado.
- *
- * ## Regras do falso que os testes podem assumir
- *
- * - `syncToken` = `sync.<geração>.<revisão>`; só vale para o calendário da URL. `410` quando a
- *   geração muda (`expireSyncToken`), quando o token é malformado ou de outra geração.
- * - `etag` = `"r<revisão>"`; `If-Match` divergente → `412`; `If-Match: *` é aceito se o recurso
- *   existe; `PATCH` sem `If-Match` também é aceito (como no Google, o cabeçalho não é documentado).
- * - `PATCH` é mescla rasa: campo enviado substitui o valor inteiro (objetos e arrays incluídos);
- *   campo não enviado permanece — `attendees`, `conferenceData` e `attachments` sobrevivem.
- * - `POST /events` com `iCalUID` repetido → `409 duplicate`; `events.list?iCalUID=` acha o evento.
- * - `updated` e `etag` são determinísticos; não há `Date.now()` no caminho de resposta.
- * - Paginação por `maxResults` (padrão 250, teto 2 500); `nextSyncToken` **só na última página**.
- * - Parâmetros congelados: a sincronização incremental precisa repetir `showDeleted`, `eventTypes`
- *   e `maxResults` da primeira; divergência → `400` (regra do contrato 2.5). `timeMin`, `timeMax`,
- *   `orderBy`, `updatedMin`, `q` e `iCalUID` junto de `syncToken` → `400`.
- * - `singleEvents=true` → `400`: o falso não expande regra (a expansão é do domínio, ADR 0009).
- * - Item apagado ou `status='cancelled'` volta na listagem só com `id`, `status` e, quando a
- *   fixture pedir, `recurringEventId` + `originalStartTime` (regra de 6.9).
- */
-
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-/** Relógio inicial do falso: 16/11/2026 12:00 UTC. */
 export const FAKE_GOOGLE_DEFAULT_NOW = Date.UTC(2026, 10, 16, 12, 0, 0);
-/** Cliente OAuth de fixture (Desktop app de mentira). */
 export const FAKE_GOOGLE_CLIENT_ID = 'test-client-id';
-export const FAKE_GOOGLE_CLIENT_SECRET = 'test-client-secret'; // scan-secrets: allow (valor fictício só do servidor falso)
-/** Escopos que a Cúpula pede (contrato 2.1), na ordem do pedido. */
+export const FAKE_GOOGLE_CLIENT_SECRET = 'test-client-secret'; // scan-secrets: allow
 export const FAKE_GOOGLE_SCOPES =
   'https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/calendar.calendarlist.readonly';
-/** Primeiro access token emitido. */
 export const FAKE_GOOGLE_ACCESS_TOKEN = 'test-access-1';
-/** Primeiro refresh token emitido. */
 export const FAKE_GOOGLE_REFRESH_TOKEN = 'test-refresh-1';
-/** `redirect_uri` de fixture usado nos testes de OAuth (loopback). */
 export const FAKE_GOOGLE_REDIRECT_URI = 'http://127.0.0.1:4317/api/v1/integrations/google/callback';
 
 const ACCESS_TOKEN_TTL_MS = 3_600_000;
@@ -161,7 +29,6 @@ const FORBIDDEN_WITH_SYNC_TOKEN = [
   'sharedExtendedProperty',
 ];
 
-/** Endpoints no formato de `GoogleEndpoints` (contrato 4.1). */
 export interface FakeGoogleEndpoints {
   readonly auth: string;
   readonly token: string;
@@ -190,7 +57,6 @@ export interface FakeCalendar {
   timeZone: string;
 }
 
-/** `start`/`end` do Google: `date` (dia inteiro) ou `dateTime` (com offset) + `timeZone`. */
 export interface FakeEventTime {
   date?: string;
   dateTime?: string;
@@ -222,7 +88,6 @@ export interface FakeExceptionInput {
   [campo: string]: unknown;
 }
 
-/** Recurso de evento devolvido pelas fixtures e pelas respostas do falso. */
 export interface FakeEventResource {
   kind: 'calendar#event';
   id: string;
@@ -250,9 +115,7 @@ export interface FakeRequest {
   path: string;
   query: Record<string, string>;
   headers: Record<string, string>;
-  /** Corpo cru (formulário ou JSON), exatamente como chegou. */
   body: string;
-  /** Relógio injetado no momento da requisição. */
   at: number;
 }
 
@@ -294,7 +157,6 @@ export interface GoogleFakeServerOptions {
   clientId?: string;
   clientSecret?: string;
   scopes?: string;
-  /** Consentimento inicial do `/o/oauth2/v2/auth`. */
   consent?: 'granted' | 'denied';
 }
 
@@ -302,9 +164,7 @@ export interface GoogleFakeServer {
   readonly url: string;
   readonly port: number;
   readonly endpoints: FakeGoogleEndpoints;
-  /** Log de requisições, em ordem de chegada. */
   readonly requests: readonly FakeRequest[];
-  /** Tokens que passaram pelo `/revoke`. */
   readonly revokedTokens: readonly string[];
 
   close(): Promise<void>;
@@ -338,7 +198,6 @@ export interface GoogleFakeServer {
 
   /** Registra um par PKCE e devolve o `code` sem passar pelo navegador. */
   authorize(input: FakeAuthorizeInput): string;
-  /** `BASE64URL(SHA256(verifier))` sem padding — o mesmo cálculo do cliente real. */
   codeChallenge(codeVerifier: string): string;
 }
 
@@ -421,10 +280,6 @@ class OAuthError extends Error {
     this.status = status;
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Helpers de forma (nada de `any`: tudo entra por `unknown` e é estreitado)
-// ---------------------------------------------------------------------------------------------
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -548,10 +403,6 @@ function isLoopbackRedirect(redirectUri: string): boolean {
   );
 }
 
-// ---------------------------------------------------------------------------------------------
-// Estado
-// ---------------------------------------------------------------------------------------------
-
 function createState(options: GoogleFakeServerOptions): FakeState {
   return {
     url: '',
@@ -563,7 +414,7 @@ function createState(options: GoogleFakeServerOptions): FakeState {
     accessTokenTtlMs: options.accessTokenTtlMs ?? ACCESS_TOKEN_TTL_MS,
     codeTtlMs: options.codeTtlMs ?? CODE_TTL_MS,
     clientId: options.clientId ?? FAKE_GOOGLE_CLIENT_ID,
-    clientSecret: options.clientSecret ?? FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (constante do servidor falso)
+    clientSecret: options.clientSecret ?? FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     scopes: options.scopes ?? FAKE_GOOGLE_SCOPES,
     consent: options.consent ?? 'granted',
     initialConsent: options.consent ?? 'granted',
@@ -619,10 +470,6 @@ function issueRefreshToken(state: FakeState): string {
   state.refreshTokens.add(token);
   return token;
 }
-
-// ---------------------------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------------------------
 
 function requireCalendar(state: FakeState, calendarId: string): StoredCalendar {
   const stored = state.calendars.get(calendarId);
@@ -794,10 +641,6 @@ function deleteEventFixture(state: FakeState, calendarId: string, eventId: strin
   stored.deletedRevision = calendar.revision;
   nextClockIso(state);
 }
-
-// ---------------------------------------------------------------------------------------------
-// Leitura/escrita de eventos por HTTP
-// ---------------------------------------------------------------------------------------------
 
 function listedEvent(event: StoredEvent): Record<string, unknown> {
   if (event.deletedRevision !== null || event.resource.status === 'cancelled') {
@@ -1042,10 +885,6 @@ function patchEventResource(
   return merged;
 }
 
-// ---------------------------------------------------------------------------------------------
-// OAuth
-// ---------------------------------------------------------------------------------------------
-
 function checkClient(state: FakeState, params: URLSearchParams): void {
   const clientId = params.get('client_id');
   if (clientId === null) {
@@ -1158,10 +997,6 @@ function exchangeToken(state: FakeState, url: URL, body: string): Record<string,
     'grant_type deve ser authorization_code ou refresh_token',
   );
 }
-
-// ---------------------------------------------------------------------------------------------
-// HTTP
-// ---------------------------------------------------------------------------------------------
 
 function headerValue(req: IncomingMessage, name: string): string | null {
   const value = req.headers[name];
@@ -1786,10 +1621,6 @@ function createApi(state: FakeState, server: Server): GoogleFakeServer {
   };
 }
 
-/**
- * Sobe o servidor falso em `127.0.0.1` (porta 0 por padrão) e devolve a API de teste.
- * Chame `close()` no `afterEach`/`afterAll`.
- */
 export async function startGoogleFakeServer(
   options: GoogleFakeServerOptions = {},
 ): Promise<GoogleFakeServer> {

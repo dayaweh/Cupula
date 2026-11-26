@@ -37,7 +37,7 @@ async function accessToken(): Promise<string> {
     codeVerifier: VERIFIER,
     redirectUri: FAKE_GOOGLE_REDIRECT_URI,
     clientId: FAKE_GOOGLE_CLIENT_ID,
-    clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+    clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     endpoints: fake.endpoints,
     now: () => fake.now(),
   });
@@ -420,7 +420,7 @@ describe('cliente: log e segredo (6.4)', () => {
   });
 
   it('mensagem de erro não contém o token', async () => {
-    const secret = 'segredo-super-secreto-123456'; // scan-secrets: allow (valor fictício do teste de redação)
+    const secret = 'segredo-super-secreto-123456'; // scan-secrets: allow
     const error = await captureError(
       client().listEvents({ calendarId: CALENDAR, accessToken: secret }),
     );

@@ -296,7 +296,6 @@ function padded(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** `AAAAMMDDTHHMMSSZ` em UTC — o formato de `EXDATE` de evento com hora. */
 function utcCompact(instant: number): string {
   const date = new Date(instant);
   return `${String(date.getUTCFullYear()).padStart(4, '0')}${padded(date.getUTCMonth() + 1)}${padded(

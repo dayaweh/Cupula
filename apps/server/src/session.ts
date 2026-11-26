@@ -5,7 +5,6 @@ import type { AuthenticatedSession, Clock, SessionGrant, Vault } from '@cupula/d
 import { API_PREFIX, GOOGLE_CALLBACK_PATH, isApiPath } from './env.ts';
 import type { AppEnv } from './env.ts';
 
-/** `__Host-` exige `Secure`, `Path=/` e ausência de `Domain`; o navegador recusa o cookie fora disso. */
 export const SESSION_COOKIE = '__Host-cupula_session';
 export const BACKGROUND_HEADER = 'x-cupula-background';
 

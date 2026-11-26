@@ -92,7 +92,7 @@ beforeEach(async () => {
       provider: 'google',
       accountEmail: PRIMARY,
       status: 'connected',
-      refreshTokenCipher: 'fixture-cipher', // scan-secrets: allow (cifra fictícia)
+      refreshTokenCipher: 'fixture-cipher',
       connectedAt: START,
       consecutiveFailures: 0,
     })
@@ -158,7 +158,7 @@ async function issueAccessToken(): Promise<void> {
     codeVerifier,
     redirectUri: FAKE_GOOGLE_REDIRECT_URI,
     clientId: FAKE_GOOGLE_CLIENT_ID,
-    clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (fixture do servidor falso)
+    clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow
     endpoints: fake.endpoints,
   });
 }

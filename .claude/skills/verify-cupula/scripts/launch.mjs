@@ -71,7 +71,7 @@ async function main() {
     CUPULA_PORT: String(port),
     CUPULA_DATA_DIR: dataDir,
     GOOGLE_CLIENT_ID: ' ',
-    GOOGLE_CLIENT_SECRET: ' ', // scan-secrets: allow (espaço, nenhum valor)
+    GOOGLE_CLIENT_SECRET: ' ',
     CUPULA_E2E: '',
   };
 

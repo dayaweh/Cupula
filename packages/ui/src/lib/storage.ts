@@ -1,5 +1,3 @@
-// O localStorage pode lançar (modo privado, cota, política do navegador).
-
 export function readStored(key: string): string | null {
   try {
     return window.localStorage.getItem(key);

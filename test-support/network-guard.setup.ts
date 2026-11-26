@@ -1,24 +1,3 @@
-/**
- * Guarda de rede dos testes — contrato da fase 3 (6.9): **nenhum teste fala com a internet**.
- *
- * Este arquivo é registrado em `setupFiles` dos projetos `node` e `web` do Vitest (ver
- * `vitest.config.ts`). Ao ser importado, ele instala a guarda; não é preciso chamar nada nos testes.
- *
- * Regra: só `127.0.0.1`, `localhost` e `::1` podem ser acessados (o servidor falso e os testes de
- * servidor usam porta 0 em loopback). Qualquer outro host falha com mensagem clara dizendo qual
- * host foi tentado, antes de qualquer socket/DNS. URLs relativas (mesma origem do ambiente de
- * teste) e esquemas sem rede (`data:`, `blob:`) passam.
- *
- * A guarda cobre `fetch`, `dns.promises`, o `connect` de `net.Socket` (o funil de qualquer socket
- * TCP, inclusive `http`/`https`/`net`) e, quando o runner deixa, os objetos CJS de `node:dns`,
- * `node:http`, `node:https` e `node:net`. Importações ESM de módulos embutidos são namespaces
- * somente leitura no Node; por isso o fallback no protótipo do socket é o que garante o bloqueio
- * mesmo quando a troca da função exportada não é possível.
- *
- * O falso do Google (`google-fake-server.ts`) é a única forma de exercitar OAuth/Calendar nos
- * testes.
- */
-
 import * as dns from 'node:dns';
 import * as http from 'node:http';
 import * as https from 'node:https';
@@ -42,15 +21,10 @@ function normalizeHost(hostname: string): string {
   return withoutBrackets.endsWith('.') ? withoutBrackets.slice(0, -1) : withoutBrackets;
 }
 
-/** `true` para loopback (127.0.0.1, localhost, ::1). Exportado para os testes do guard. */
 export function isAllowedHost(hostname: string): boolean {
   return ALLOWED_HOSTS.has(normalizeHost(hostname));
 }
 
-/**
- * Falha com mensagem clara quando o host não é loopback. Host vazio (socket de arquivo) passa.
- * Exportado para o teste do guard verificar a política sem tocar na rede.
- */
 export function assertAllowedHost(hostname: string, context = 'requisição'): void {
   if (hostname.trim().length === 0) return;
   if (isAllowedHost(hostname)) return;
@@ -60,7 +34,6 @@ export function assertAllowedHost(hostname: string, context = 'requisição'): v
   );
 }
 
-/** Verdadeiro depois que o setup instalou a guarda (o teste do guard afirma isso). */
 export function isNetworkGuardInstalled(): boolean {
   return installed;
 }
@@ -82,7 +55,6 @@ function tryPatch(target: object, key: string, value: unknown): boolean {
   return true;
 }
 
-/** Objetos mutáveis de um módulo embutido: o namespace ESM e o objeto CJS padrão, se houver. */
 function moduleTargets(moduleNamespace: object): object[] {
   const targets: object[] = [moduleNamespace];
   const fallback: unknown = Reflect.get(moduleNamespace, 'default');
@@ -108,7 +80,6 @@ function hostOfUrlLike(value: unknown): string | null {
     try {
       return new URL(value).hostname;
     } catch {
-      // Caminho de socket de arquivo (`net.connect('/run/x.sock')`) ou URL relativa.
       return null;
     }
   }
@@ -122,7 +93,6 @@ function hostOfConnectionTarget(target: unknown, extra?: unknown): string | null
   if (isRecord(target)) {
     const host = target['hostname'] ?? target['host'];
     if (typeof host === 'string') return host;
-    // Sem host: socket de arquivo ou o padrão do Node (localhost) — não sai da máquina.
     return null;
   }
   if (typeof target === 'number') {
@@ -164,7 +134,6 @@ function installFetchGuard(): void {
     try {
       url = new URL(target);
     } catch {
-      // URL relativa: mesma origem do ambiente de teste, sem host externo.
       return original(input, init);
     }
     if (url.protocol === 'data:' || url.protocol === 'blob:') {
@@ -202,7 +171,6 @@ function installDnsGuard(): void {
     const context = `dns.${name}`;
     patchFunction(targets, name, (original) => guardDnsFunction(context, original));
   }
-  // `dns.promises` é um objeto comum (mutável); é o caminho mais usado por código moderno.
   const promises: unknown = Reflect.get(dns, 'promises');
   if (isRecord(promises)) {
     for (const name of DNS_FUNCTIONS) {
@@ -261,7 +229,6 @@ function installHttpGuard(): void {
   }
 }
 
-/** Instala a guarda. Idempotente: o `setupFiles` chama uma vez por worker. */
 export function installNetworkGuard(): void {
   if (installed) return;
   installed = true;
@@ -270,7 +237,6 @@ export function installNetworkGuard(): void {
   installHttpGuard();
 }
 
-/** Desfaz as trocas (usado só por quem precisa testar a própria guarda). */
 export function uninstallNetworkGuard(): void {
   for (const patch of patches.splice(0).reverse()) {
     Reflect.set(patch.target, patch.key, patch.previous);

@@ -56,13 +56,13 @@ function useFakeGoogle(): void {
   setEnv('CUPULA_E2E', '1');
   setEnv('CUPULA_GOOGLE_TEST_ENDPOINTS', fake.url);
   setEnv('GOOGLE_CLIENT_ID', FAKE_GOOGLE_CLIENT_ID);
-  setEnv('GOOGLE_CLIENT_SECRET', FAKE_GOOGLE_CLIENT_SECRET); // scan-secrets: allow (valor fictício do servidor falso)
+  setEnv('GOOGLE_CLIENT_SECRET', FAKE_GOOGLE_CLIENT_SECRET);
 }
 
 function useNoCredentials(): void {
   useFakeGoogle();
   deleteEnv('GOOGLE_CLIENT_ID');
-  deleteEnv('GOOGLE_CLIENT_SECRET'); // scan-secrets: allow (identificador, não é valor)
+  deleteEnv('GOOGLE_CLIENT_SECRET');
 }
 
 beforeEach(async () => {

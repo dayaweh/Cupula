@@ -271,7 +271,7 @@ describe('token, TTL e limites do arquivo', () => {
     ).rejects.toBeInstanceOf(InvalidStateError);
     await expect(
       imports.commit(ctx, {
-        previewToken: 'token-que-nao-existe-123456', // scan-secrets: allow (token fictício de teste)
+        previewToken: 'token-que-nao-existe-123456', // scan-secrets: allow
         rows: [{ line: 1, include: true }],
       }),
     ).rejects.toBeInstanceOf(InvalidStateError);

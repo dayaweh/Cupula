@@ -109,8 +109,6 @@ function stop(child: ServerProcess): Promise<void> {
       clearTimeout(timer);
       resolve();
     });
-    // No Windows o Node não entrega SIGTERM ao manipulador: o processo é terminado e
-    // `exitCode` fica nulo, com `signalCode`. O que importa aqui é que ele sai.
     child.kill('SIGTERM');
   });
 }

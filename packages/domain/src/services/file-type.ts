@@ -11,7 +11,6 @@ const OCTET_STREAM = 'application/octet-stream';
 const SNIFF_CHARS = 64 * 1024;
 const MIME_PATTERN = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/;
 
-/** Binário poliglota com HTML dentro pode ser interpretado como documento ativo pelo navegador. */
 const ACTIVE_MARKUP =
   /<(?:!doctype\s+html|html|head|body|script|iframe|object|embed|style|img|form|meta|link|base|svg)[\s>/]/i;
 
@@ -157,7 +156,6 @@ export function sanitizeFileName(originalName: string): string {
   const base = originalName.split(/[/\\]/).at(-1) ?? '';
   let name = base
     .normalize('NFC')
-    // Controles e marcas invisíveis (inclui as de direção do texto, usadas para disfarçar extensão).
     .replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu, '')
     .replace(/["'`]/g, '')
     .replace(/[<>:|?*;%]/g, '_')

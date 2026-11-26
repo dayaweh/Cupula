@@ -524,7 +524,6 @@ async function rawRequest(path: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
-/** `filename*=UTF-8''...` tem prioridade sobre `filename="..."` (RFC 5987). */
 function fileNameFromDisposition(header: string | null): string | null {
   if (header === null) return null;
   const extended = /filename\*=UTF-8''([^;]+)/i.exec(header)?.[1];

@@ -185,7 +185,6 @@ function startRecord(state: ParserState): void {
   }
 }
 
-/** Lê o texto em registros RFC 4180; linhas em branco são ignoradas, mas a numeração física continua correta. */
 export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv {
   const body = stripBom(text);
   const separator = options.separator ?? detectSeparator(body);
@@ -237,7 +236,6 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv
         index += 1;
         continue;
       }
-      // Aspa no meio de célula sem aspas: RFC não prevê, mas o extrato existe. Fica literal.
       state.cell += char;
       index += 1;
       continue;
@@ -508,7 +506,6 @@ function readAmountCell(text: string, decimal: FinanceCsvDecimal): CellAmount {
   }
 }
 
-/** Zero conta como célula vazia: extrato bancário escreve `0,00` na coluna que não se aplica. */
 function readPairAmountCell(text: string, decimal: FinanceCsvDecimal): CellAmount {
   const trimmed = text.trim();
   if (trimmed.length === 0) {

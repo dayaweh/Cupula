@@ -263,7 +263,7 @@ export async function exchangeCode(input: ExchangeInput): Promise<TokenSet> {
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
     client_id: clientId,
-    client_secret: input.clientSecret, // scan-secrets: allow (identificador, não é valor)
+    client_secret: input.clientSecret, // scan-secrets: allow
     code,
     code_verifier: codeVerifier,
     redirect_uri: redirectUri,
@@ -287,7 +287,7 @@ export async function refreshAccessToken(input: RefreshInput): Promise<AccessTok
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     client_id: clientId,
-    client_secret: input.clientSecret, // scan-secrets: allow (identificador, não é valor)
+    client_secret: input.clientSecret, // scan-secrets: allow
     refresh_token: refreshToken,
   });
   const json = await postForm(

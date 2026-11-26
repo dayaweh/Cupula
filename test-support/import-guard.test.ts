@@ -10,21 +10,6 @@ import {
   isNetworkGuardInstalled,
 } from './network-guard.setup.ts';
 
-/**
- * Guarda de arquitetura e de rede dos testes (fase 3, 6.9).
- *
- * Duas defesas independentes:
- *
- * 1. Varredura estática: nenhum arquivo de produção (`apps/<app>/src`, `packages/<pkg>/src`, fora
- *    de teste) importa `test-support`; e nenhum arquivo chama a rede com host literal do Google
- *    (o host só pode existir em `GOOGLE_ENDPOINTS`, e a chamada passa pelo cliente injetável).
- * 2. Guarda de rede em tempo de execução: `test-support/network-guard.setup.ts` está registrado em
- *    `setupFiles` e barra qualquer host que não seja loopback, de qualquer teste. Aqui provamos
- *    que ela está ativa e que o loopback continua livre (o servidor falso responde).
- *
- * O teste NUNCA chega a abrir socket para fora: a guarda lança antes de qualquer DNS/conexão.
- */
-
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SCAN_ROOTS = ['apps', 'packages', 'scripts', 'test-support', 'e2e'] as const;
 const SKIPPED_DIRS = new Set([

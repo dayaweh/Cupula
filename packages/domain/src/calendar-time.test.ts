@@ -139,7 +139,6 @@ describe('fuso aceito: formato e resolução do Intl (6.2)', () => {
   });
 
   it('aceita nomes IANA válidos que o Node não lista em supportedValuesOf', () => {
-    // `Intl.supportedValuesOf` do Node só devolve os canônicos do ICU; os navegadores mandam outros nomes válidos.
     for (const zone of [
       'Asia/Kolkata',
       'Europe/Kyiv',

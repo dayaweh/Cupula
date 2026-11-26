@@ -442,10 +442,6 @@ export function CalendarSurface({
     onDrop?.(externalDropOf(arg));
   };
 
-  /*
-   * O FullCalendar entrega eventos como `<a>` sem `role` e células `gridcell` sem nome; o que
-   * segue completa nomes e contagens. `tabindex` por célula e setas não são possíveis.
-   */
   const handleEventMount = (arg: EventMountArg): void => {
     const ref = fromEventInput({ id: arg.event.id });
     const label = ref === null ? null : eventLabel?.(ref);

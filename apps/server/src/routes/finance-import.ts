@@ -71,7 +71,6 @@ const undoRoute = createRoute({
   },
 });
 
-/** `Object.fromEntries` cria propriedade própria para `__proto__`; um objeto literal descartaria o campo. */
 function textFieldsOf(form: FormData): Record<string, unknown> {
   return Object.fromEntries([...form.entries()].filter(([name]) => name !== FILE_FIELD));
 }

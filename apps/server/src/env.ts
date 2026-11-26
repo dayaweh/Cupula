@@ -51,7 +51,7 @@ export function ctxOf(c: Context<AppEnv>, vault: Vault): Ctx {
 }
 
 export const GOOGLE_CLIENT_ID_VAR = 'GOOGLE_CLIENT_ID';
-export const GOOGLE_CLIENT_SECRET_VAR = 'GOOGLE_CLIENT_SECRET'; // scan-secrets: allow (nome da variável, não é valor)
+export const GOOGLE_CLIENT_SECRET_VAR = 'GOOGLE_CLIENT_SECRET';
 export const GOOGLE_CALLBACK_PATH = '/api/v1/integrations/google/callback';
 
 export interface GoogleClientCredentials {
@@ -69,7 +69,7 @@ function readSecretVar(env: Env, name: string): string | null {
 export function googleCredentialsFromEnv(env: Env = process.env): GoogleClientCredentials {
   return {
     clientId: readSecretVar(env, GOOGLE_CLIENT_ID_VAR),
-    clientSecret: readSecretVar(env, GOOGLE_CLIENT_SECRET_VAR), // scan-secrets: allow (identificador, não é valor)
+    clientSecret: readSecretVar(env, GOOGLE_CLIENT_SECRET_VAR), // scan-secrets: allow
   };
 }
 

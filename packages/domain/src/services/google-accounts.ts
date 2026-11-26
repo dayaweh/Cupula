@@ -114,7 +114,7 @@ interface GoogleClientCredentials {
 
 function readCredentials(options: GoogleAccountsOptions): GoogleClientCredentials | null {
   const clientId = options.clientId?.trim() ?? '';
-  const clientSecret = options.clientSecret?.trim() ?? ''; // scan-secrets: allow (identificador, não é valor)
+  const clientSecret = options.clientSecret?.trim() ?? ''; // scan-secrets: allow
   return clientId.length > 0 && clientSecret.length > 0 ? { clientId, clientSecret } : null;
 }
 
@@ -457,7 +457,7 @@ export function createGoogleAccountsService(
       const refreshed = await refreshAccessToken({
         refreshToken,
         clientId: active.clientId,
-        clientSecret: active.clientSecret, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: active.clientSecret, // scan-secrets: allow
         endpoints,
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         now: () => ctx.now(),
@@ -635,7 +635,7 @@ export function createGoogleAccountsService(
         codeVerifier: verifier,
         redirectUri: row.redirectUri,
         clientId: credentials.clientId,
-        clientSecret: credentials.clientSecret, // scan-secrets: allow (identificador, não é valor)
+        clientSecret: credentials.clientSecret, // scan-secrets: allow
         endpoints,
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         now: clock,

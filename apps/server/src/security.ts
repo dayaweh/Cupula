@@ -233,7 +233,6 @@ export function originCheck(port: number): Middleware {
     }
     const site = c.req.header('sec-fetch-site')?.toLowerCase();
     const trusted = site === undefined || site === 'same-origin' || site === 'none';
-    // O callback do Google chega como navegação `cross-site` sem `Origin`; `Origin` presente continua tendo de ser o canônico.
     if (!trusted && !isDocumentNavigation(c) && !isGoogleCallbackRequest(c, port)) {
       throw refused();
     }

@@ -237,7 +237,7 @@ describe('confirmação e desfazer do lote (2.9 e I8)', () => {
     new FakeApi().install();
     const error = await failureOf(
       commitFinanceImport({
-        previewToken: 'preview_desconhecido_0001', // scan-secrets: allow (token de prévia fictício)
+        previewToken: 'preview_desconhecido_0001', // scan-secrets: allow
         rows: [{ line: 1, include: true }],
       }),
     );

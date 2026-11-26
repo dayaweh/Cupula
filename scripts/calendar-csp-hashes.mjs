@@ -1,5 +1,3 @@
-// O FullCalendar cria um `<style data-fullcalendar>` vazio e insere as regras por `insertRule`;
-// a CSP confere o texto do elemento, então o hash é o SHA-256 da string vazia.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

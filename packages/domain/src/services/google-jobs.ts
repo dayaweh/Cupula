@@ -158,8 +158,7 @@ export function createGoogleMotor(core: Core, options: GoogleMotorOptions): Goog
   const random = options.random ?? Math.random;
   const clientCredentials = ((): { clientId: string; clientSecret: string } | null => {
     const clientId = options.clientId?.trim() ?? '';
-    const clientSecret /* scan-secrets: allow (identificador, não é valor) */ =
-      options.clientSecret?.trim() ?? '';
+    const clientSecret = options.clientSecret?.trim() ?? ''; // scan-secrets: allow
     return clientId.length > 0 && clientSecret.length > 0 ? { clientId, clientSecret } : null;
   })();
 
@@ -426,7 +425,7 @@ export function createGoogleMotor(core: Core, options: GoogleMotorOptions): Goog
     const refreshed = await refreshAccessToken({
       refreshToken,
       clientId: clientCredentials.clientId,
-      clientSecret: clientCredentials.clientSecret, // scan-secrets: allow (identificador, não é valor)
+      clientSecret: clientCredentials.clientSecret, // scan-secrets: allow
       endpoints,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       now: () => ctx.now(),

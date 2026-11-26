@@ -17,7 +17,6 @@ export type CalendarAccountStatus = (typeof CALENDAR_ACCOUNT_STATUSES)[number];
 export const CALENDAR_SYNC_RESULTS = ['ok', 'partial', 'error'] as const;
 export type CalendarSyncResult = (typeof CALENDAR_SYNC_RESULTS)[number];
 
-/** O `accessRole` do Google vem com maiúsculas e o `enumCheck` exige minúsculas; o `CHECK` usa a lista constante. */
 export const CALENDAR_ACCESS_ROLES = [
   'owner',
   'writer',

@@ -662,7 +662,7 @@ describe('prévia na memória', () => {
 
     expect(() =>
       imports.commit(ctx, {
-        previewToken: 'token-que-nao-existe-123456', // scan-secrets: allow (token fictício de teste)
+        previewToken: 'token-que-nao-existe-123456', // scan-secrets: allow
         rows: [{ line: 2, include: true, categoryId: mercado.id }],
       }),
     ).toThrow(InvalidStateError);

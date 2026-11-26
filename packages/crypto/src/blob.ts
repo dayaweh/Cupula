@@ -8,7 +8,6 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const HEADER_BYTES = 1 + IV_BYTES + TAG_BYTES;
 
-/** AES-256-GCM. Formato gravado: versão(1) | iv(12) | tag(16) | ciphertext. */
 export function encryptBlob(key: Buffer, plaintext: Buffer, aad: string): Buffer {
   if (key.length !== KEY_BYTES) {
     throw new InvalidKeyError();

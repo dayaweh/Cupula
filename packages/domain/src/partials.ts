@@ -28,7 +28,6 @@ export async function removeOrphanPartials(
     }
     const target = path.join(root, entry.name);
     try {
-      // No Windows o `lstat` também acusa junção como ligação simbólica.
       const info = await lstat(target);
       if (info.isSymbolicLink() || !info.isDirectory()) {
         continue;
