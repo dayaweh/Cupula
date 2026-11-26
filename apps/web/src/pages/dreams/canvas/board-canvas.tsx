@@ -13,6 +13,7 @@ import {
   fitPan,
   fitZoom,
   rotationSnaps,
+  stagePanAfterDrag,
   toolbarPosition,
   zoomIn,
   zoomOut,
@@ -233,7 +234,11 @@ export default function BoardCanvas({
   };
 
   return (
-    <section aria-label={t('dreamCanvas.regionLabel')} data-area="dreams" className="grid gap-2">
+    <section
+      aria-label={t('dreamCanvas.regionLabel')}
+      data-area="dreams"
+      className="grid min-w-0 gap-2"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <a
           href="?visao=mosaico"
@@ -253,7 +258,7 @@ export default function BoardCanvas({
           <p className="text-sm text-ink-2">{t('dreamCanvas.emptyDescription')}</p>
         </div>
       ) : (
-        <div className="relative">
+        <div className="relative min-w-0">
           <div
             ref={containerRef}
             aria-hidden="true"
@@ -269,7 +274,11 @@ export default function BoardCanvas({
               scaleY={zoom}
               draggable={readOnly || panning}
               onDragEnd={(event) => {
-                controller.setPan({ x: event.target.x(), y: event.target.y() });
+                const next = stagePanAfterDrag(
+                  event.target,
+                  typeof event.target.getStage === 'function' ? event.target.getStage() : null,
+                );
+                if (next !== null) controller.setPan(next);
               }}
               onClick={(event) => {
                 if (event.target === event.target.getStage()) controller.clearSelection();

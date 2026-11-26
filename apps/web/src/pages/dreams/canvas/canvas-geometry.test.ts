@@ -12,13 +12,13 @@ import {
   rotateGeometry,
   rotationSnaps,
   snapRotation,
+  stagePanAfterDrag,
   toolbarPosition,
   transformGeometry,
   viewCenter,
   zoomIn,
   zoomOut,
 } from './canvas-geometry.ts';
-
 const base = { x: 100, y: 200, width: 200, height: 150, rotation: 0, z: 3 };
 
 describe('arrastar, girar e redimensionar', () => {
@@ -85,6 +85,16 @@ describe('arrastar, girar e redimensionar', () => {
       4,
     );
     expect(geometry).toEqual({ x: 10, y: 20, width: 300, height: 75, rotation: 8, z: 4 });
+  });
+
+  it('arrastar um cartão não move a vista: só o palco arrastado vira panorâmica', () => {
+    const stage = { x: () => 70, y: () => 40 };
+    const card = { x: () => 590, y: () => 300 };
+    expect(stagePanAfterDrag(card, stage)).toBeNull();
+    expect(stagePanAfterDrag(stage, stage)).toEqual({ x: 70, y: 40 });
+    expect(stagePanAfterDrag({ x: () => 12.4, y: () => -3.6 }, null)).toBeNull();
+    const itself = { x: () => 12.4, y: () => -3.6 };
+    expect(stagePanAfterDrag(itself, itself)).toEqual({ x: 12, y: -4 });
   });
 
   it('a geometria presa continua inteira e dentro das faixas', () => {

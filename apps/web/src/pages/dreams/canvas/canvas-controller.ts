@@ -52,6 +52,10 @@ export interface CanvasController {
   setZoom(zoom: number): void;
   setPan(pan: { readonly x: number; readonly y: number }): void;
   setViewport?(size: { readonly width: number; readonly height: number }): void;
+  nextGeometry(size: {
+    readonly width: number;
+    readonly height: number;
+  }): DreamGeometry & { readonly x: number; readonly y: number };
   announce(action: CanvasAnnouncement): void;
 }
 
@@ -414,6 +418,21 @@ export function useCanvasController(
     setTransform((current) => ({ ...current, pan }));
   }, []);
 
+  const nextGeometry = useCallback(
+    (size: { readonly width: number; readonly height: number }): DreamGeometry => {
+      const center = viewCenter(viewportRef.current, transformRef.current);
+      const z = itemsRef.current.reduce((top, item) => Math.max(top, item.z + 1), 0);
+      return {
+        ...centeredGeometry(size, center),
+        width: size.width,
+        height: size.height,
+        rotation: 0,
+        z,
+      };
+    },
+    [],
+  );
+
   const setViewport = useCallback((size: { readonly width: number; readonly height: number }) => {
     viewportRef.current = { width: size.width, height: size.height };
   }, []);
@@ -446,6 +465,7 @@ export function useCanvasController(
     setZoom,
     setPan,
     setViewport,
+    nextGeometry,
     announce,
   };
 }

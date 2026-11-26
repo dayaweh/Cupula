@@ -1,4 +1,4 @@
-import type { DreamBoard, DreamBoardDetail } from '@cupula/contracts';
+import type { DreamBoard, DreamBoardDetail, DreamGeometry } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import {
   AlertDialog,
@@ -400,11 +400,17 @@ function RenameBoardDialog({
   );
 }
 
+function centerPoint(geometry: DreamGeometry): { x: number; y: number } {
+  return { x: geometry.x, y: geometry.y };
+}
+
 function AddTextDialog({
   boardId,
+  at,
   onOpenChange,
 }: {
   readonly boardId: string;
+  readonly at?: DreamGeometry | undefined;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
@@ -422,7 +428,15 @@ function AddTextDialog({
       return;
     }
     add.mutate(
-      { id: boardId, input: { kind: 'text', text: trimmed, textStyle } },
+      {
+        id: boardId,
+        input: {
+          kind: 'text',
+          text: trimmed,
+          textStyle,
+          ...(at === undefined ? {} : { geometry: at }),
+        },
+      },
       {
         onSuccess: () => {
           onOpenChange(false);
@@ -710,10 +724,16 @@ export function DreamBoardPage() {
 
       <BackgroundDialog open={backgroundOpen} onOpenChange={setBackgroundOpen} board={data} />
 
-      <DreamForm open={formOpen} onOpenChange={setFormOpen} boardId={data.id} />
+      <DreamForm
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        boardId={data.id}
+        at={centerPoint(canvas.nextGeometry({ width: 240, height: 180 }))}
+      />
       {textOpen ? (
         <AddTextDialog
           boardId={data.id}
+          at={canvas.nextGeometry({ width: 240, height: 180 })}
           onOpenChange={(open) => {
             if (!open) setTextOpen(false);
           }}
@@ -735,6 +755,7 @@ export function DreamBoardPage() {
                   source: pair.source,
                   ...(pair.credit === null ? {} : { credit: pair.credit }),
                 },
+                geometry: canvas.nextGeometry({ width: 240, height: 180 }),
               },
             },
             {

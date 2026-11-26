@@ -85,8 +85,11 @@ export function CanvasItem({
 
   return (
     <Group
+      id={item.id}
       x={item.x}
       y={item.y}
+      width={item.width}
+      height={item.height}
       rotation={item.rotation}
       draggable={!readOnly}
       onClick={(event) => {

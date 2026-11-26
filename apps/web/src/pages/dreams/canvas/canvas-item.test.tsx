@@ -6,6 +6,8 @@ import type { CanvasPalette } from './canvas-colors.ts';
 
 vi.mock('react-konva', async () => {
   const React = await import('react');
+  const text = (value: unknown): string =>
+    typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 
   const Group = React.forwardRef<HTMLDivElement, Record<string, unknown>>(
     function Group(props, ref) {
@@ -15,6 +17,9 @@ vi.mock('react-konva', async () => {
         {
           ref,
           'data-konva': 'Group',
+          id: text(props['id']),
+          'data-width': text(props['width']),
+          'data-height': text(props['height']),
           onClick: (event: { nativeEvent: { shiftKey: boolean } }) => {
             (props['onClick'] as ((value: unknown) => void) | undefined)?.({
               evt: event.nativeEvent,
@@ -181,6 +186,25 @@ function renderItem(item: DreamBoardItem, dream: Dream | null = makeDream(), ove
 }
 
 describe('itens desenhados na área livre', () => {
+  it('o grupo do cartão carrega a largura e a altura, senão arrastar zera o tamanho', () => {
+    const { container } = render(
+      <CanvasItem
+        item={dreamItem()}
+        dream={makeDream()}
+        palette={PALETTE}
+        selected={false}
+        readOnly={false}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onCommit={vi.fn()}
+      />,
+    );
+    const group = container.querySelector('[data-konva="Group"]') as HTMLElement;
+    expect(group.dataset['width']).toBe('256');
+    expect(group.dataset['height']).toBe('300');
+    expect(group.id).toBe('item-1');
+  });
+
   it('desenha o cartão de sonho com título, selo e progresso', () => {
     renderItem(dreamItem());
     expect(screen.getByText('Casa de pedra com vista para o mar')).toBeInTheDocument();

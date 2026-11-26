@@ -108,6 +108,60 @@ describe('área livre na página do quadro', () => {
     expect(region.querySelector('[aria-hidden="true"]')).not.toBeNull();
   });
 
+  it('prende a área livre na largura da coluna (o palco não estica a página)', async () => {
+    const api = new FakeApi();
+    const { board } = seed(api);
+    renderBoard(api, `/sonhos/quadros/${board.id}`);
+
+    await screen.findByText('Casa de pedra com vista para o mar');
+    const region = screen
+      .getAllByRole('region', { name: 'Área livre do quadro' })
+      .find((element) => element.querySelector('[data-konva="Stage"]') !== null);
+    expect(region?.className).toContain('min-w-0');
+    const stage = region?.querySelector('[data-konva="Stage"]')?.closest('.relative');
+    expect(stage?.className).toContain('min-w-0');
+  });
+
+  it('cria o primeiro sonho já no centro do quadro, não no canto', async () => {
+    const api = new FakeApi();
+    const board = api.ensureMainDreamBoard();
+    const user = userEvent.setup();
+    renderBoard(api, `/sonhos/quadros/${board.id}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Criar o primeiro sonho' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Novo sonho' });
+    await user.type(within(dialog).getByLabelText('Título', { exact: true }), 'Casa de pedra');
+    await user.click(within(dialog).getByRole('button', { name: 'Criar sonho' }));
+
+    await waitFor(() => {
+      const call = api.calls.find((entry) => entry.method === 'POST' && entry.path === '/dreams');
+      expect(call?.body).toMatchObject({ at: { x: 520, y: 260 } });
+    });
+  });
+
+  it('põe a frase nova no centro da vista, com a camada do topo', async () => {
+    const api = new FakeApi();
+    const { board } = seed(api);
+    const user = userEvent.setup();
+    renderBoard(api, `/sonhos/quadros/${board.id}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Adicionar frase' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adicionar frase' });
+    await user.type(
+      within(dialog).getByLabelText('Frase', { exact: true }),
+      '2027 é o ano da casa',
+    );
+    await user.click(within(dialog).getByRole('button', { name: /^Adicionar$/u }));
+    await waitFor(() => {
+      const call = api.calls.find(
+        (entry) => entry.method === 'POST' && entry.path === `/dreams/boards/${board.id}/items`,
+      );
+      expect(call?.body).toMatchObject({
+        geometry: { x: 520, y: 260, width: 240, height: 180, rotation: 0, z: 2 },
+      });
+    });
+  });
+
   it('vai para o mosaico pelo link de pular', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
@@ -449,17 +503,13 @@ describe('correções da área livre', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Adicionar' }));
 
     expect(await screen.findByText('Frase adicionada ao quadro')).toBeTruthy();
-    await waitFor(() => {
-      expect(layoutPath(api, board.id)).toHaveLength(1);
-    });
     const created = api.dreamBoardItems.find((entry) => entry.kind === 'text');
     if (created === undefined) throw new Error('frase ausente');
-    const body = layoutPath(api, board.id)[0]?.body as {
-      items: { id: string; x: number; y: number; z: number }[];
-    };
-    expect(body.items).toEqual([
-      {
-        id: created.id,
+    const call = api.calls.find(
+      (entry) => entry.method === 'POST' && entry.path === `/dreams/boards/${board.id}/items`,
+    );
+    expect(call?.body).toMatchObject({
+      geometry: {
         x: 640 - created.width / 2,
         y: 350 - created.height / 2,
         width: created.width,
@@ -467,7 +517,7 @@ describe('correções da área livre', () => {
         rotation: 0,
         z: 2,
       },
-    ]);
+    });
     expect(await screen.findByText('2027 é o ano da casa')).toBeTruthy();
   });
 
@@ -523,13 +573,13 @@ describe('correções da área livre', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Adicionar' }));
     expect(await screen.findByText('2027 é o ano da casa')).toBeTruthy();
     await waitFor(() => {
-      expect(layoutPath(api, board.id)).toHaveLength(2);
+      expect(layoutPath(api, board.id)).toHaveLength(1);
     });
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     await new Promise((resolve) => setTimeout(resolve, 600));
 
-    expect(layoutPath(api, board.id)).toHaveLength(2);
+    expect(layoutPath(api, board.id)).toHaveLength(1);
     expect(await screen.findByText('2027 é o ano da casa')).toBeTruthy();
     expect(api.dreamBoardItems.filter((entry) => entry.deletedAt === null)).toHaveLength(2);
   });

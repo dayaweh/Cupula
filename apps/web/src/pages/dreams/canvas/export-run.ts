@@ -6,6 +6,7 @@ import {
   boardExportConfig,
   downloadBlob,
   exportFileName,
+  footerFontSize,
   requestStageBlob,
   wallpaperConfig,
   type ExportConfig,
@@ -54,19 +55,26 @@ async function footerLayer(
       opacity: 0.66,
     }),
   );
-  layer.add(
-    new KonvaApi.Text({
-      x: rect.x + 12,
-      y: rect.y + rect.height - height + height / 2 - 8,
-      width: rect.width - 24,
-      text,
-      fontFamily: palette.fontSans,
-      fontSize: 16,
-      fill: palette.paper,
-      ellipsis: true,
-      wrap: 'none',
-    }),
-  );
+  const available = Math.max(40, rect.width - 24);
+  const textNode = new KonvaApi.Text({
+    x: rect.x + 12,
+    y: rect.y + rect.height - height + height / 2 - 8,
+    width: available,
+    text,
+    fontFamily: palette.fontSans,
+    fontSize: 16,
+    fill: palette.paper,
+    ellipsis: true,
+    wrap: 'none',
+  });
+  const context = document.createElement('canvas').getContext('2d');
+  const fontSize = footerFontSize((size) => {
+    if (context === null) return available + 1;
+    context.font = `${String(size)}px ${palette.fontSans}`;
+    return context.measureText(text).width;
+  }, available);
+  textNode.fontSize(fontSize);
+  layer.add(textNode);
   stage.add(layer);
   layer.batchDraw();
   return layer;

@@ -75,6 +75,18 @@ export interface ExportCredits {
   readonly file: string | null;
 }
 
+export function footerFontSize(
+  measure: (fontSize: number) => number,
+  maxWidth: number,
+  max = 16,
+  min = 9,
+): number {
+  for (let size = max; size >= min; size -= 1) {
+    if (measure(size) <= maxWidth) return size;
+  }
+  return min;
+}
+
 export function intersectsRect(bounds: ItemBounds, rect: ExportRect): boolean {
   return (
     bounds.x < rect.x + rect.width &&

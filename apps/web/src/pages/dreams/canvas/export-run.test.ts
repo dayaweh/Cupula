@@ -1,6 +1,7 @@
 import type { Dream, DreamBoardDetail, DreamCredit } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
 import { creditsOf } from './export-run.ts';
+import { footerFontSize } from './export-render.ts';
 
 function credit(creator: string): DreamCredit {
   return {
@@ -85,6 +86,13 @@ function board(): DreamBoardDetail {
 }
 
 describe('rodapé de crédito do PNG', () => {
+  it('diminui a fonte do rodapé até o crédito inteiro caber no recorte', () => {
+    const measure = (size: number) => size * 20;
+    expect(footerFontSize(measure, 1_000)).toBe(16);
+    expect(footerFontSize(measure, 200)).toBe(10);
+    expect(footerFontSize(measure, 10)).toBe(9);
+  });
+
   it('só lista o crédito do item que cruza o recorte exportado', () => {
     const credits = creditsOf(board(), { x: 0, y: 0, width: 300, height: 300 });
     expect(credits.text).toBe('Imagens: Ana Lima (CC BY 4.0)');

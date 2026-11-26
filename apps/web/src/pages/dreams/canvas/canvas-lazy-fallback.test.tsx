@@ -49,6 +49,7 @@ function makeController() {
     redo: vi.fn(),
     setZoom: vi.fn(),
     setPan: vi.fn(),
+    nextGeometry: vi.fn(),
     announce: vi.fn(),
   };
 }

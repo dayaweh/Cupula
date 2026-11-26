@@ -61,6 +61,7 @@ export interface DreamFormProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly dreamId?: string | null;
   readonly boardId?: string | null;
+  readonly at?: { readonly x: number; readonly y: number } | undefined;
   readonly onSaved?: (dream: DreamDetail) => void;
 }
 
@@ -69,6 +70,7 @@ export function DreamForm({
   onOpenChange,
   dreamId = null,
   boardId = null,
+  at,
   onSaved,
 }: DreamFormProps) {
   const t = useT();
@@ -120,6 +122,7 @@ export function DreamForm({
           <DreamFormBody
             boardId={boardId}
             boardCupolaId={boardId === null ? null : (board.data?.cupolaId ?? null)}
+            {...(at === undefined ? {} : { at })}
             onOpenChange={onOpenChange}
             {...(onSaved === undefined ? {} : { onSaved })}
           />
@@ -133,6 +136,7 @@ interface DreamFormBodyProps {
   readonly detail?: DreamDetail;
   readonly boardId: string | null;
   readonly boardCupolaId: string | null;
+  readonly at?: { readonly x: number; readonly y: number } | undefined;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSaved?: (dream: DreamDetail) => void;
 }
@@ -141,6 +145,7 @@ function DreamFormBody({
   detail,
   boardId,
   boardCupolaId,
+  at,
   onOpenChange,
   onSaved,
 }: DreamFormBodyProps) {
@@ -245,6 +250,7 @@ function DreamFormBody({
         horizon,
         tagIds,
         ...(boardId === null ? {} : { boardId }),
+        ...(at === undefined ? {} : { at }),
       },
       {
         onSuccess: (dream) => {

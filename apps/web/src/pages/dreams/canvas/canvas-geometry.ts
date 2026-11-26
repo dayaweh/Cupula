@@ -105,6 +105,19 @@ export function nodeGeometry(node: TransformNode, z: number): DreamGeometry {
   });
 }
 
+export interface DragNode {
+  x(): number;
+  y(): number;
+}
+
+export function stagePanAfterDrag(
+  target: DragNode,
+  stage: DragNode | null,
+): { readonly x: number; readonly y: number } | null {
+  if (stage === null || target !== stage) return null;
+  return { x: Math.round(target.x()), y: Math.round(target.y()) };
+}
+
 export function clampZoom(zoom: number): number {
   return Math.round(clamp(zoom, MIN_ZOOM, MAX_ZOOM) * 100) / 100;
 }
