@@ -5,7 +5,7 @@ export async function undoGoalDeletion(goalId: string): Promise<boolean> {
   const entry = page.items.find(
     (item) =>
       item.action === 'delete' &&
-      item.entityType === 'goal' &&
+      (item.entityType === 'goal_delete' || item.entityType === 'goal') &&
       item.entityId === goalId &&
       item.undoneAt === null,
   );

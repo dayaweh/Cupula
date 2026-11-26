@@ -29,6 +29,7 @@ import type { Core } from '../core.ts';
 import { encodeCursor } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ExternalError } from '../external/http.ts';
+import { OpenverseRateLimitedError } from '../external/openverse.ts';
 import {
   InvalidStateError,
   NotFoundError,
@@ -607,14 +608,22 @@ export function createDreamImagesService(core: Core, deps: DreamImagesDeps): Dre
     async proxyThumb(ctx, imageId) {
       assertOnline(ctx);
       const item = requireCachedImage(ctx, imageId);
-      const asset = await limited(() => deps.client.thumb(item.id, { fullSize: false }));
+      const asset = await limited(() => deps.client.thumb(item.id));
       return checkAsset(asset);
     },
 
     async proxyImage(ctx, imageId) {
       assertOnline(ctx);
       const item = requireCachedImage(ctx, imageId);
-      const asset = await limited(() => deps.client.thumb(item.id, { fullSize: true }));
+      let asset: ImageAsset;
+      try {
+        asset = await limited(() => deps.client.thumb(item.id, { fullSize: true }));
+      } catch (error) {
+        if (error instanceof OpenverseRateLimitedError) {
+          throw error;
+        }
+        asset = await limited(() => deps.client.thumb(item.id, { fullSize: false }));
+      }
       return checkAsset(asset);
     },
 

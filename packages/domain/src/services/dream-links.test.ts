@@ -1,6 +1,7 @@
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { lifeAreas, newId, tags, users } from '@cupula/db';
+import { goals as goalsTable, lifeAreas, newId, tags, users } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { Core } from '../core.ts';
@@ -33,6 +34,8 @@ import { createGoalsService } from './goals.ts';
 import type { GoalsService } from './goals.ts';
 import { createProjectsService } from './projects.ts';
 import type { ProjectsService } from './projects.ts';
+import { createSearchService } from './search.ts';
+import type { SearchService } from './search.ts';
 import { createTravelPlacesService } from './travel-places.ts';
 import type { TravelPlacesService } from './travel-places.ts';
 import { createTravelPhotosService } from './travel-photos.ts';
@@ -56,6 +59,7 @@ interface Fixture {
   readonly places: TravelPlacesService;
   readonly photos: TravelPhotosService;
   readonly links: DreamLinksService;
+  readonly search: SearchService;
 }
 
 let fixture: Fixture;
@@ -95,6 +99,7 @@ async function openFixture(): Promise<Fixture> {
     places,
     photos: createTravelPhotosService(core),
     links: createDreamLinksService(core, { goals, projects, trips, places, images }),
+    search: createSearchService(core),
   };
 }
 
@@ -560,7 +565,7 @@ describe('DreamLinksService: apagar o alvo', () => {
     expect(fixture.dreams.get(fixture.ctx, dream.id).progress).toEqual([]);
     expect(fixture.dreams.get(fixture.ctx, dream.id).status).toBe('on_the_way');
     const entry = fixture.activity
-      .list(fixture.ctx, { limit: 20, entityType: 'goal', entityId: goal.id })
+      .list(fixture.ctx, { limit: 20, entityType: 'goal_delete', entityId: goal.id })
       .items.find((item) => item.action === 'delete');
     fixture.activity.undo(fixture.ctx, entry?.id ?? '');
 
@@ -634,7 +639,7 @@ describe('DreamLinksService: apagar o alvo', () => {
 
     expect(fixture.links.list(fixture.ctx, dream.id).items).toEqual([]);
     const entry = fixture.activity
-      .list(fixture.ctx, { limit: 20, entityType: 'travel_place', entityId: place.id })
+      .list(fixture.ctx, { limit: 20, entityType: 'travel_place_delete', entityId: place.id })
       .items.find((item) => item.action === 'delete');
     fixture.activity.undo(fixture.ctx, entry?.id ?? '');
 
@@ -642,6 +647,96 @@ describe('DreamLinksService: apagar o alvo', () => {
     expect(fixture.places.wishlist(fixture.ctx).items[0]?.dream).toEqual({
       id: dream.id,
       title: 'Casa',
+    });
+  });
+
+  it('a meta apagada não ocupa o teto de ligações', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa de pedra' });
+    for (let index = 0; index < 10; index += 1) {
+      const goal = fixture.goals.create(fixture.ctx, {
+        title: `Meta ${String(index)}`,
+        kind: 'boolean',
+      });
+      fixture.links.link(fixture.ctx, dream.id, { targetType: 'goal', targetId: goal.id });
+      fixture.goals.remove(fixture.ctx, goal.id);
+    }
+    const extra = fixture.goals.create(fixture.ctx, { title: 'Meta nova', kind: 'boolean' });
+
+    expect(() =>
+      fixture.links.link(fixture.ctx, dream.id, { targetType: 'goal', targetId: extra.id }),
+    ).not.toThrow();
+  });
+
+  it('o desfazer da meta religa a ligação apagada com ela', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
+    const goal = fixture.goals.create(fixture.ctx, { title: 'Meta', kind: 'boolean' });
+    fixture.links.link(fixture.ctx, dream.id, { targetType: 'goal', targetId: goal.id });
+
+    fixture.goals.remove(fixture.ctx, goal.id);
+    const entry = fixture.activity
+      .list(fixture.ctx, { limit: 20, entityType: 'goal_delete', entityId: goal.id })
+      .items.find((item) => item.action === 'delete');
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+
+    expect(fixture.goals.get(fixture.ctx, goal.id).title).toBe('Meta');
+    expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
+    expect(fixture.links.list(fixture.ctx, dream.id).items[0]).toMatchObject({
+      targetType: 'goal',
+      targetId: goal.id,
+    });
+  });
+
+  it('o lugar apagado não ocupa o teto de ligações', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa de pedra' });
+    for (let index = 0; index < 10; index += 1) {
+      const place = fixture.places.create(fixture.ctx, {
+        name: `Lugar ${String(index)}`,
+        city: 'Porto',
+        country: 'Portugal',
+      });
+      fixture.links.link(fixture.ctx, dream.id, {
+        targetType: 'travel_place',
+        targetId: place.id,
+      });
+      fixture.places.remove(fixture.ctx, place.id);
+    }
+    const extra = fixture.places.create(fixture.ctx, {
+      name: 'Sintra',
+      city: 'Sintra',
+      country: 'Portugal',
+    });
+
+    expect(() =>
+      fixture.links.link(fixture.ctx, dream.id, {
+        targetType: 'travel_place',
+        targetId: extra.id,
+      }),
+    ).not.toThrow();
+  });
+
+  it('o desfazer do lugar religa a ligação apagada com ele', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
+    const place = fixture.places.create(fixture.ctx, {
+      name: 'Sintra',
+      city: 'Sintra',
+      country: 'Portugal',
+    });
+    fixture.links.link(fixture.ctx, dream.id, {
+      targetType: 'travel_place',
+      targetId: place.id,
+    });
+
+    fixture.places.remove(fixture.ctx, place.id);
+    const entry = fixture.activity
+      .list(fixture.ctx, { limit: 20, entityType: 'travel_place_delete', entityId: place.id })
+      .items.find((item) => item.action === 'delete');
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+
+    expect(fixture.places.wishlist(fixture.ctx).items.map((item) => item.id)).toEqual([place.id]);
+    expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
+    expect(fixture.links.list(fixture.ctx, dream.id).items[0]).toMatchObject({
+      targetType: 'travel_place',
+      targetId: place.id,
     });
   });
 });
@@ -663,7 +758,11 @@ describe('DreamLinksService: alvo apagado não conta no impacto nem no levar de 
     expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(0);
     expect(fixture.dreams.unrealize(fixture.ctx, dream.id).status).toBe('dreaming');
 
-    fixture.activity.undo(fixture.ctx, deleteEntry('goal', goal.id)?.id ?? '');
+    const entry = deleteEntry('goal_delete', goal.id);
+    expect(entry?.before?.['dreamLinks']).toHaveLength(1);
+    expect(entry?.after?.['dreamLinks']).toEqual([]);
+
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
     expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(1);
     expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
   });
@@ -720,7 +819,11 @@ describe('DreamLinksService: alvo apagado não conta no impacto nem no levar de 
     expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(0);
     expect(fixture.dreams.unrealize(fixture.ctx, dream.id).status).toBe('dreaming');
 
-    fixture.activity.undo(fixture.ctx, deleteEntry('travel_place', place.id)?.id ?? '');
+    const entry = deleteEntry('travel_place_delete', place.id);
+    expect(entry?.before?.['dreamLinks']).toHaveLength(1);
+    expect(entry?.after?.['dreamLinks']).toEqual([]);
+
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
     expect(fixture.dreams.impact(fixture.ctx, dream.id).links).toBe(1);
     expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
   });
@@ -978,6 +1081,24 @@ describe('DreamLinksService: desfazer transformar', () => {
       }
     }
   });
+
+  it('tira a meta criada da busca ao desfazer', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa de pedra com vista' });
+    fixture.links.transform(fixture.ctx, dream.id, {
+      target: 'goal',
+      fields: { kind: 'boolean' },
+    });
+    const entry = fixture.activity.list(fixture.ctx, {
+      limit: 20,
+      entityType: 'dream_transform',
+      entityId: dream.id,
+    }).items[0];
+
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+
+    const hits = fixture.search.query(fixture.ctx, { q: 'Casa de pedra com vista', limit: 20 });
+    expect(hits.items.filter((hit) => hit.entityType === 'goal')).toEqual([]);
+  });
 });
 
 describe('DreamLinksService: a saída do detalhe das outras áreas', () => {
@@ -1085,6 +1206,44 @@ describe('DreamLinksService: cúpula', () => {
     expect(fixture.projects.get(fixture.ctx, project?.id ?? '').dream).toEqual({
       id: dream.id,
       title: 'Casa de praia',
+    });
+  });
+});
+
+describe('DreamLinksService: compatibilidade das exclusões antigas de meta (fase 9)', () => {
+  it('desfaz uma entrada antiga gravada como goal e a ligação continua viva', () => {
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
+    const goal = fixture.goals.create(fixture.ctx, { title: 'Meta', kind: 'boolean' });
+    fixture.links.link(fixture.ctx, dream.id, { targetType: 'goal', targetId: goal.id });
+
+    fixture.core.mutate(
+      fixture.ctx,
+      {
+        action: 'delete',
+        entityType: 'goal',
+        entityId: goal.id,
+        summary: 'Meta excluída',
+      },
+      () => {
+        fixture.handle.db
+          .update(goalsTable)
+          .set({ deletedAt: fixture.env.clock.now() })
+          .where(eq(goalsTable.id, goal.id))
+          .run();
+      },
+    );
+    expect(fixture.links.list(fixture.ctx, dream.id).items).toEqual([]);
+
+    const entry = fixture.activity
+      .list(fixture.ctx, { limit: 20, entityType: 'goal', entityId: goal.id })
+      .items.find((item) => item.action === 'delete');
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+
+    expect(fixture.goals.get(fixture.ctx, goal.id).title).toBe('Meta');
+    expect(fixture.links.list(fixture.ctx, dream.id).items).toHaveLength(1);
+    expect(fixture.links.list(fixture.ctx, dream.id).items[0]).toMatchObject({
+      targetType: 'goal',
+      targetId: goal.id,
     });
   });
 });

@@ -24,6 +24,7 @@ import type {
 } from '@cupula/contracts';
 import {
   cupolaMembers,
+  dreamLinks,
   financeAccounts,
   goalCheckins,
   goalFinanceAccounts,
@@ -50,6 +51,7 @@ import { formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { GOAL_DELETE_TYPE, goalDeleteUndo } from '../entities.ts';
 import {
   currentValue as normalizedCurrentValue,
   percent as percentOf,
@@ -1304,17 +1306,35 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     remove(ctx, id) {
       core.mutate(
         ctx,
-        { action: 'delete', entityType: 'goal', entityId: id, summary: 'Meta excluída' },
+        {
+          action: 'delete',
+          entityType: GOAL_DELETE_TYPE,
+          entityId: id,
+          summary: 'Meta excluída',
+          snapshot: () => goalDeleteUndo.snapshot(db, ctx.userId, id),
+        },
         () => {
           const row = findGoal(db, ctx.userId, id);
+          const now = ctx.now();
           db.update(goals)
-            .set(softDelete(ctx.now()))
+            .set(softDelete(now))
             .where(and(eq(goals.userId, ctx.userId), eq(goals.id, row.id)))
             .run();
           db.update(travelTrips)
             .set({ goalId: null, ...touch(ctx.now()) })
             .where(and(eq(travelTrips.userId, ctx.userId), eq(travelTrips.goalId, row.id)))
             .run();
+          db.update(dreamLinks)
+            .set({ ...softDelete(now), ...touch(now) })
+            .where(
+              and(
+                eq(dreamLinks.targetType, 'goal'),
+                eq(dreamLinks.targetId, row.id),
+                isNull(dreamLinks.deletedAt),
+              ),
+            )
+            .run();
+          core.syncSearch(ctx.userId, 'goal', row.id, null);
         },
       );
     },

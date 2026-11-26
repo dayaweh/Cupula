@@ -513,3 +513,14 @@ describe('atividade — tipos da fase 7 e tetos de Pessoas (5.7)', () => {
     });
   });
 });
+
+describe('atividade — desfazer de meta e de lugar (revisão da fase 9)', () => {
+  it('os tipos goal_delete e travel_place_delete entram na lista, sem repetição', () => {
+    for (const type of ['goal_delete', 'travel_place_delete']) {
+      expect(ACTIVITY_ENTITY_TYPES).toContain(type);
+      expect(isActivityEntityType(type)).toBe(true);
+    }
+    expect(new Set(ACTIVITY_ENTITY_TYPES).size).toBe(ACTIVITY_ENTITY_TYPES.length);
+    expect(isActivityEntityType('goal')).toBe(true);
+  });
+});

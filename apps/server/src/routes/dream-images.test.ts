@@ -17,6 +17,8 @@ import {
   FAKE_OPENVERSE_PNG,
   type FakeImageSearchClient,
 } from '../../../../packages/domain/src/test-support/dreams-fake-openverse.ts';
+import type { ImageSearchClient } from '../../../../packages/domain/src/external/types.ts';
+import { ExternalError } from '../../../../packages/domain/src/external/http.ts';
 import { createApp } from '../app.ts';
 import type { App } from '../env.ts';
 import { API, call, PORT, readError, readJson, text } from '../test-helpers.ts';
@@ -42,7 +44,10 @@ function current(): ImagesHarness {
 }
 
 async function openHarness(
-  options: { fail?: 'network' | 'timeout' | 'rate_limited' } = {},
+  options: {
+    fail?: 'network' | 'timeout' | 'rate_limited';
+    client?: ImageSearchClient;
+  } = {},
 ): Promise<ImagesHarness> {
   const env = await openVault();
   const handle = await rawHandle(env.dataDir);
@@ -57,7 +62,9 @@ async function openHarness(
     logger: silentLogger,
     now: env.clock.now,
   });
-  const services = createServices(core, { external: { images: openverse.client } });
+  const services = createServices(core, {
+    external: { images: options.client ?? openverse.client },
+  });
   Object.defineProperty(env.vault, 'services', { value: services, configurable: true });
   const logger: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
   const app = createApp({
@@ -242,6 +249,29 @@ describe('imagens dos sonhos: upload, fotos do app e Openverse', () => {
     );
     expect(foreign.status).toBe(404);
     expect(await readError(foreign)).toMatchObject({ code: 'not_found' });
+  });
+
+  it('marca com X-Dream-Image-Full-Size: 0 quando a original cai para a miniatura', async () => {
+    const base = createFakeImageSearchClient();
+    const client: ImageSearchClient = {
+      search: (term, page) => base.client.search(term, page),
+      thumb(_id, options = {}) {
+        if (options.fullSize === true) {
+          return Promise.reject(new ExternalError('network'));
+        }
+        return base.client.thumb(_id, options);
+      },
+    };
+    harness = await openHarness({ client });
+    await call(current().app, `${API}/dreams/openverse?q=farol`, { cookie: current().cookie });
+
+    const image = await call(current().app, `${API}/dreams/openverse/${FAKE_OPENVERSE_BY}/image`, {
+      cookie: current().cookie,
+    });
+
+    expect(image.status).toBe(200);
+    expect(image.headers.get('x-dream-image-full-size')).toBe('0');
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(FAKE_OPENVERSE_PNG);
   });
 
   it('lista as fotos do app que o usuário lê, com fileId e miniatura', async () => {

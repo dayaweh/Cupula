@@ -96,14 +96,14 @@ function docWithText(value: string): EditorDoc {
 afterEach(cleanup);
 
 describe('GET /templates', () => {
-  it('devolve os sete embutidos e nenhum próprio', async () => {
+  it('devolve os oito embutidos e nenhum próprio', async () => {
     const harness = await signedIn();
     const app = createNotesApp(harness);
     const listed = await call(app, `${API}/templates`, { cookie: harness.cookie });
     expect(listed.status).toBe(200);
 
     const items = await readItems(listed);
-    expect(items).toHaveLength(7);
+    expect(items).toHaveLength(8);
     expect(items.every((item) => item.builtin === true)).toBe(true);
     expect(items.map((item) => item.ref)).toContain('b.meeting');
   });
@@ -172,7 +172,7 @@ describe('CRUD de modelo próprio', () => {
     expect(await readJson(patched)).toMatchObject({ ref, name: 'Revisão da semana', icon: '📝' });
 
     const listed = await readItems(await call(app, `${API}/templates`, { cookie: harness.cookie }));
-    expect(listed).toHaveLength(8);
+    expect(listed).toHaveLength(9);
 
     const removed = await call(app, `${API}/templates/${ref}`, {
       method: 'DELETE',
@@ -182,7 +182,7 @@ describe('CRUD de modelo próprio', () => {
     expect(await readJson(removed)).toEqual({ ok: true });
     expect(
       await readItems(await call(app, `${API}/templates`, { cookie: harness.cookie })),
-    ).toHaveLength(7);
+    ).toHaveLength(8);
     expect((await call(app, `${API}/templates/${ref}`, { cookie: harness.cookie })).status).toBe(
       404,
     );

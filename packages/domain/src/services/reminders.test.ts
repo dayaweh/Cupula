@@ -1,7 +1,15 @@
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newId, people, personDates, users, travelReservations, travelTrips } from '@cupula/db';
+import {
+  newId,
+  dreamLinks,
+  people,
+  personDates,
+  users,
+  travelReservations,
+  travelTrips,
+} from '@cupula/db';
 import { cupolaMembers, cupolas } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { Core } from '../core.ts';
@@ -11,6 +19,7 @@ import { createRegistry } from '../entities.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createCupolasService } from './cupolas.ts';
+import { createDreamsService } from './dreams.ts';
 import { createNotificationsService } from './notifications.ts';
 import { createPeopleService } from './people.ts';
 import { createProjectStatusesService } from './project-statuses.ts';
@@ -465,5 +474,58 @@ describe('link e fonte do sino de reserva (fase 8, 2.14 e I2)', () => {
     expect(reminders.clearPendingForItemEverywhere('travel_reservation', reservationId)).toBe(1);
     env.clock.advance(MINUTE_MS);
     expect(reminders.clearPendingForItemEverywhere('travel_reservation', reservationId)).toBe(0);
+  });
+});
+
+describe('fonte dream_realized do sino (2.13)', () => {
+  function seedDreamLink(dreamId: string, userId: string): string {
+    const id = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(dreamLinks)
+      .values({
+        id,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        dreamId,
+        targetType: 'goal',
+        targetId: newId(),
+        suggestionDismissedAt: null,
+        revision: 1,
+      })
+      .run();
+    return id;
+  }
+
+  it('membro removido da cúpula não recebe o aviso de realizado', () => {
+    const cupola = createCupolasService(core).create(ctx, { name: 'Casa' });
+    const dream = createDreamsService(core).create(ctx, {
+      title: 'Casa de pedra',
+      cupolaId: cupola.id,
+    });
+    const linkId = seedDreamLink(dream.id, ctx.userId);
+    const memberId = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(users)
+      .values({ id: memberId, displayName: 'Membro', createdAt: now, updatedAt: now })
+      .run();
+    const member = userCtx(memberId, 'req-teste', env.clock.now);
+    addMember(cupola.id, memberId);
+
+    pendFor(member, 'dream_realized', linkId, 'Marcar como realizado?');
+    expect(reminders.fireDue(member)).toEqual({ fired: 1 });
+
+    env.clock.advance(MINUTE_MS);
+    pendFor(member, 'dream_realized', linkId, 'Marcar como realizado?');
+    handle.db
+      .update(cupolaMembers)
+      .set({ deletedAt: env.clock.now() })
+      .where(eq(cupolaMembers.userId, memberId))
+      .run();
+
+    expect(reminders.fireDue(member)).toEqual({ fired: 0 });
+    expect(reminders.list(member, { limit: 100, status: 'pending' }).items).toEqual([]);
   });
 });

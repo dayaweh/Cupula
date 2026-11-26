@@ -221,18 +221,32 @@ describe('sino: revisitar o quadro (2.13)', () => {
     });
   });
 
-  it('cria o aviso trimestral 90 dias depois da visita', () => {
+  it('cria o aviso trimestral só no dia em que vence o intervalo', () => {
     settings.patch(ctx, { dreams: { revisit: 'quarterly' } });
     boards.ensureMain(ctx);
     boards.visit(ctx);
     const visitDay = today();
 
-    env.clock.advance(60 * DAY_MS);
+    env.clock.advance(61 * DAY_MS);
     expect(refresh().created).toBe(0);
+    expect(titles()).toEqual([]);
 
-    env.clock.advance(1 * DAY_MS);
+    env.clock.advance(29 * DAY_MS);
     expect(refresh().created).toBe(1);
     expect(titles()).toEqual([QUARTERLY_TITLE]);
+    expect(takenReminders()[0]?.dueAt).toBe(
+      zonedDateTimeToInstant(addDays(visitDay, 90), '09:00', TZ),
+    );
+  });
+
+  it('cria o aviso atrasado quando o dia devido passou com o app fechado', () => {
+    settings.patch(ctx, { dreams: { revisit: 'quarterly' } });
+    boards.ensureMain(ctx);
+    boards.visit(ctx);
+    const visitDay = today();
+
+    env.clock.advance(95 * DAY_MS);
+    expect(refresh().created).toBe(1);
     expect(takenReminders()[0]?.dueAt).toBe(
       zonedDateTimeToInstant(addDays(visitDay, 90), '09:00', TZ),
     );
@@ -477,5 +491,30 @@ describe('sino: sugestão de realizado (2.13)', () => {
     expect(titles(member)).toEqual([
       "Você concluiu a viagem 'Serra'. Marcar 'Casa da cúpula' como realizado?",
     ]);
+  });
+
+  it('membro removido da cúpula perde o aviso de realizado na rodada seguinte', () => {
+    const owner = ctx;
+    const member = syntheticUser('Sócia');
+    const cupolaId = seedCupola(owner, [
+      { ctx: owner, role: 'owner' },
+      { ctx: member, role: 'editor' },
+    ]);
+    const dream = dreams.create(owner, { title: 'Casa de pedra', cupolaId });
+    const goal = goals.create(member, { title: 'Juntar a entrada', kind: 'boolean' });
+    goals.complete(member, goal.id);
+    seedDreamLink(dream.id, 'goal', goal.id, { userId: member.userId });
+    expect(refresh(member).created).toBe(1);
+
+    handle.db
+      .update(cupolaMembers)
+      .set({ deletedAt: env.clock.now() })
+      .where(and(eq(cupolaMembers.cupolaId, cupolaId), eq(cupolaMembers.userId, member.userId)))
+      .run();
+    env.clock.advance(2 * DAY_MS);
+    const result = refresh(member);
+
+    expect(result.removed).toBe(1);
+    expect(titles(member)).toEqual([]);
   });
 });

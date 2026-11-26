@@ -16,6 +16,8 @@ import {
   PayloadTooLargeError,
   ValidationError,
 } from '../errors.ts';
+import { ExternalError } from '../external/http.ts';
+import type { ImageSearchClient } from '../external/types.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import {
@@ -512,6 +514,42 @@ describe('imagens do sonho: fila de 1 por segundo e recursos desligados (2.11)',
     await service.proxyImage(fixture.ctx, FAKE_OPENVERSE_BY);
     expect(waits).toEqual([1_000, 1_000]);
     expect(fake.callCount()).toBe(3);
+  });
+
+  it('a queda para a miniatura grande passa duas vezes pela fila de 1 por segundo', async () => {
+    const attempts: { readonly at: number; readonly fullSize: boolean }[] = [];
+    const waits: number[] = [];
+    let clock = 0;
+    const base = createFakeImageSearchClient();
+    const client: ImageSearchClient = {
+      search: (term, page) => base.client.search(term, page),
+      thumb(_id, options = {}) {
+        const fullSize = options.fullSize === true;
+        attempts.push({ at: clock, fullSize });
+        if (fullSize) {
+          return Promise.reject(new ExternalError('network'));
+        }
+        return Promise.resolve({ bytes: FAKE_OPENVERSE_PNG, fullSize: false });
+      },
+    };
+    const service = createDreamImagesService(fixture.core, {
+      client,
+      now: () => clock,
+      wait: (ms) => {
+        waits.push(ms);
+        clock += ms;
+        return Promise.resolve();
+      },
+    });
+
+    await service.search(fixture.ctx, 'farol', 1);
+    const before = waits.length;
+    const asset = await service.proxyImage(fixture.ctx, FAKE_OPENVERSE_BY);
+
+    expect(asset.fullSize).toBe(false);
+    expect(attempts.map((attempt) => attempt.fullSize)).toEqual([true, false]);
+    expect(waits.slice(before)).toEqual([1_000, 1_000]);
+    expect(attempts[1]?.at).toBeGreaterThanOrEqual(1_000);
   });
 
   it('recusa busca e repasse com online.enabled = false sem chamar o fake', async () => {

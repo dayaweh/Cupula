@@ -1109,6 +1109,28 @@ export const dreamTransformUndo: UndoHandler = {
       entityId,
       row === undefined ? null : toJsonObject(row),
     );
+    const links = db.select().from(dreamLinks).where(eq(dreamLinks.dreamId, entityId)).all();
+    const synced = new Set<string>();
+    for (const link of links) {
+      if (!isDreamTargetType(link.targetType)) {
+        continue;
+      }
+      const key = `${link.targetType}:${link.targetId}`;
+      if (synced.has(key)) {
+        continue;
+      }
+      synced.add(key);
+      const target = dreamTargetRow(db, link.targetType, link.targetId);
+      if (target === null) {
+        continue;
+      }
+      core.syncSearch(
+        readNullableString(target.userId) ?? userId,
+        link.targetType,
+        link.targetId,
+        target,
+      );
+    }
   },
 };
 
@@ -2001,6 +2023,107 @@ export const projectDeleteUndo: UndoHandler = {
     core.syncSearch(
       row?.userId ?? userId,
       'project',
+      entityId,
+      row === undefined ? null : toJsonObject(row),
+    );
+  },
+};
+
+export const GOAL_DELETE_TYPE = 'goal_delete';
+
+function goalDeleteSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  goalId: string,
+): JsonObject | null {
+  const goal = db.select().from(goals).where(eq(goals.id, goalId)).get();
+  if (goal === undefined) {
+    return null;
+  }
+  return {
+    row: toJsonObject(goal),
+    dreamLinks: childRows(
+      db,
+      dreamLinks,
+      and(eq(dreamLinks.targetType, 'goal'), eq(dreamLinks.targetId, goalId)),
+    ),
+  };
+}
+
+interface TargetDeleteState {
+  readonly row: JsonObject;
+  readonly dreamLinks: readonly JsonObject[];
+}
+
+function readTargetDeleteState(snapshot: JsonObject, message: string): TargetDeleteState {
+  const state = readObject(snapshot, message);
+  return {
+    row: readObject(state.row, message),
+    dreamLinks: readObjectsIfPresent(state.dreamLinks, message),
+  };
+}
+
+export const goalDeleteUndo: UndoHandler = {
+  type: GOAL_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return goalDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const state = readTargetDeleteState(snapshot, 'Retrato da exclusão de meta inválido.');
+    writeRow(db, goals, state.row, now);
+    for (const link of state.dreamLinks) {
+      writeRow(db, dreamLinks, link, now);
+    }
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const row = db.select().from(goals).where(eq(goals.id, entityId)).get();
+    core.syncSearch(
+      row?.userId ?? userId,
+      'goal',
+      entityId,
+      row === undefined ? null : toJsonObject(row),
+    );
+  },
+};
+
+export const TRAVEL_PLACE_DELETE_TYPE = 'travel_place_delete';
+
+function travelPlaceDeleteSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  placeId: string,
+): JsonObject | null {
+  const place = db.select().from(travelPlaces).where(eq(travelPlaces.id, placeId)).get();
+  if (place === undefined) {
+    return null;
+  }
+  return {
+    row: toJsonObject(place),
+    dreamLinks: childRows(
+      db,
+      dreamLinks,
+      and(eq(dreamLinks.targetType, 'travel_place'), eq(dreamLinks.targetId, placeId)),
+    ),
+  };
+}
+
+export const travelPlaceDeleteUndo: UndoHandler = {
+  type: TRAVEL_PLACE_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return travelPlaceDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const state = readTargetDeleteState(snapshot, 'Retrato da exclusão de lugar inválido.');
+    writeRow(db, travelPlaces, state.row, now);
+    for (const link of state.dreamLinks) {
+      writeRow(db, dreamLinks, link, now);
+    }
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const row = db.select().from(travelPlaces).where(eq(travelPlaces.id, entityId)).get();
+    core.syncSearch(
+      row?.userId ?? userId,
+      'travel_place',
       entityId,
       row === undefined ? null : toJsonObject(row),
     );
@@ -3147,6 +3270,40 @@ export function assertUndoDestination(
   const projectMessage = 'Retrato da exclusão de projeto inválido.';
   const milestoneMessage = 'Retrato da exclusão de marco inválido.';
   switch (entityType) {
+    case GOAL_DELETE_TYPE: {
+      const message = 'Retrato da exclusão de meta inválido.';
+      const state = readTargetDeleteState(snapshot, message);
+      if (requiredString(state.row.userId, message) !== userId) {
+        conflict();
+      }
+      const goalId = readRowId(state.row, message);
+      for (const link of state.dreamLinks) {
+        if (
+          readNullableString(link.targetType) !== 'goal' ||
+          readNullableString(link.targetId) !== goalId
+        ) {
+          conflict();
+        }
+      }
+      return;
+    }
+    case TRAVEL_PLACE_DELETE_TYPE: {
+      const message = 'Retrato da exclusão de lugar inválido.';
+      const state = readTargetDeleteState(snapshot, message);
+      if (requiredString(state.row.userId, message) !== userId) {
+        conflict();
+      }
+      const placeId = readRowId(state.row, message);
+      for (const link of state.dreamLinks) {
+        if (
+          readNullableString(link.targetType) !== 'travel_place' ||
+          readNullableString(link.targetId) !== placeId
+        ) {
+          conflict();
+        }
+      }
+      return;
+    }
     case PROJECT_DELETE_TYPE: {
       const project = readObject(snapshot.project, projectMessage);
       const projectId = readRowId(project, projectMessage);
@@ -3862,6 +4019,8 @@ export function createRegistry(): EntityRegistry {
   registry.register(dreamBoardItemEntity);
   registry.register(dreamLinkEntity);
   registry.registerUndoHandler(projectDeleteUndo);
+  registry.registerUndoHandler(goalDeleteUndo);
+  registry.registerUndoHandler(travelPlaceDeleteUndo);
   registry.registerUndoHandler(projectNoteUndo);
   registry.registerUndoHandler(projectAreaUndo);
   registry.registerUndoHandler(projectStatusDeleteUndo);

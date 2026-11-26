@@ -1,6 +1,14 @@
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Core, createRegistry, formatDay, silentLogger, type Services } from '@cupula/domain';
+import {
+  Core,
+  addDays,
+  createRegistry,
+  formatDay,
+  silentLogger,
+  zonedDateTimeToInstant,
+  type Services,
+} from '@cupula/domain';
 import { DiskFileStore } from '@cupula/storage';
 import { createServices } from '../../../../packages/domain/src/services/index.ts';
 import { refreshReminderHorizon } from '../../../../packages/domain/src/services/reminder-horizon.ts';
@@ -192,7 +200,7 @@ describe('ajustes, busca, conexões da nota e sino', () => {
     ]);
   });
 
-  it('o sino recebe o lembrete de revisitar no intervalo escolhido e a visita o limpa', async () => {
+  it('o sino recebe o lembrete de revisitar no dia devido do mensal e a visita o limpa', async () => {
     harness = await openHarness();
     const monthly = await call(current().app, `${API}/settings`, {
       cookie: current().cookie,
@@ -200,8 +208,20 @@ describe('ajustes, busca, conexões da nota e sino', () => {
       json: { dreams: { revisit: 'monthly' } },
     });
     expect(monthly.status).toBe(200);
+    const zone = 'America/Sao_Paulo';
+    const startDay = formatDay(current().env.clock.now(), zone);
 
     current().env.clock.advance(29 * 86_400_000);
+    refreshReminderHorizon(
+      current().core,
+      current().env.vault.ctx(current().env.grant, 'teste-horizonte'),
+    );
+    const day29 = await login();
+    expect((await reminders(day29)).some((item) => item.entityType === 'dream_revisit')).toBe(
+      false,
+    );
+
+    current().env.clock.advance(86_400_000);
     refreshReminderHorizon(
       current().core,
       current().env.vault.ctx(current().env.grant, 'teste-horizonte'),
@@ -212,6 +232,7 @@ describe('ajustes, busca, conexões da nota e sino', () => {
     const revisit = items.find((item) => item.entityType === 'dream_revisit');
     expect(revisit).toMatchObject({ entityType: 'dream_revisit', status: 'pending' });
     expect(text(revisit?.title)).toContain('Quadro dos Sonhos');
+    expect(revisit?.dueAt).toBe(zonedDateTimeToInstant(addDays(startDay, 30), '09:00', zone));
 
     const visit = await call(current().app, `${API}/dreams/visit`, {
       cookie,

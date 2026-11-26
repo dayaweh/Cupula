@@ -2,7 +2,13 @@ import { DREAM_LICENSES, LIMITS } from '@cupula/contracts';
 import { DomainError, ValidationError } from '../errors.ts';
 import { cleanPlaceTerm, isRecord } from './parse.ts';
 import { EXTERNAL_HOSTS, ExternalError, fetchBytes } from './http.ts';
-import type { ImageAsset, ImageSearchClient, ImageSearchItem, ImageSearchPage } from './types.ts';
+import type {
+  ImageAsset,
+  ImageSearchClient,
+  ImageSearchItem,
+  ImageSearchPage,
+  ImageThumbOptions,
+} from './types.ts';
 
 const SEARCH_PATH = '/v1/images/';
 const MAX_JSON_BYTES = 256 * 1_024;
@@ -159,25 +165,23 @@ export function createOpenverseImageClient(deps: OpenverseImageDeps = {}): Image
     return response.bytes;
   }
 
-  async function thumb(id: string, options: { fullSize?: boolean } = {}): Promise<ImageAsset> {
+  function thumbQuery(options: ImageThumbOptions): Record<string, string> {
+    if (options.fullSize === true) {
+      return { full_size: 'true' };
+    }
+    if (options.fullSize === false) {
+      return { compressed: 'false' };
+    }
+    return {};
+  }
+
+  async function thumb(id: string, options: ImageThumbOptions = {}): Promise<ImageAsset> {
     const imageId = id.toLowerCase();
     if (!UUID.test(imageId)) {
       throw new ValidationError('Imagem inválida.');
     }
-    if (options.fullSize === true) {
-      try {
-        const bytes = await fetchThumb(imageId, { full_size: 'true' });
-        return { bytes, fullSize: true };
-      } catch (error) {
-        if (error instanceof OpenverseRateLimitedError) {
-          throw error;
-        }
-      }
-      const bytes = await fetchThumb(imageId, { compressed: 'false' });
-      return { bytes, fullSize: false };
-    }
-    const bytes = await fetchThumb(imageId, {});
-    return { bytes, fullSize: false };
+    const bytes = await fetchThumb(imageId, thumbQuery(options));
+    return { bytes, fullSize: options.fullSize === true };
   }
 
   return { search, thumb };

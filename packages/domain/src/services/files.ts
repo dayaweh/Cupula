@@ -23,6 +23,8 @@ import {
   pages,
   scoped,
   softDelete,
+  travelPhotos,
+  travelTrips,
 } from '@cupula/db';
 import type { FileRecord } from '@cupula/db';
 import { FileNotFoundError } from '@cupula/storage';
@@ -48,6 +50,7 @@ import {
 } from './file-type.ts';
 import { resolveLivePageAccess, resolvePageAccess, type PageAccessMinimum } from './page-access.ts';
 import { requireBoard, requireDream } from '../dreams/access.ts';
+import { travelRoleOf } from '../travel/access.ts';
 
 export const ORPHAN_GRACE_MS = 24 * 60 * 60_000;
 const MAX_IMAGE_PIXELS = MAX_IMAGE_MEGAPIXELS * 1_000_000;
@@ -201,8 +204,45 @@ export function createFilesService(core: Core): FilesService {
     return false;
   }
 
+  function travelReferencesFile(ctx: Ctx, fileId: string): boolean {
+    const covers = db
+      .select({
+        id: travelTrips.id,
+        userId: travelTrips.userId,
+        cupolaId: travelTrips.cupolaId,
+      })
+      .from(travelTrips)
+      .where(and(eq(travelTrips.coverFileId, fileId), isNull(travelTrips.deletedAt)))
+      .all();
+    if (covers.some((trip) => travelRoleOf(db, ctx.userId, trip) !== null)) {
+      return true;
+    }
+    const photos = db
+      .select({ tripId: travelPhotos.tripId })
+      .from(travelPhotos)
+      .where(and(eq(travelPhotos.fileId, fileId), isNull(travelPhotos.deletedAt)))
+      .all();
+    for (const photo of photos) {
+      const trip = db
+        .select({
+          userId: travelTrips.userId,
+          cupolaId: travelTrips.cupolaId,
+        })
+        .from(travelTrips)
+        .where(and(eq(travelTrips.id, photo.tripId), isNull(travelTrips.deletedAt)))
+        .get();
+      if (trip !== undefined && travelRoleOf(db, ctx.userId, trip) !== null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function authorizeFile(ctx: Ctx, row: FileRecord, minimum: PageAccessMinimum): void {
-    if (minimum === 'read' && dreamReferencesFile(ctx, row.id)) {
+    if (
+      minimum === 'read' &&
+      (dreamReferencesFile(ctx, row.id) || travelReferencesFile(ctx, row.id))
+    ) {
       return;
     }
     const citing = citingPageIds(row.id);

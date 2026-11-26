@@ -11,15 +11,24 @@ import type {
   TravelPlaceTripInput,
   TravelTripDetail,
 } from '@cupula/contracts';
-import { newId, scoped, softDelete, travelItineraryItems, travelPlaces, touch } from '@cupula/db';
+import {
+  newId,
+  dreamLinks,
+  scoped,
+  softDelete,
+  travelItineraryItems,
+  travelPlaces,
+  touch,
+} from '@cupula/db';
 import type { TravelPlace as TravelPlaceRow } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { TRAVEL_PLACE_DELETE_TYPE, travelPlaceDeleteUndo } from '../entities.ts';
 import { assertBelowLimit } from '../registry.ts';
 import { requireTrip } from '../travel/access.ts';
 import { counts, timeline as buildTimeline } from '../travel/places.ts';
-import { dreamRefOf } from './dream-links.ts';
+import { dreamRefOf, dreamRefsOf } from './dream-links.ts';
 import { createTravelTripsService } from './travel-trips.ts';
 
 const MISSING_MESSAGE = 'Lugar não encontrado.';
@@ -105,6 +114,16 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
     return { ...toPlace(row), dream: dreamRefOf(db, ctx, 'travel_place', row.id) };
   }
 
+  function toPlacesFor(ctx: Ctx, rows: readonly TravelPlaceRow[]): TravelPlace[] {
+    const refs = dreamRefsOf(
+      db,
+      ctx,
+      'travel_place',
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) => ({ ...toPlace(row), dream: refs.get(row.id) ?? null }));
+  }
+
   function ownPlace(ctx: Ctx, id: string): TravelPlaceRow {
     const row = db
       .select()
@@ -157,7 +176,7 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
     query?: TravelPlaceListQuery,
   ): TravelPlaceList {
     const needle = query?.q?.trim().toLocaleLowerCase('pt-BR') ?? '';
-    const items = db
+    const rows = db
       .select()
       .from(travelPlaces)
       .where(and(scoped(travelPlaces, ctx.userId), eq(travelPlaces.kind, kind)))
@@ -170,9 +189,8 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
         return `${row.name} ${row.city} ${row.country} ${row.note ?? ''}`
           .toLocaleLowerCase('pt-BR')
           .includes(needle);
-      })
-      .map((row) => toPlaceFor(ctx, row));
-    return { items, nextCursor: null };
+      });
+    return { items: toPlacesFor(ctx, rows), nextCursor: null };
   }
 
   return {
@@ -185,13 +203,15 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
     },
 
     timeline(ctx) {
-      const places = db
-        .select()
-        .from(travelPlaces)
-        .where(and(scoped(travelPlaces, ctx.userId), eq(travelPlaces.kind, 'visited')))
-        .orderBy(asc(travelPlaces.visitedDay), asc(travelPlaces.name))
-        .all()
-        .map((row) => toPlaceFor(ctx, row));
+      const places = toPlacesFor(
+        ctx,
+        db
+          .select()
+          .from(travelPlaces)
+          .where(and(scoped(travelPlaces, ctx.userId), eq(travelPlaces.kind, 'visited')))
+          .orderBy(asc(travelPlaces.visitedDay), asc(travelPlaces.name))
+          .all(),
+      );
       const summary = counts(places);
       return {
         countryCount: summary.countryCount,
@@ -325,9 +345,10 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
         ctx,
         {
           action: 'delete',
-          entityType: 'travel_place',
+          entityType: TRAVEL_PLACE_DELETE_TYPE,
           entityId: id,
           summary: 'Lugar excluído',
+          snapshot: () => travelPlaceDeleteUndo.snapshot(db, ctx.userId, id),
         },
         () => {
           const now = ctx.now();
@@ -335,6 +356,17 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
             .set({ ...softDelete(now), ...touch(now) })
             .where(eq(travelPlaces.id, id))
             .run();
+          db.update(dreamLinks)
+            .set({ ...softDelete(now), ...touch(now) })
+            .where(
+              and(
+                eq(dreamLinks.targetType, 'travel_place'),
+                eq(dreamLinks.targetId, id),
+                isNull(dreamLinks.deletedAt),
+              ),
+            )
+            .run();
+          core.syncSearch(ctx.userId, 'travel_place', id, null);
         },
       );
     },
@@ -424,9 +456,8 @@ export function createTravelPlacesService(core: Core): TravelPlacesService {
             .toLocaleLowerCase('pt-BR')
             .includes(needle),
         )
-        .slice(0, capped)
-        .map((row) => toPlaceFor(ctx, row));
-      return { items };
+        .slice(0, capped);
+      return { items: toPlacesFor(ctx, items) };
     },
   };
 }

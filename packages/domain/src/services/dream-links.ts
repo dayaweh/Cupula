@@ -111,8 +111,22 @@ export function dreamRefOf(
   targetType: DreamLinkTarget,
   targetId: string,
 ): DreamRef | null {
+  return dreamRefsOf(db, ctx, targetType, [targetId]).get(targetId) ?? null;
+}
+
+export function dreamRefsOf(
+  db: CupulaDatabase,
+  ctx: Ctx,
+  targetType: DreamLinkTarget,
+  targetIds: readonly string[],
+): Map<string, DreamRef> {
+  const result = new Map<string, DreamRef>();
+  if (targetIds.length === 0) {
+    return result;
+  }
   const rows = db
     .select({
+      targetId: dreamLinks.targetId,
       id: dreams.id,
       title: dreams.title,
       cupolaId: dreams.cupolaId,
@@ -123,7 +137,7 @@ export function dreamRefOf(
     .where(
       and(
         eq(dreamLinks.targetType, targetType),
-        eq(dreamLinks.targetId, targetId),
+        inArray(dreamLinks.targetId, [...targetIds]),
         isNull(dreamLinks.deletedAt),
         personalLink(targetType) ? eq(dreamLinks.userId, ctx.userId) : undefined,
       ),
@@ -131,11 +145,14 @@ export function dreamRefOf(
     .orderBy(asc(dreamLinks.createdAt), asc(dreamLinks.id))
     .all();
   for (const row of rows) {
+    if (result.has(row.targetId)) {
+      continue;
+    }
     if (scopeRoleOf(db, ctx.userId, row.ownerId, row.cupolaId) !== null) {
-      return { id: row.id, title: row.title };
+      result.set(row.targetId, { id: row.id, title: row.title });
     }
   }
-  return null;
+  return result;
 }
 
 export function readDreamTargets(

@@ -207,7 +207,7 @@ describe('busca: hábito e meta (I6)', () => {
     expect(hits('viagem')).toEqual([]);
 
     const removal = activity
-      .list(ctx, { limit: 20, entityType: 'goal', entityId: goal.id })
+      .list(ctx, { limit: 20, entityType: 'goal_delete', entityId: goal.id })
       .items.find((entry) => entry.action === 'delete');
     activity.undo(ctx, removal?.id ?? '');
     expect(hits('viagem')[0]).toMatchObject({ entityType: 'goal', entityId: goal.id });

@@ -28,6 +28,13 @@ import { FakeApi } from './fake-api.ts';
 
 const HOUR = 3_600_000;
 
+interface ActivityItem {
+  readonly id: string;
+  readonly action: string;
+  readonly entityType: string;
+  readonly entityId: string;
+}
+
 function request(method: string, path: string, body?: unknown): Promise<Response> {
   return fetch(`/api/v1${path}`, {
     method,
@@ -642,7 +649,7 @@ describe('fake-api: desfazer da meta e dos itens dela (fase 4, I8)', () => {
     expect(deleted.status).toBe(200);
     expect(api.goals[0]?.deletedAt).not.toBeNull();
 
-    const entry = entryOf((await page()).items, 'delete', 'goal', goal.id);
+    const entry = entryOf((await page()).items, 'delete', 'goal_delete', goal.id);
     if (entry === undefined) throw new Error('O fake não registrou a exclusão da meta.');
     expect((await request('POST', `/activity/${entry.id}/undo`)).status).toBe(200);
 
@@ -2112,5 +2119,61 @@ describe('fake-api: listas pessoais escondem nota de cúpula (fase 6, 4.5)', () 
       note: { myRole: string } | null;
     };
     expect(asViewer.note?.myRole).toBe('viewer');
+  });
+});
+
+describe('fake-api: desfazer meta e lugar com ligação ao sonho (revisão da fase 9)', () => {
+  async function deleteEntry(entityType: string, entityId: string): Promise<ActivityItem> {
+    const page = (await (await request('GET', '/activity?limit=50')).json()) as {
+      items: ActivityItem[];
+    };
+    const entry = page.items.find(
+      (item) =>
+        item.action === 'delete' && item.entityType === entityType && item.entityId === entityId,
+    );
+    if (entry === undefined) throw new Error(`O fake não registrou ${entityType}.`);
+    return entry;
+  }
+
+  it('a meta excluída grava goal_delete e o desfazer religa a ligação do sonho', async () => {
+    const api = new FakeApi().install();
+    const dream = api.addDream('Casa de pedra');
+    const goal = api.addGoal('Juntar a entrada');
+    const linked = await request('POST', `/dreams/${dream.id}/links`, {
+      targetType: 'goal',
+      targetId: goal.id,
+    });
+    expect(linked.status).toBe(200);
+    expect(api.dreamLinks).toHaveLength(1);
+
+    expect((await request('DELETE', `/goals/${goal.id}`)).status).toBe(200);
+    expect(api.dreamLinks[0]?.deletedAt).not.toBeNull();
+
+    const entry = await deleteEntry('goal_delete', goal.id);
+    expect((await request('POST', `/activity/${entry.id}/undo`)).status).toBe(200);
+
+    expect(api.goals.find((item) => item.id === goal.id)?.deletedAt).toBeNull();
+    expect(api.dreamLinks[0]?.deletedAt).toBeNull();
+  });
+
+  it('o lugar excluído grava travel_place_delete e o desfazer religa a ligação do sonho', async () => {
+    const api = new FakeApi().install();
+    const dream = api.addDream('Casa de pedra');
+    const place = api.addTravelPlace('Sintra', { city: 'Sintra', country: 'Portugal' });
+    const linked = await request('POST', `/dreams/${dream.id}/links`, {
+      targetType: 'travel_place',
+      targetId: place.id,
+    });
+    expect(linked.status).toBe(200);
+    expect(api.dreamLinks).toHaveLength(1);
+
+    expect((await request('DELETE', `/travel/places/${place.id}`)).status).toBe(200);
+    expect(api.dreamLinks[0]?.deletedAt).not.toBeNull();
+
+    const entry = await deleteEntry('travel_place_delete', place.id);
+    expect((await request('POST', `/activity/${entry.id}/undo`)).status).toBe(200);
+
+    expect(api.travelPlaces.find((item) => item.id === place.id)?.deletedAt).toBeNull();
+    expect(api.dreamLinks[0]?.deletedAt).toBeNull();
   });
 });

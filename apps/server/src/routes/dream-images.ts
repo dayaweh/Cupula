@@ -97,17 +97,18 @@ const formFieldsSchema = z.strictObject({
 
 const IMAGE_CSP = "sandbox; default-src 'none'";
 const RATE_LIMITED_MESSAGE = 'O Openverse pediu para tentar de novo em instantes.';
-function imageResponse(bytes: Uint8Array, mime: string): Response {
-  return new Response(new Uint8Array(bytes), {
-    status: 200,
-    headers: {
-      'Content-Type': mime,
-      'Content-Length': String(bytes.byteLength),
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': IMAGE_CSP,
-    },
-  });
+function imageResponse(bytes: Uint8Array, mime: string, fullSize?: boolean): Response {
+  const headers: Record<string, string> = {
+    'Content-Type': mime,
+    'Content-Length': String(bytes.byteLength),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': IMAGE_CSP,
+  };
+  if (fullSize === false) {
+    headers['X-Dream-Image-Full-Size'] = '0';
+  }
+  return new Response(new Uint8Array(bytes), { status: 200, headers });
 }
 
 function externalError(error: unknown): never {
@@ -185,7 +186,7 @@ export function registerDreamImageRoutes(app: App, { vault }: RouteDeps): void {
         ctxOf(c, vault),
         c.req.valid('param').imageId,
       );
-      return imageResponse(content.bytes, content.mime);
+      return imageResponse(content.bytes, content.mime, content.fullSize);
     } catch (error) {
       return externalError(error);
     }

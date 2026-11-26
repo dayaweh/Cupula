@@ -219,7 +219,15 @@ describe('Openverse: repasse da imagem (2.11)', () => {
     expect(asset.fullSize).toBe(false);
   });
 
-  it('cai para compressed=false quando a original redireciona ou falha', async () => {
+  it('a miniatura grande da queda pede compressed=false', async () => {
+    const { fetcher, calls } = fakeFetch([() => new Response(PNG)]);
+    const client = createOpenverseImageClient({ fetch: fetcher });
+    const asset = await client.thumb(BY, { fullSize: false });
+    expect(calls[0]?.url).toBe(`https://api.openverse.org/v1/images/${BY}/thumb/?compressed=false`);
+    expect(asset.fullSize).toBe(false);
+  });
+
+  it('a original falha sem segunda chamada: a queda é da fila, um pedido por vez', async () => {
     const { fetcher, calls } = fakeFetch([
       () => {
         throw new TypeError('redirect');
@@ -227,13 +235,10 @@ describe('Openverse: repasse da imagem (2.11)', () => {
       () => new Response(PNG),
     ]);
     const client = createOpenverseImageClient({ fetch: fetcher });
-    const asset = await client.thumb(BY, { fullSize: true });
+    await expect(client.thumb(BY, { fullSize: true })).rejects.toMatchObject({ code: 'network' });
     expect(calls.map((call) => call.url)).toEqual([
       `https://api.openverse.org/v1/images/${BY}/thumb/?full_size=true`,
-      `https://api.openverse.org/v1/images/${BY}/thumb/?compressed=false`,
     ]);
-    expect(asset.fullSize).toBe(false);
-    expect(Buffer.from(asset.bytes).equals(PNG)).toBe(true);
   });
 
   it('recusa o redirecionamento sem seguir para outro host', async () => {

@@ -34,6 +34,7 @@ import { NotFoundError, ValidationError } from '../errors.ts';
 import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../recurrence.ts';
 import type { NextSeriesInput } from '../recurrence.ts';
 import { travelRoleOf } from '../travel/access.ts';
+import { dreamRoleOf } from '../dreams/access.ts';
 import { userTimeZone } from './settings.ts';
 
 export type ReminderItemType =
@@ -254,11 +255,19 @@ function itemIsLive(
         return false;
       }
       const dream = db
-        .select({ deletedAt: dreams.deletedAt, status: dreams.status })
+        .select({
+          deletedAt: dreams.deletedAt,
+          status: dreams.status,
+          userId: dreams.userId,
+          cupolaId: dreams.cupolaId,
+        })
         .from(dreams)
         .where(eq(dreams.id, link.dreamId))
         .get();
-      return dream !== undefined && dream.deletedAt === null && dream.status !== 'realized';
+      if (dream === undefined || dream.deletedAt !== null || dream.status === 'realized') {
+        return false;
+      }
+      return dreamRoleOf(db, userId, { cupolaId: dream.cupolaId, userId: dream.userId }) !== null;
     }
     default:
       return true;

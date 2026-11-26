@@ -160,3 +160,26 @@ describe('Atividades: rótulos dos tipos do Quadro dos Sonhos (fase 9, 2.16)', (
     }
   });
 });
+
+const TARGET_DELETE_TYPES: readonly (readonly [string, string])[] = [
+  ['goal_delete', 'Exclusão de meta'],
+  ['travel_place_delete', 'Lugar excluído'],
+];
+
+describe('Atividades: exclusões de meta e de lugar com ligação (revisão da fase 9)', () => {
+  it('traduz os dois tipos novos, sem identificador cru', async () => {
+    const api = new FakeApi().install();
+    for (const [type, label] of TARGET_DELETE_TYPES) {
+      api.log('create', type, `id-${type}`, `Resumo de ${label}`);
+    }
+    renderActivity(api);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Exclusão de meta').length).toBeGreaterThan(0);
+    });
+    for (const [type, label] of TARGET_DELETE_TYPES) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+      expect(screen.queryByText(type)).not.toBeInTheDocument();
+    }
+  });
+});

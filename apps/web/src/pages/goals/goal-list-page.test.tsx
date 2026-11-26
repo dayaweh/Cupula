@@ -1,7 +1,7 @@
 import { I18nProvider } from '@cupula/i18n/react';
 import { ToastProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -171,5 +171,28 @@ describe('tela de metas', () => {
     renderList(new FakeApi());
     expect(await screen.findByText('Nenhuma meta ainda')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Criar meta' })).toBeVisible();
+  });
+
+  it('apaga a meta e desfaz pelo aviso, casando a atividade goal_delete', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const goal = api.addGoal('Casa de pedra', { startDay: TODAY });
+    renderList(api);
+
+    await screen.findByRole('link', { name: 'Casa de pedra' });
+    await user.click(screen.getByRole('button', { name: 'Apagar Casa de pedra' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Apagar a meta?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Apagar meta' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Casa de pedra' })).toBeNull();
+    });
+    expect(api.goals.find((item) => item.id === goal.id)?.deletedAt).not.toBeNull();
+
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+
+    expect(await screen.findByRole('link', { name: 'Casa de pedra' })).toBeVisible();
+    expect(api.goals.find((item) => item.id === goal.id)?.deletedAt).toBeNull();
   });
 });

@@ -72,6 +72,7 @@ import type { PersonDateInput } from '../people/dates.ts';
 import { createRecurrenceWork, defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
 import type { RecurrenceWork, SeriesException, SeriesInput } from '../recurrence.ts';
 import { revisitDueDay } from '../dreams/revisit.ts';
+import { dreamRoleOf } from '../dreams/access.ts';
 import { effectiveRange } from '../travel/dates.ts';
 import { statusOf } from '../travel/status.ts';
 import type { JobHandler } from '../scheduler.ts';
@@ -1248,24 +1249,36 @@ const DREAM_REVISIT_TIME = '09:00';
 const DREAM_REVISIT_MONTHLY_TITLE = 'Faz um mês que você não visita seu Quadro dos Sonhos';
 const DREAM_REVISIT_QUARTERLY_TITLE = 'Faz três meses que você não visita seu Quadro dos Sonhos';
 
-function liveDreamRealizedIds(core: Core, ids: readonly string[]): Set<string> {
+function liveDreamRealizedIds(core: Core, userId: string, ids: readonly string[]): Set<string> {
   if (ids.length === 0) {
     return new Set();
   }
+  const rows = core.db
+    .select({
+      id: dreamLinks.id,
+      dreamUserId: dreams.userId,
+      cupolaId: dreams.cupolaId,
+    })
+    .from(dreamLinks)
+    .innerJoin(dreams, eq(dreams.id, dreamLinks.dreamId))
+    .where(
+      and(
+        inArray(dreamLinks.id, ids),
+        isNull(dreamLinks.deletedAt),
+        isNull(dreams.deletedAt),
+        ne(dreams.status, 'realized'),
+      ),
+    )
+    .all();
   return new Set(
-    core.db
-      .select({ id: dreamLinks.id })
-      .from(dreamLinks)
-      .innerJoin(dreams, eq(dreams.id, dreamLinks.dreamId))
-      .where(
-        and(
-          inArray(dreamLinks.id, ids),
-          isNull(dreamLinks.deletedAt),
-          isNull(dreams.deletedAt),
-          ne(dreams.status, 'realized'),
-        ),
+    rows
+      .filter(
+        (row) =>
+          dreamRoleOf(core.db, userId, {
+            cupolaId: row.cupolaId,
+            userId: row.dreamUserId,
+          }) !== null,
       )
-      .all()
       .map((row) => row.id),
   );
 }
@@ -1282,7 +1295,6 @@ function collectDreamRevisitReminders(
   core: Core,
   ctx: Ctx,
   now: number,
-  horizonEnd: number,
   timeZone: string,
   desired: Map<string, DesiredReminder>,
   scanned: Set<string>,
@@ -1323,7 +1335,7 @@ function collectDreamRevisitReminders(
     return 1;
   }
   const dueAt = zonedDateTimeToInstant(dueDay, DREAM_REVISIT_TIME, timeZone);
-  if (dueAt < now || dueAt >= horizonEnd) {
+  if (dueDay > formatDay(now, timeZone)) {
     return 1;
   }
   const want: DesiredReminder = {
@@ -1616,7 +1628,6 @@ export function refreshReminderHorizon(
     core,
     ctx,
     now,
-    horizonEnd,
     timeZone,
     desired,
     scanned,
@@ -1692,6 +1703,7 @@ export function refreshReminderHorizon(
   );
   const liveRealized = liveDreamRealizedIds(
     core,
+    ctx.userId,
     existing
       .filter((row) => row.entityType === 'dream_realized' && row.entityId !== null)
       .map((row) => row.entityId as string),

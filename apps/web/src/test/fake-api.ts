@@ -2455,6 +2455,8 @@ export class FakeApi {
       budgets: FakeTravelBudgetRecord[];
     }
   >();
+  #goalDeleteUndo = new Map<string, { linkIds: string[] }>();
+  #travelPlaceDeleteUndo = new Map<string, { linkIds: string[] }>();
   #travelExpenseDeleteUndo = new Map<string, { expenseId: string; transactionId: string | null }>();
   #travelPhotoDeleteUndo = new Map<
     string,
@@ -11473,6 +11475,16 @@ export class FakeApi {
           record.deletedAt = entry.action === 'create' ? this.now : null;
         }
       }
+      if (entry.entityType === 'goal_delete' && entry.action === 'delete') {
+        const saved = this.#goalDeleteUndo.get(entry.id);
+        const record = this.goals.find((item) => item.id === entry.entityId);
+        if (record !== undefined) record.deletedAt = null;
+        if (saved !== undefined) {
+          for (const link of this.dreamLinks) {
+            if (saved.linkIds.includes(link.id)) link.deletedAt = null;
+          }
+        }
+      }
       if (entry.entityType === 'goal_checkin') {
         const checkin = this.goalCheckins.find((item) => item.id === entry.entityId);
         if (checkin !== undefined) {
@@ -11586,6 +11598,16 @@ export class FakeApi {
             ) {
               this.travelBudgets.push({ ...budget });
             }
+          }
+        }
+      }
+      if (entry.entityType === 'travel_place_delete' && entry.action === 'delete') {
+        const saved = this.#travelPlaceDeleteUndo.get(entry.id);
+        const place = this.travelPlaces.find((item) => item.id === entry.entityId);
+        if (place !== undefined) place.deletedAt = null;
+        if (saved !== undefined) {
+          for (const link of this.dreamLinks) {
+            if (saved.linkIds.includes(link.id)) link.deletedAt = null;
           }
         }
       }
@@ -13955,8 +13977,18 @@ export class FakeApi {
         return ok(this.#goalDetail(record));
       }
       if (method === 'DELETE') {
+        const linkIds = this.dreamLinks
+          .filter(
+            (link) =>
+              link.targetType === 'goal' && link.targetId === record.id && link.deletedAt === null,
+          )
+          .map((link) => link.id);
+        for (const link of this.dreamLinks) {
+          if (linkIds.includes(link.id)) link.deletedAt = this.now;
+        }
         record.deletedAt = this.now;
-        this.log('delete', 'goal', record.id, 'Meta excluída');
+        const entry = this.log('delete', 'goal_delete', record.id, 'Meta excluída');
+        this.#goalDeleteUndo.set(entry.id, { linkIds });
         return ok({ ok: true });
       }
     }
@@ -18339,8 +18371,20 @@ export class FakeApi {
         return ok(this.#travelPlaceOutput(place));
       }
       if (method === 'DELETE') {
+        const linkIds = this.dreamLinks
+          .filter(
+            (link) =>
+              link.targetType === 'travel_place' &&
+              link.targetId === place.id &&
+              link.deletedAt === null,
+          )
+          .map((link) => link.id);
+        for (const link of this.dreamLinks) {
+          if (linkIds.includes(link.id)) link.deletedAt = this.now;
+        }
         place.deletedAt = this.now;
-        this.log('delete', 'travel_place', place.id, 'Lugar excluído');
+        const entry = this.log('delete', 'travel_place_delete', place.id, 'Lugar excluído');
+        this.#travelPlaceDeleteUndo.set(entry.id, { linkIds });
         return ok({ ok: true });
       }
     }

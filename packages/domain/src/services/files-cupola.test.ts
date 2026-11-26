@@ -189,4 +189,35 @@ describe('arquivo referenciado por sonho de cúpula (2.14)', () => {
       NotFoundError,
     );
   });
+
+  it('membro leitor lê a foto da viagem de cúpula e não membro recebe 404', async () => {
+    const trip = services.travelTrips.create(ctx, { name: 'Sintra', cupolaId });
+    const photo = await services.travelPhotos.upload(ctx, trip.id, PNG, 'sintra.png');
+
+    const viewer = addViewer('Leitora');
+    const content = await services.files.getContent(viewer, photo.fileId);
+    expect(content.bytes.equals(PNG)).toBe(true);
+
+    const outsider = userCtx(syntheticUser('Estranha'), 'req-estranha', env.clock.now);
+    await expect(services.files.getContent(outsider, photo.fileId)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+
+  it('membro leitor lê a capa da viagem de cúpula e não membro recebe 404', async () => {
+    const trip = services.travelTrips.create(ctx, { name: 'Sintra', cupolaId });
+    const photo = await services.travelPhotos.upload(ctx, trip.id, PNG, 'sintra.png');
+    services.travelPhotos.setCover(ctx, trip.id, photo.id);
+    const detail = services.travelTrips.get(ctx, trip.id);
+    const coverFileId = detail.coverFileId ?? '';
+
+    const viewer = addViewer('Leitora');
+    const content = await services.files.getContent(viewer, coverFileId);
+    expect(content.bytes.equals(PNG)).toBe(true);
+
+    const outsider = userCtx(syntheticUser('Estranha'), 'req-estranha', env.clock.now);
+    await expect(services.files.getContent(outsider, coverFileId)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
 });

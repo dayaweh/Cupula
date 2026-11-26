@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newId, users } from '@cupula/db';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newId, dreamLinks, dreams, users } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { Core } from '../core.ts';
@@ -226,7 +226,7 @@ describe('lugares: quero conhecer e por onde andei', () => {
     fixture.places.remove(fixture.ctx, placed.id);
     expect(fixture.places.wishlist(fixture.ctx).items).toEqual([]);
     const entry = fixture.activity
-      .list(fixture.ctx, { limit: 10, entityType: 'travel_place' })
+      .list(fixture.ctx, { limit: 10, entityType: 'travel_place_delete' })
       .items.find((item) => item.action === 'delete');
     fixture.activity.undo(fixture.ctx, entry?.id ?? '');
     expect(fixture.places.wishlist(fixture.ctx).items.map((item) => item.id)).toEqual([placed.id]);
@@ -256,5 +256,71 @@ describe('lugares: quero conhecer e por onde andei', () => {
     expect(fixture.places.search(fixture.ctx, 'Lisboa', 8).items).toEqual([]);
     const stranger = syntheticUser('Estranho');
     expect(fixture.places.search(stranger, 'porto', 8).items).toEqual([]);
+  });
+});
+
+describe('lugares: leitura em lote', () => {
+  function seedDreamLink(placeId: string, title: string): string {
+    const now = fixture.env.clock.now();
+    const dreamId = newId();
+    fixture.handle.db
+      .insert(dreams)
+      .values({
+        id: dreamId,
+        userId: fixture.ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        cupolaId: null,
+        title,
+        horizonKind: 'someday',
+      })
+      .run();
+    fixture.handle.db
+      .insert(dreamLinks)
+      .values({
+        id: newId(),
+        userId: fixture.ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        dreamId,
+        targetType: 'travel_place',
+        targetId: placeId,
+        suggestionDismissedAt: null,
+        revision: 1,
+      })
+      .run();
+    return dreamId;
+  }
+
+  function dreamReads(run: () => void): string[] {
+    const spy = vi.spyOn(fixture.handle.sqlite, 'prepare');
+    try {
+      run();
+      return spy.mock.calls
+        .map(([source]) => source)
+        .filter((source) => source.includes('"dream_links"'));
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('lê o sonho de origem de todos os lugares numa consulta só', () => {
+    const dreamIds: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const place = fixture.places.create(fixture.ctx, {
+        name: `Lugar ${String(index)}`,
+        city: 'Porto',
+        country: 'Portugal',
+      });
+      dreamIds.push(seedDreamLink(place.id, `Sonho ${String(index)}`));
+    }
+
+    let listed: ReturnType<TravelPlacesService['wishlist']> | undefined;
+    const reads = dreamReads(() => {
+      listed = fixture.places.wishlist(fixture.ctx);
+    });
+
+    expect(reads).toHaveLength(1);
+    expect(listed?.items.map((item) => item.dream?.id)).toEqual(dreamIds);
   });
 });

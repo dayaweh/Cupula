@@ -364,6 +364,7 @@ export const ptBR = {
       goalMilestone: 'Marco da meta',
       goalOrder: 'Ordem das metas',
       goalConvert: 'Conversão da meta',
+      goalDelete: 'Exclusão de meta',
       lifeWheelMonth: 'Avaliação da Roda',
       lifeWheelScore: 'Nota da Roda',
     },
@@ -5323,6 +5324,7 @@ export const ptBR = {
       photo: 'Foto da viagem',
       cover: 'Capa da viagem',
       place: 'Lugar',
+      placeDelete: 'Lugar excluído',
       companion: 'Companheiro da viagem',
     },
     status: {
