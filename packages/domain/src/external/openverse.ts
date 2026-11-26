@@ -71,7 +71,7 @@ function toItem(value: unknown): ImageSearchItem | null {
   if (!LICENSES.has(license)) {
     return null;
   }
-  if (value['mature'] === true) {
+  if (value['mature'] !== undefined && value['mature'] !== null && value['mature'] !== false) {
     return null;
   }
   return {

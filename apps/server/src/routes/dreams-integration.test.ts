@@ -222,6 +222,25 @@ describe('ajustes, busca, conexões da nota e sino', () => {
     expect(afterVisit.some((item) => item.entityType === 'dream_revisit')).toBe(false);
   });
 
+  it('sonho, quadro e horizonte não criam evento na agenda', async () => {
+    harness = await openHarness();
+    await createDream({ title: 'Casa de pedra', horizon: { kind: 'date', day: '2027-03-15' } });
+    const board = await call(current().app, `${API}/dreams/boards`, {
+      cookie: current().cookie,
+      json: { name: 'Meu quadro' },
+    });
+    expect(board.status).toBe(201);
+
+    const from = Date.UTC(2027, 0, 1);
+    const to = Date.UTC(2027, 11, 31);
+    const events = await call(current().app, `${API}/events?from=${from}&to=${to}`, {
+      cookie: current().cookie,
+    });
+    expect(events.status).toBe(200);
+    const body = await readJson(events);
+    expect(Array.isArray(body.items) ? body.items : []).toEqual([]);
+  });
+
   it('o sino sugere o realizado e o marcar como realizado limpa o aviso', async () => {
     harness = await openHarness();
     const dream = await createDream({ title: 'Casa de pedra', phrase: 'Mar ao fundo' });

@@ -988,6 +988,35 @@ describe('SEG-3-05 (S28): a CSP não abre a porta para o Google', () => {
   });
 });
 
+describe('fase 9: a CSP não cita o host do Openverse', () => {
+  const OPENVERSE = 'api.openverse.org';
+
+  it('nenhuma diretiva das CSPs conhecidas cita o Openverse', () => {
+    for (const policy of [CONTENT_SECURITY_POLICY, USER_CONTENT_CSP, PDF_CONTENT_CSP]) {
+      for (const directive of policy.split(';')) {
+        expect(directive).not.toContain(OPENVERSE);
+      }
+    }
+  });
+
+  it('documento, API, erro e arquivo respondem sem o host do Openverse no cabeçalho', async () => {
+    const { app, cookie } = await signedIn();
+    const png = await uploadFile(app, cookie, PNG, 'foto.png');
+    const responses = [
+      await call(app, '/'),
+      await call(app, `${API}/status`),
+      await call(app, `${API}/dreams/openverse?q=farol`, { cookie }),
+      await call(app, `${API}/nao-existe`, { cookie }),
+      await call(app, `${API}/files/${png}`, { cookie }),
+    ];
+    for (const response of responses) {
+      const policy = response.headers.get('content-security-policy') ?? '';
+      expect(policy).not.toBe('');
+      expect(policy).not.toContain(OPENVERSE);
+    }
+  });
+});
+
 describe('fase 4: sessão e CSRF em hábitos, metas e Roda da Vida', () => {
   const READS = ['/habits', '/habits/today', '/goals', '/life-wheel?from=2026-01&to=2026-01'];
   const WRITES: readonly (readonly [string, string])[] = [

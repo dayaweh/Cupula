@@ -91,6 +91,7 @@ describe('Openverse: leitura da busca (2.11 e 6.2)', () => {
     });
     expect(new Headers(init?.headers).get('user-agent')).toBe(EXTERNAL_USER_AGENT);
     expect(new Headers(init?.headers).get('accept')).toBe('application/json');
+    expect([...new Headers(init?.headers).keys()].sort()).toEqual(['accept', 'user-agent']);
     expect(page.page).toBe(2);
     expect(page.hasMore).toBe(true);
     expect(page.items).toHaveLength(3);
@@ -119,6 +120,7 @@ describe('Openverse: leitura da busca (2.11 e 6.2)', () => {
       results: [
         { ...LIGHTHOUSE, id: 'não-é-uuid' },
         { ...LIGHTHOUSE, mature: true },
+        { ...LIGHTHOUSE, mature: 'true' },
         { ...LIGHTHOUSE, license: 'by-nc-sa' },
         { ...LIGHTHOUSE, license: 'by-sa', id: BY_SA },
         {
@@ -232,6 +234,17 @@ describe('Openverse: repasse da imagem (2.11)', () => {
     ]);
     expect(asset.fullSize).toBe(false);
     expect(Buffer.from(asset.bytes).equals(PNG)).toBe(true);
+  });
+
+  it('recusa o redirecionamento sem seguir para outro host', async () => {
+    const redirecting = createOpenverseImageClient({
+      fetch: () => Promise.reject(new TypeError('redirect mode is set to error')),
+    });
+    await expect(redirecting.thumb(BY)).rejects.toMatchObject({ code: 'network' });
+    const limited = createOpenverseImageClient({
+      fetch: () => Promise.reject(new TypeError('redirect mode is set to error')),
+    });
+    await expect(limited.search('farol', 1)).rejects.toMatchObject({ code: 'network' });
   });
 
   it('recusa id inválido, imagem acima de 15 MiB e 429', async () => {
