@@ -196,6 +196,47 @@ describe('área livre na página do quadro', () => {
     expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeEnabled();
   });
 
+  it('soma as setas seguidas sem perder nenhuma ação', async () => {
+    const api = new FakeApi();
+    const { board } = seed(api);
+    renderBoard(api, `/sonhos/quadros/${board.id}`);
+
+    const title = await screen.findByText('Casa de pedra com vista para o mar');
+    fireEvent.click(title.closest('[data-konva="Group"]') as HTMLElement);
+    await screen.findByRole('toolbar', { name: 'Ações do item selecionado' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+
+    await waitFor(() => {
+      expect(api.callsTo('PUT', `/dreams/boards/${board.id}/layout`)).toHaveLength(1);
+    });
+    const body = api.callsTo('PUT', `/dreams/boards/${board.id}/layout`)[0]?.body as {
+      items: { x: number }[];
+    };
+    expect(body.items[0]).toMatchObject({ x: 103 });
+  });
+
+  it('gira oito vezes seguidas e chega a oito graus', async () => {
+    const api = new FakeApi();
+    const { board } = seed(api);
+    renderBoard(api, `/sonhos/quadros/${board.id}`);
+
+    const title = await screen.findByText('Casa de pedra com vista para o mar');
+    fireEvent.click(title.closest('[data-konva="Group"]') as HTMLElement);
+    await screen.findByRole('toolbar', { name: 'Ações do item selecionado' });
+    for (let step = 0; step < 8; step += 1) fireEvent.keyDown(window, { key: ']' });
+
+    await waitFor(() => {
+      expect(api.callsTo('PUT', `/dreams/boards/${board.id}/layout`)).toHaveLength(1);
+    });
+    const body = api.callsTo('PUT', `/dreams/boards/${board.id}/layout`)[0]?.body as {
+      items: { rotation: number }[];
+    };
+    expect(body.items[0]).toMatchObject({ rotation: 8 });
+    expect(screen.getByText('Girado 1°')).toBeTruthy();
+  });
+
   it('desfaz com Ctrl+Z e devolve a posição', async () => {
     const api = new FakeApi();
     const { board, item } = seed(api);

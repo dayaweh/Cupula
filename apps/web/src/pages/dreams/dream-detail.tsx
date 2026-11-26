@@ -82,7 +82,7 @@ function DreamCreditLine({ dream }: { readonly dream: DreamDetail }) {
         <bdi>{label}</bdi>
         {origin === null ? null : (
           <>
-            {' Â· '}
+            {' · '}
             <a
               href={origin}
               target="_blank"

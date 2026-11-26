@@ -168,28 +168,44 @@ describe('arquivo PNG', () => {
     expect(exportFileName('  ', '2027-03-15')).toBe('quadro-2027-03-15.png');
   });
 
-  it('pede o PNG ao palco com a área calculada', async () => {
+  it('pede o PNG ao palco com a área calculada, no molde do Konva 10', async () => {
     const blob = new Blob(['png'], { type: 'image/png' });
-    const toBlob = vi.fn((config: unknown, callback: (value: Blob | null) => void) => {
-      callback(blob);
+    const toBlob = vi.fn((config: { callback: (value: Blob | null) => void }): Promise<Blob> => {
+      config.callback(blob);
+      return Promise.resolve(blob);
     });
     const result = await requestStageBlob(
       { toBlob },
       { x: -64, y: -64, width: 1_436, height: 896, pixelRatio: 3 },
     );
     expect(result).toBe(blob);
-    expect(toBlob).toHaveBeenCalledWith(
-      { x: -64, y: -64, width: 1_436, height: 896, pixelRatio: 3, mimeType: 'image/png' },
-      expect.any(Function),
-    );
+    const config = toBlob.mock.calls[0]?.[0];
+    expect(config).toMatchObject({
+      x: -64,
+      y: -64,
+      width: 1_436,
+      height: 896,
+      pixelRatio: 3,
+      mimeType: 'image/png',
+    });
+    expect(typeof config?.callback).toBe('function');
+  });
+
+  it('aceita a promessa do palco sem callback', async () => {
+    const blob = new Blob(['png'], { type: 'image/png' });
+    const toBlob = vi.fn(() => Promise.resolve(blob));
+    await expect(
+      requestStageBlob({ toBlob }, { x: 0, y: 0, width: 10, height: 10, pixelRatio: 1 }),
+    ).resolves.toBe(blob);
   });
 
   it('recusa quando o palco não produz o blob', async () => {
     await expect(
       requestStageBlob(
         {
-          toBlob: (_config, callback) => {
-            callback(null);
+          toBlob: (config) => {
+            config.callback(null);
+            return Promise.resolve(new Blob());
           },
         },
         {

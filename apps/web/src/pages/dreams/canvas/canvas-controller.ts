@@ -64,12 +64,17 @@ export function useCanvasController(
   const [flags, setFlags] = useState({ canUndo: false, canRedo: false });
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const [transform, setTransform] = useState<ViewTransform>({ zoom: 1, pan: { x: 0, y: 0 } });
+  const itemsRef = useRef<readonly DreamBoardItem[]>(items);
+  const selectedRef = useRef<readonly string[]>(selectedIds);
 
   revisionRef.current = board?.layoutRevision ?? revisionRef.current;
+  itemsRef.current = items;
+  selectedRef.current = selectedIds;
 
   useEffect(() => {
     historyRef.current.clear();
     setSelectedIds([]);
+    selectedRef.current = [];
     setFlags({ canUndo: false, canRedo: false });
     setAnnouncement(null);
     setTransform({ zoom: 1, pan: { x: 0, y: 0 } });
@@ -81,6 +86,7 @@ export function useCanvasController(
 
   useEffect(() => {
     if (board === null) return;
+    itemsRef.current = board.items;
     setItems(board.items);
     if (historyRef.current.size === 0) historyRef.current.reset(board.items);
   }, [board]);
@@ -136,6 +142,7 @@ export function useCanvasController(
   const apply = useCallback(
     (next: readonly DreamBoardItem[], action: CanvasAnnouncement) => {
       if (readOnly) return;
+      itemsRef.current = next;
       historyRef.current.commit(next);
       setItems(next);
       syncFlags();
@@ -147,31 +154,35 @@ export function useCanvasController(
 
   const withSelected = useCallback(
     (change: (item: DreamBoardItem) => DreamBoardItem): readonly DreamBoardItem[] =>
-      items.map((item) => (selectedIds.includes(item.id) ? change(item) : item)),
-    [items, selectedIds],
+      itemsRef.current.map((item) => (selectedRef.current.includes(item.id) ? change(item) : item)),
+    [],
   );
 
   const select = useCallback(
     (id: string, additive: boolean) => {
       if (readOnly) return;
-      setSelectedIds((current) => {
-        if (!additive) return [id];
-        return current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id];
-      });
+      const current = selectedRef.current;
+      const next = !additive
+        ? [id]
+        : current.includes(id)
+          ? current.filter((entry) => entry !== id)
+          : [...current, id];
+      selectedRef.current = next;
+      setSelectedIds(next);
     },
     [readOnly],
   );
 
   const commit = useCallback(
     (id: string, geometry: DreamGeometry) => {
-      const current = items.find((item) => item.id === id);
+      const current = itemsRef.current.find((item) => item.id === id);
       if (current === undefined) return;
       apply(
-        items.map((item) => (item.id === id ? { ...item, ...geometry } : item)),
+        itemsRef.current.map((item) => (item.id === id ? { ...item, ...geometry } : item)),
         { type: 'move' },
       );
     },
-    [apply, items],
+    [apply],
   );
 
   const nudge = useCallback(
@@ -213,24 +224,24 @@ export function useCanvasController(
 
   const bringForward = useCallback(
     (id: string) => {
-      const top = Math.max(...items.map((item) => item.z), 0);
+      const top = Math.max(...itemsRef.current.map((item) => item.z), 0);
       apply(
-        items.map((item) => (item.id === id ? { ...item, z: top + 1 } : item)),
+        itemsRef.current.map((item) => (item.id === id ? { ...item, z: top + 1 } : item)),
         { type: 'layer' },
       );
     },
-    [apply, items],
+    [apply],
   );
 
   const sendBack = useCallback(
     (id: string) => {
-      const bottom = Math.min(...items.map((item) => item.z), 0);
+      const bottom = Math.min(...itemsRef.current.map((item) => item.z), 0);
       apply(
-        items.map((item) => (item.id === id ? { ...item, z: bottom - 1 } : item)),
+        itemsRef.current.map((item) => (item.id === id ? { ...item, z: bottom - 1 } : item)),
         { type: 'layer' },
       );
     },
-    [apply, items],
+    [apply],
   );
 
   const removeOnServer = useCallback(
@@ -251,17 +262,19 @@ export function useCanvasController(
 
   const removeSelected = useCallback(() => {
     if (readOnly) return;
-    const targets = items.filter((item) => selectedIds.includes(item.id));
+    const targets = itemsRef.current.filter((item) => selectedRef.current.includes(item.id));
     if (targets.length === 0) return;
-    const remaining = items.filter((item) => !selectedIds.includes(item.id));
+    const remaining = itemsRef.current.filter((item) => !selectedRef.current.includes(item.id));
     const ids = targets.map((item) => item.id);
+    itemsRef.current = remaining;
     historyRef.current.commit(remaining, ids);
     setItems(remaining);
+    selectedRef.current = [];
     setSelectedIds([]);
     syncFlags();
     announce({ type: 'delete' });
     removeOnServer(ids);
-  }, [announce, items, readOnly, removeOnServer, selectedIds, syncFlags]);
+  }, [announce, readOnly, removeOnServer, syncFlags]);
 
   const undo = useCallback(() => {
     if (readOnly) return;
@@ -270,7 +283,9 @@ export function useCanvasController(
       announce({ type: 'undo' });
       return;
     }
+    itemsRef.current = step.items;
     setItems(step.items);
+    selectedRef.current = [];
     setSelectedIds([]);
     syncFlags();
     announce({ type: 'undo' });
@@ -297,7 +312,9 @@ export function useCanvasController(
       announce({ type: 'redo' });
       return;
     }
+    itemsRef.current = step.items;
     setItems(step.items);
+    selectedRef.current = [];
     setSelectedIds([]);
     syncFlags();
     announce({ type: 'redo' });
@@ -317,6 +334,7 @@ export function useCanvasController(
   }, []);
 
   const clearSelection = useCallback(() => {
+    selectedRef.current = [];
     setSelectedIds([]);
     announce({ type: 'deselect' });
   }, [announce]);

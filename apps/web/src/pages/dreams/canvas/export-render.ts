@@ -169,7 +169,9 @@ export interface StageBlobConfig extends ExportRect {
 }
 
 export interface StageLike {
-  toBlob(config: StageBlobConfig, callback: (blob: Blob | null) => void): void;
+  toBlob(
+    config: StageBlobConfig & { readonly callback: (blob: Blob | null) => void },
+  ): Promise<Blob> | undefined;
 }
 
 export function requestStageBlob(
@@ -177,23 +179,32 @@ export function requestStageBlob(
   config: ExportRect & { readonly pixelRatio: number },
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    stage.toBlob(
-      {
-        x: config.x,
-        y: config.y,
-        width: config.width,
-        height: config.height,
-        pixelRatio: config.pixelRatio,
-        mimeType: 'image/png',
-      },
-      (blob) => {
-        if (blob === null) {
-          reject(new Error('PNG vazio'));
-          return;
-        }
-        resolve(blob);
-      },
-    );
+    let settled = false;
+    const done = (blob: Blob | null): void => {
+      if (settled) return;
+      settled = true;
+      if (blob === null) {
+        reject(new Error('PNG vazio'));
+        return;
+      }
+      resolve(blob);
+    };
+    const result = stage.toBlob({
+      x: config.x,
+      y: config.y,
+      width: config.width,
+      height: config.height,
+      pixelRatio: config.pixelRatio,
+      mimeType: 'image/png',
+      callback: done,
+    });
+    if (result instanceof Promise) {
+      result.then(done, (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error instanceof Error ? error : new Error('PNG vazio'));
+      });
+    }
   });
 }
 

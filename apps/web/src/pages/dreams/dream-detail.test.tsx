@@ -99,11 +99,11 @@ describe('detalhe do sonho', () => {
       name: 'Imagem do sonho Casa de pedra com vista para o mar',
     });
     expect(photo).toHaveAttribute('src', expect.stringContaining(`/api/v1/files/${seeded.fileId}`));
-    expect(screen.getByText(/Foto: Ana Lima · CC BY 4.0/)).toBeVisible();
-    expect(screen.getByRole('link', { name: 'ver origem' })).toHaveAttribute(
-      'href',
-      'https://openverse.example/foto',
-    );
+    const originLink = screen.getByRole('link', { name: 'ver origem' });
+    const creditLine = originLink.closest('p');
+    if (creditLine === null) throw new Error('O crédito não está no parágrafo.');
+    expect(creditLine.textContent).toBe('Foto: Ana Lima · CC BY 4.0 · ver origem');
+    expect(originLink).toHaveAttribute('href', 'https://openverse.example/foto');
     expect(screen.getByText('Confira a licença antes de publicar.')).toBeVisible();
 
     const path = screen.getByRole('region', { name: 'Caminho' });

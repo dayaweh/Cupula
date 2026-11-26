@@ -1,4 +1,5 @@
 import { startServer } from '@cupula/server';
+import { createFakeImageSearchClient } from '../packages/domain/src/test-support/dreams-fake-openverse.ts';
 import { createFakeMapTileClient } from '../packages/domain/src/test-support/travel-fake-maps.ts';
 import { createFakePlaceSearchClient } from '../packages/domain/src/test-support/travel-fake-places.ts';
 import { createFakeTravelRateClient } from '../packages/domain/src/test-support/travel-fake-rates.ts';
@@ -25,7 +26,13 @@ const places = createFakePlaceSearchClient();
 const maps = createFakeMapTileClient({
   style: Buffer.from(JSON.stringify(E2E_STYLE)),
 });
+const openverse = createFakeImageSearchClient();
 
 startServer({
-  external: { rates: rates.client, places: places.client, maps: maps.client },
+  external: {
+    rates: rates.client,
+    places: places.client,
+    maps: maps.client,
+    images: openverse.client,
+  },
 });
