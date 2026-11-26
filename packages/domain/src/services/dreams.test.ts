@@ -1,4 +1,5 @@
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { decryptBlob, encryptBlob } from '@cupula/crypto';
@@ -1001,5 +1002,90 @@ describe('correções da revisão: escopo, tetos, nota e cursor', () => {
     ]);
     fixture.dreams.remove(fixture.ctx, dream.id);
     expect(reminders.list(fixture.ctx, { limit: 100 }).items).toEqual([]);
+  });
+});
+
+const STATEMENT_PATTERN = /^\s*(?:select|insert|update|delete|with)\b/iu;
+
+function countQueries(run: () => void): number {
+  const prototype: object = Database.prototype;
+  const original: unknown = Reflect.get(prototype, 'prepare');
+  if (typeof original !== 'function') {
+    throw new Error('O driver SQLite não expõe o prepare.');
+  }
+  let count = 0;
+  const counted = function countedPrepare(this: unknown, source: string): unknown {
+    if (STATEMENT_PATTERN.test(source)) {
+      count += 1;
+    }
+    return Reflect.apply(original, this, [source]);
+  };
+  if (!Reflect.set(prototype, 'prepare', counted)) {
+    throw new Error('Não foi possível instrumentar o prepare do driver.');
+  }
+  try {
+    run();
+  } finally {
+    Reflect.set(prototype, 'prepare', original);
+  }
+  return count;
+}
+
+function linkGoal(dreamId: string, goalId: string): void {
+  const now = fixture.env.clock.now();
+  fixture.handle.db
+    .insert(dreamLinks)
+    .values({
+      id: newId(),
+      userId: fixture.ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      dreamId,
+      targetType: 'goal',
+      targetId: goalId,
+      revision: 1,
+    })
+    .run();
+}
+
+describe('leitura em lote da biblioteca e do sonho do dia (fase 9, 6.9)', () => {
+  it('lê o quadro principal e os candidatos do dia numa consulta só', () => {
+    const board = fixture.boards.ensureMain(fixture.ctx);
+    for (let index = 0; index < 6; index += 1) {
+      fixture.dreams.create(fixture.ctx, {
+        title: `Sonho ${String(index)}`,
+        phrase: 'Uma frase.',
+        boardId: board.id,
+        at: { x: index, y: index },
+      });
+    }
+    const queries = countQueries(() => {
+      fixture.dreams.today(fixture.ctx);
+    });
+    expect(queries).toBe(3);
+  });
+
+  it('lista a biblioteca com o mesmo número de consultas em qualquer página', () => {
+    const goals = createGoalsService(fixture.core);
+    for (let index = 0; index < 12; index += 1) {
+      const dream = fixture.dreams.create(fixture.ctx, {
+        title: `Sonho ${String(index)}`,
+        phrase: 'Uma frase.',
+      });
+      if (index < 6) {
+        const goal = goals.create(fixture.ctx, {
+          title: `Meta ${String(index)}`,
+          kind: 'boolean',
+        });
+        linkGoal(dream.id, goal.id);
+      }
+    }
+    const shortPage = countQueries(() => {
+      fixture.dreams.list(fixture.ctx, { limit: 2 });
+    });
+    const longPage = countQueries(() => {
+      fixture.dreams.list(fixture.ctx, { limit: 12 });
+    });
+    expect(longPage).toBe(shortPage);
   });
 });

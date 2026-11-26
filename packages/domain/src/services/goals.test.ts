@@ -771,6 +771,41 @@ describe('lista sem N+1 (REV-4-07)', () => {
   });
 });
 
+describe('leitura de metas em lote (fase 9, 6.9)', () => {
+  it('lê muitas metas numa chamada, sem uma consulta por meta', () => {
+    const first = createNumeric({
+      title: 'Uma',
+      startValue: 0,
+      targetValue: 10,
+      startDay: dayOffset(-10),
+    });
+    service.addCheckin(ctx, first.id, { day: dayOffset(-1), value: 3 });
+    const small = countAllPrepared(() => service.readMany(ctx, [first.id]));
+
+    const ids = [first.id];
+    for (let index = 0; index < 5; index += 1) {
+      const goal = createNumeric({
+        title: `Outra ${String(index)}`,
+        startValue: 0,
+        targetValue: 10,
+        startDay: dayOffset(-10),
+      });
+      service.addCheckin(ctx, goal.id, { day: dayOffset(-1), value: 2 });
+      ids.push(goal.id);
+    }
+
+    const large = countAllPrepared(() => service.readMany(ctx, ids));
+    expect(large).toBe(small);
+    expect(countPrepared('from "goals"', () => service.readMany(ctx, ids))).toBe(1);
+    expect(countPrepared('from "users"', () => service.readMany(ctx, ids))).toBe(1);
+    expect(countPrepared('from "goal_milestones"', () => service.readMany(ctx, ids))).toBe(1);
+    expect(countPrepared('from "goal_checkins"', () => service.readMany(ctx, ids))).toBe(1);
+    const readings = service.readMany(ctx, ids);
+    expect(readings.size).toBe(6);
+    expect(readings.get(first.id)?.percent).toBe(30);
+  });
+});
+
 describe('completed_at da meta por hábito (REV-4-16)', () => {
   it('grava quando a leitura cruza o alvo e limpa quando volta abaixo', () => {
     const habitId = seedHabit({ target: 10, startDay: dayOffset(-10) });

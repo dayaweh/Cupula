@@ -76,7 +76,14 @@ import type { UndoHandler } from '../registry.ts';
 import { assertRole } from '../projects/roles.ts';
 import { createRemindersService } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
-import { buildDreams, creditOf, filePairOf, imageRefOf } from './dreams.ts';
+import {
+  buildDreams,
+  creditOf,
+  dreamRelationColumns,
+  dreamRelationsOf,
+  filePairOf,
+  imageRefOf,
+} from './dreams.ts';
 
 const CONFLICT_MESSAGE = 'O quadro mudou em outra aba. Recarregue antes de salvar.';
 const LAYOUT_CONFLICT_MESSAGE =
@@ -327,7 +334,7 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
       dreamIds.length === 0
         ? []
         : db
-            .select()
+            .select({ dream: dreams, ...dreamRelationColumns() })
             .from(dreams)
             .where(
               and(
@@ -337,7 +344,12 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
               ),
             )
             .all();
-    const built = buildDreams(core, ctx, dreamRows);
+    const built = buildDreams(
+      core,
+      ctx,
+      dreamRows.map((entry) => entry.dream),
+      dreamRelationsOf(dreamRows),
+    );
     const counts: BoardCounts = {
       dreams: itemRows.filter((item) => item.kind === 'dream').length,
       items: itemRows.length,
@@ -992,18 +1004,24 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
           currentRevision: row.layoutRevision,
         });
       }
+      const wanted = items.map((entry) => entry.id);
+      const rows =
+        wanted.length === 0
+          ? []
+          : db
+              .select()
+              .from(dreamBoardItems)
+              .where(
+                and(
+                  inArray(dreamBoardItems.id, wanted),
+                  eq(dreamBoardItems.boardId, id),
+                  isNull(dreamBoardItems.deletedAt),
+                ),
+              )
+              .all();
+      const byId = new Map(rows.map((item) => [item.id, item]));
       const resolved = items.map((entry) => {
-        const item = db
-          .select()
-          .from(dreamBoardItems)
-          .where(
-            and(
-              eq(dreamBoardItems.id, entry.id),
-              eq(dreamBoardItems.boardId, id),
-              isNull(dreamBoardItems.deletedAt),
-            ),
-          )
-          .get();
+        const item = byId.get(entry.id);
         if (item === undefined) {
           throw new NotFoundError(MISSING_ITEM_MESSAGE);
         }
@@ -1012,20 +1030,29 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
       const before = dreamBoardLayoutSnapshot(db, ctx.userId, id);
       core.transaction(() => {
         const now = ctx.now();
-        for (const { item, geometry } of resolved) {
-          db.update(dreamBoardItems)
-            .set({
+        if (resolved.length > 0) {
+          const payload = JSON.stringify(
+            resolved.map(({ item, geometry }) => ({
+              id: item.id,
               x: geometry.x,
               y: geometry.y,
               width: geometry.width,
               height: geometry.height,
               rotation: geometry.rotation,
               z: geometry.z,
-              revision: item.revision + 1,
-              ...touch(now),
-            })
-            .where(eq(dreamBoardItems.id, item.id))
-            .run();
+            })),
+          );
+          db.run(sql`update dream_board_items
+            set x = cast(json_extract(j.value, '$.x') as integer),
+                y = cast(json_extract(j.value, '$.y') as integer),
+                width = cast(json_extract(j.value, '$.width') as integer),
+                height = cast(json_extract(j.value, '$.height') as integer),
+                rotation = cast(json_extract(j.value, '$.rotation') as integer),
+                z = cast(json_extract(j.value, '$.z') as integer),
+                revision = revision + 1,
+                updated_at = ${now}
+            from json_each(${payload}) as j
+            where dream_board_items.id = json_extract(j.value, '$.id')`);
         }
         db.update(dreamBoards)
           .set({ layoutRevision: row.layoutRevision + 1, ...touch(now) })

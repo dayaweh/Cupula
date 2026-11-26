@@ -1651,26 +1651,53 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
 
     readMany(ctx, ids) {
       const result = new Map<string, GoalReading>();
-      for (const id of ids) {
-        if (result.has(id)) {
-          continue;
+      const wanted = [...new Set(ids)];
+      if (wanted.length === 0) {
+        return result;
+      }
+      const rows = db
+        .select()
+        .from(goals)
+        .where(and(inArray(goals.id, wanted), isNull(goals.deletedAt)))
+        .all();
+      const byOwner = new Map<string, GoalRow[]>();
+      for (const row of rows) {
+        const list = byOwner.get(row.userId);
+        if (list === undefined) {
+          byOwner.set(row.userId, [row]);
+        } else {
+          list.push(row);
         }
-        const row = db
-          .select()
-          .from(goals)
-          .where(and(eq(goals.id, id), isNull(goals.deletedAt)))
-          .get();
-        if (row === undefined) {
-          continue;
+      }
+      for (const [ownerId, ownerRows] of byOwner) {
+        const ownerCtx = { ...ctx, userId: ownerId };
+        const { today, timeZone } = todayIn(ownerCtx);
+        const ownerIds = ownerRows.map((row) => row.id);
+        const milestones = milestonesOfMany(db, ownerId, ownerIds);
+        const financeIds = ownerRows.filter((row) => row.source === 'finance').map((row) => row.id);
+        const links =
+          financeIds.length === 0
+            ? new Map<string, FinanceLinks>()
+            : financeLinksOfMany(db, ownerId, financeIds);
+        const resolved = readSources(ownerCtx, ownerRows, today, timeZone, links);
+        for (const row of ownerRows) {
+          const evaluated = evaluateGoal(
+            ownerCtx,
+            row,
+            today,
+            timeZone,
+            milestones.get(row.id) ?? [],
+            links.get(row.id) ?? NO_FINANCE_LINKS,
+            resolved.get(row.id),
+          );
+          result.set(row.id, {
+            id: row.id,
+            title: row.title,
+            percent: evaluated.goal.progress.percent,
+            currentValue: evaluated.goal.progress.currentValue,
+            targetValue: row.targetValue ?? 0,
+          });
         }
-        const evaluated = evaluatedOf({ ...ctx, userId: row.userId }, row);
-        result.set(id, {
-          id: row.id,
-          title: row.title,
-          percent: evaluated.goal.progress.percent,
-          currentValue: evaluated.goal.progress.currentValue,
-          targetValue: row.targetValue ?? 0,
-        });
       }
       return result;
     },

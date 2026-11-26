@@ -162,15 +162,101 @@ interface DreamRelationBag {
   readonly readings: readonly DreamLinkReading[];
 }
 
-export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dream[] {
-  if (rows.length === 0) {
+export interface DreamRelationPreset {
+  readonly tagIds: ReadonlyMap<string, readonly string[]>;
+  readonly boards: ReadonlyMap<string, readonly DreamBoardRef[]>;
+  readonly pages: ReadonlyMap<string, { readonly id: string; readonly title: string }>;
+}
+
+export interface DreamRelationColumns {
+  readonly tagIds: string | null;
+  readonly boards: string | null;
+  readonly pageTitle: string | null;
+}
+
+export interface DreamRelationRow extends DreamRelationColumns {
+  readonly dream: DreamRow;
+}
+
+export function dreamRelationColumns(): {
+  readonly tagIds: SQL<string | null>;
+  readonly boards: SQL<string | null>;
+  readonly pageTitle: SQL<string | null>;
+} {
+  return {
+    tagIds: sql<
+      string | null
+    >`(select json_group_array(g.tag_id order by g.tag_id) from taggings g inner join tags t on t.id = g.tag_id and t.deleted_at is null where g.entity_type = 'dream' and g.entity_id = "dreams"."id" and g.user_id = "dreams"."user_id" and g.deleted_at is null)`,
+    boards: sql<
+      string | null
+    >`(select json_group_array(json_object('id', b.id, 'name', b.name, 'isMain', b.is_main) order by b.position asc, b.id asc) from dream_board_items i inner join dream_boards b on b.id = i.board_id and b.deleted_at is null where i.kind = 'dream' and i.dream_id = "dreams"."id" and i.deleted_at is null)`,
+    pageTitle: sql<
+      string | null
+    >`(select p.title from pages p where p.id = "dreams"."page_id" and p.deleted_at is null)`,
+  };
+}
+
+function parseTagIds(value: string | null): string[] {
+  if (value === null) {
     return [];
   }
-  const { db } = core;
-  const ids = rows.map((row) => row.id);
-  const ownerIds = new Set(rows.map((row) => row.userId));
-  const cupolaIds = new Set(rows.flatMap((row) => (row.cupolaId === null ? [] : [row.cupolaId])));
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
 
+function parseBoardRefs(value: string | null): DreamBoardRef[] {
+  if (value === null) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const refs: DreamBoardRef[] = [];
+    for (const entry of parsed) {
+      if (typeof entry !== 'object' || entry === null) {
+        continue;
+      }
+      const id: unknown = Reflect.get(entry, 'id');
+      const name: unknown = Reflect.get(entry, 'name');
+      const isMain: unknown = Reflect.get(entry, 'isMain');
+      if (typeof id !== 'string' || typeof name !== 'string') {
+        continue;
+      }
+      refs.push({ id, name, isMain: isMain === 1 || isMain === true });
+    }
+    return refs;
+  } catch {
+    return [];
+  }
+}
+
+export function dreamRelationsOf(rows: readonly DreamRelationRow[]): DreamRelationPreset {
+  const tagIds = new Map<string, readonly string[]>();
+  const boards = new Map<string, readonly DreamBoardRef[]>();
+  const pages = new Map<string, { readonly id: string; readonly title: string }>();
+  for (const row of rows) {
+    tagIds.set(row.dream.id, parseTagIds(row.tagIds));
+    boards.set(row.dream.id, parseBoardRefs(row.boards));
+    if (row.dream.pageId !== null && row.pageTitle !== null) {
+      pages.set(row.dream.pageId, { id: row.dream.pageId, title: row.pageTitle });
+    }
+  }
+  return { tagIds, boards, pages };
+}
+
+function loadTagMap(
+  db: CupulaDatabase,
+  ids: readonly string[],
+  ownerIds: ReadonlySet<string>,
+): Map<string, string[]> {
   const tagRows = db
     .select({ entityId: taggings.entityId, tagId: taggings.tagId })
     .from(taggings)
@@ -178,7 +264,7 @@ export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dr
     .where(
       and(
         eq(taggings.entityType, 'dream'),
-        inArray(taggings.entityId, ids),
+        inArray(taggings.entityId, [...ids]),
         inArray(taggings.userId, [...ownerIds]),
         isNull(taggings.deletedAt),
       ),
@@ -194,7 +280,10 @@ export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dr
       bucket.push(row.tagId);
     }
   }
+  return tagMap;
+}
 
+function loadBoardMap(db: CupulaDatabase, ids: readonly string[]): Map<string, DreamBoardRef[]> {
   const boardRows = db
     .select({
       dreamId: dreamBoardItems.dreamId,
@@ -210,7 +299,7 @@ export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dr
     .where(
       and(
         eq(dreamBoardItems.kind, 'dream'),
-        inArray(dreamBoardItems.dreamId, ids),
+        inArray(dreamBoardItems.dreamId, [...ids]),
         isNull(dreamBoardItems.deletedAt),
       ),
     )
@@ -229,7 +318,13 @@ export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dr
       bucket.push(ref);
     }
   }
+  return boardMap;
+}
 
+function loadPageMap(
+  db: CupulaDatabase,
+  rows: readonly DreamRow[],
+): Map<string, { id: string; title: string }> {
   const pageIds = rows.flatMap((row) => (row.pageId === null ? [] : [row.pageId]));
   const pageRows =
     pageIds.length === 0
@@ -239,7 +334,26 @@ export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dr
           .from(pages)
           .where(and(inArray(pages.id, pageIds), isNull(pages.deletedAt)))
           .all();
-  const pageMap = new Map(pageRows.map((row) => [row.id, { id: row.id, title: row.title }]));
+  return new Map(pageRows.map((row) => [row.id, { id: row.id, title: row.title }]));
+}
+
+export function buildDreams(
+  core: Core,
+  ctx: Ctx,
+  rows: readonly DreamRow[],
+  preset?: DreamRelationPreset,
+): Dream[] {
+  if (rows.length === 0) {
+    return [];
+  }
+  const { db } = core;
+  const ids = rows.map((row) => row.id);
+  const ownerIds = new Set(rows.map((row) => row.userId));
+  const cupolaIds = new Set(rows.flatMap((row) => (row.cupolaId === null ? [] : [row.cupolaId])));
+
+  const tagMap = preset?.tagIds ?? loadTagMap(db, ids, ownerIds);
+  const boardMap = preset?.boards ?? loadBoardMap(db, ids);
+  const pageMap = preset?.pages ?? loadPageMap(db, rows);
 
   const linkRows = db
     .select()
@@ -280,9 +394,9 @@ export function buildDreams(core: Core, ctx: Ctx, rows: readonly DreamRow[]): Dr
 
 function dreamBag(
   row: DreamRow,
-  tagMap: Map<string, string[]>,
-  boardMap: Map<string, DreamBoardRef[]>,
-  pageMap: Map<string, { id: string; title: string }>,
+  tagMap: ReadonlyMap<string, readonly string[]>,
+  boardMap: ReadonlyMap<string, readonly DreamBoardRef[]>,
+  pageMap: ReadonlyMap<string, { readonly id: string; readonly title: string }>,
   linkMap: Map<string, readonly dreamLinksRow[]>,
   targets: Map<string, DreamTargetReading>,
 ): DreamRelationBag {
@@ -1295,47 +1409,44 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
     },
 
     today(ctx) {
-      const board = db
-        .select({ id: dreamBoards.id })
+      const rows = db
+        .select({ boardId: dreamBoards.id, dream: dreams, ...dreamRelationColumns() })
         .from(dreamBoards)
+        .innerJoin(
+          dreamBoardItems,
+          and(
+            eq(dreamBoardItems.boardId, dreamBoards.id),
+            eq(dreamBoardItems.kind, 'dream'),
+            isNull(dreamBoardItems.deletedAt),
+          ),
+        )
+        .innerJoin(dreams, and(eq(dreams.id, dreamBoardItems.dreamId), isNull(dreams.deletedAt)))
         .where(
           and(
             eq(dreamBoards.userId, ctx.userId),
             isNull(dreamBoards.cupolaId),
             eq(dreamBoards.isMain, true),
             isNull(dreamBoards.deletedAt),
-          ),
-        )
-        .get();
-      if (board === undefined) {
-        return null;
-      }
-      const rows = db
-        .select({ dream: dreams })
-        .from(dreamBoardItems)
-        .innerJoin(dreams, and(eq(dreams.id, dreamBoardItems.dreamId), isNull(dreams.deletedAt)))
-        .where(
-          and(
-            eq(dreamBoardItems.boardId, board.id),
-            eq(dreamBoardItems.kind, 'dream'),
-            isNull(dreamBoardItems.deletedAt),
             eq(dreams.userId, ctx.userId),
             isNull(dreams.cupolaId),
             ne(dreams.status, 'realized'),
             or(isNotNull(dreams.imageFileId), and(isNotNull(dreams.phrase), ne(dreams.phrase, ''))),
           ),
         )
-        .all()
-        .map((row) => row.dream);
-      const chosen = dreamOfDay(rows, todayOf(ctx));
+        .all();
+      const chosen = dreamOfDay(
+        rows.map((row) => row.dream),
+        todayOf(ctx),
+      );
       if (chosen === null) {
         return null;
       }
-      const built = buildDreams(core, ctx, [chosen])[0];
-      if (built === undefined) {
+      const entry = rows.find((row) => row.dream.id === chosen.id);
+      const built = buildDreams(core, ctx, [chosen], dreamRelationsOf(rows))[0];
+      if (built === undefined || entry === undefined) {
         return null;
       }
-      return { dream: built, boardId: board.id };
+      return { dream: built, boardId: entry.boardId };
     },
 
     async copyTo(ctx, id, cupolaId) {

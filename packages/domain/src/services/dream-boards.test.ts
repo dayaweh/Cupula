@@ -1,4 +1,5 @@
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encryptBlob } from '@cupula/crypto';
@@ -7,6 +8,7 @@ import {
   cupolas,
   dreamBoardItems,
   dreamBoards,
+  dreamLinks,
   files,
   newId,
   settings,
@@ -27,6 +29,11 @@ import { createDreamBoardsService } from './dream-boards.ts';
 import type { DreamBoardsService } from './dream-boards.ts';
 import { createDreamsService } from './dreams.ts';
 import type { DreamsService } from './dreams.ts';
+import { createGoalsService } from './goals.ts';
+import { createPagesService } from './pages.ts';
+import type { PagesService } from './pages.ts';
+import { createTagsService } from './tags.ts';
+import type { TagsService } from './tags.ts';
 
 interface Fixture {
   readonly env: OpenVault;
@@ -36,6 +43,8 @@ interface Fixture {
   readonly dreams: DreamsService;
   readonly boards: DreamBoardsService;
   readonly activity: ActivityService;
+  readonly tags: TagsService;
+  readonly pages: PagesService;
 }
 
 let fixture: Fixture;
@@ -61,6 +70,8 @@ async function openFixture(): Promise<Fixture> {
     dreams: createDreamsService(core),
     boards: createDreamBoardsService(core),
     activity: createActivityService(core),
+    tags: createTagsService(core),
+    pages: createPagesService(core),
   };
 }
 
@@ -895,5 +906,150 @@ describe('escopo de cúpula: principal, promoção e teto', () => {
     expect(
       codeOf(() => fixture.boards.create(editor, { name: 'Extra', cupolaId, background: 'paper' })),
     ).toBe('conflict');
+  });
+});
+
+const STATEMENT_PATTERN = /^\s*(?:select|insert|update|delete|with)\b/iu;
+
+function countQueries(run: () => void): number {
+  const prototype: object = Database.prototype;
+  const original: unknown = Reflect.get(prototype, 'prepare');
+  if (typeof original !== 'function') {
+    throw new Error('O driver SQLite não expõe o prepare.');
+  }
+  let count = 0;
+  const counted = function countedPrepare(this: unknown, source: string): unknown {
+    if (STATEMENT_PATTERN.test(source)) {
+      count += 1;
+    }
+    return Reflect.apply(original, this, [source]);
+  };
+  if (!Reflect.set(prototype, 'prepare', counted)) {
+    throw new Error('Não foi possível instrumentar o prepare do driver.');
+  }
+  try {
+    run();
+  } finally {
+    Reflect.set(prototype, 'prepare', original);
+  }
+  return count;
+}
+
+describe('leitura e gravação do quadro em lote (fase 9, 9.6 e 6.9)', () => {
+  it('lê o quadro, os itens, os sonhos e as ligações em quatro consultas', () => {
+    const tagA = fixture.tags.create(fixture.ctx, { name: 'Casa' });
+    const tagB = fixture.tags.create(fixture.ctx, { name: 'Mar' });
+    const note = fixture.pages.create(fixture.ctx, { title: 'A casa' });
+    const main = fixture.boards.ensureMain(fixture.ctx);
+    const family = fixture.boards.create(fixture.ctx, { name: 'Família', background: 'paper' });
+    const first = fixture.dreams.create(fixture.ctx, {
+      title: 'Casa de pedra',
+      phrase: 'Com vista para o mar.',
+      tagIds: [tagA.id, tagB.id],
+      boardId: main.id,
+      pageId: note.id,
+      at: { x: 10, y: 20 },
+    });
+    fixture.dreams.create(fixture.ctx, {
+      title: 'Fogão a lenha',
+      tagIds: [tagB.id],
+      boardId: main.id,
+      at: { x: 30, y: 40 },
+    });
+    fixture.boards.addItem(fixture.ctx, family.id, {
+      kind: 'dream',
+      dreamId: first.id,
+    });
+    fixture.boards.addItem(fixture.ctx, main.id, { kind: 'text', text: 'Seção' });
+
+    const queries = countQueries(() => {
+      fixture.boards.get(fixture.ctx, main.id);
+    });
+    expect(queries).toBe(4);
+  });
+
+  it('não repete a leitura de metas a cada meta ligada ao quadro', () => {
+    const goals = createGoalsService(fixture.core);
+    const board = fixture.boards.ensureMain(fixture.ctx);
+    const countWith = (links: number): number => {
+      const previous = fixture.boards.get(fixture.ctx, board.id);
+      const created: string[] = [];
+      for (let index = 0; index < links; index += 1) {
+        const goal = goals.create(fixture.ctx, {
+          title: `Meta ${String(index)}`,
+          kind: 'numeric',
+          startValue: 0,
+          targetValue: 100,
+        });
+        const dream = fixture.dreams.create(fixture.ctx, {
+          title: `Sonho ${String(index)}`,
+          boardId: board.id,
+          at: { x: index, y: index },
+        });
+        fixture.handle.db
+          .insert(dreamLinks)
+          .values({
+            id: newId(),
+            userId: fixture.ctx.userId,
+            createdAt: fixture.env.clock.now(),
+            updatedAt: fixture.env.clock.now(),
+            dreamId: dream.id,
+            targetType: 'goal',
+            targetId: goal.id,
+            revision: 1,
+          })
+          .run();
+        created.push(dream.id);
+      }
+      expect(created).toHaveLength(links);
+      expect(previous.id).toBe(board.id);
+      return countQueries(() => {
+        fixture.boards.get(fixture.ctx, board.id);
+      });
+    };
+    const few = countWith(1);
+    const many = countWith(4);
+    expect(many).toBe(few);
+  });
+
+  it('grava o layout de 300 itens numa chamada, sem uma consulta por item', () => {
+    const board = fixture.boards.ensureMain(fixture.ctx);
+    fixture.core.transaction(() => {
+      for (let index = 0; index < 300; index += 1) {
+        seedItemRow(board.id, fixture.ctx.userId, index);
+      }
+    });
+    const detail = fixture.boards.get(fixture.ctx, board.id);
+    expect(detail.items).toHaveLength(300);
+    const items = detail.items.map((item) => ({
+      id: item.id,
+      x: item.x + 25,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      rotation: item.rotation,
+      z: item.z,
+    }));
+    let saved: ReturnType<DreamBoardsService['saveLayout']> | undefined;
+    const queries = countQueries(() => {
+      saved = fixture.boards.saveLayout(fixture.ctx, board.id, detail.layoutRevision, items);
+    });
+    expect(queries).toBeLessThan(30);
+    expect(saved?.layoutRevision).toBe(detail.layoutRevision + 1);
+    expect(saved?.items).toHaveLength(300);
+    expect(saved?.items.every((item) => item.x === 25)).toBe(true);
+    const entries = fixture.activity.list(fixture.ctx, {
+      limit: 10,
+      entityType: 'dream_board_layout',
+      entityId: board.id,
+    });
+    expect(entries.items).toHaveLength(1);
+    const stored = fixture.handle.db
+      .select({ revision: dreamBoardItems.revision, x: dreamBoardItems.x })
+      .from(dreamBoardItems)
+      .where(and(eq(dreamBoardItems.boardId, board.id), eq(dreamBoardItems.x, 25)))
+      .all();
+    expect(stored).toHaveLength(300);
+    expect(stored.every((row) => row.revision === 2)).toBe(true);
   });
 });
