@@ -1,6 +1,6 @@
 # Contrato da fase 9 — Quadro dos Sonhos
 
-Status: fechado em 25/11/2026. As 30 decisões do dono estão na seção 11 e não se reabrem. As escolhas que o contrato fez onde não havia decisão estão em 11.31 e esperam o aceite do dono junto com o protótipo (pista P).
+Status: fechado em 25/11/2026. As 30 decisões do dono estão na seção 11 e não se reabrem. As escolhas que o contrato fez onde não havia decisão estão em 11.31 e esperam o aceite do dono junto com o protótipo (pista P); os ajustes da construção estão em 11.32.
 
 Fontes:
 
@@ -1464,6 +1464,31 @@ Onde não havia decisão do dono, o contrato escolheu:
 - **Tetos:** 1 000 sonhos, 50 quadros, 300 itens por quadro, 10 ligações e 20 tags por sonho.
 - **Dependências:** `konva` e `react-konva`; CSP sem mudança.
 - **Medições:** as metas da 9.6 (M).
+
+### 11.32 Ajustes da construção
+
+A construção fechou o contrato com os ajustes abaixo. Onde o texto original e o código divergem, vale o código, e o registro está em `docs/arquitetura.md`, "Quadro dos Sonhos (fase 9)". Nenhuma decisão do dono foi reaberta.
+
+- **`POST /dreams` aceita `pageId` na criação**, e não só no `PATCH`: o vínculo com a nota nasce na mesma transação, para o "Criar nota" do detalhe não deixar nota órfã se o segundo passo falhar. (R9-18, FX1)
+- **`POST /dreams` com `boardId` e sem `cupolaId` herda o escopo do quadro**: o vínculo com o quadro já define se o sonho é pessoal ou da cúpula. Sem isso, criar sonho dentro de um quadro de cúpula respondia 400 e o critério de pronto 11.1 era impossível pela tela. (R9-01, FX1)
+- **`DELETE /dreams/boards/:id` devolve `{ ok, mainBoardId }`** e a tela avisa qual quadro virou principal, em vez de só `{ ok }` como a 5.3 sugeria. (R9-02, FX1, FX4)
+- **Principal, teto de 50 quadros e ordem são por cúpula, não por membro**: o recorte da cúpula é `cupola_id` apenas, e o `user_id` só entra no escopo pessoal. Era isso que fazia "Tornar principal" estourar o único e a cúpula ficar sem principal ao apagar. (R9-02, FX1)
+- **`PUT /dreams/boards/order` existe**, embora a 5.3 não o listasse: a ordem é uma escrita só e tem desfazer, como o `/dreams/order`. (C)
+- **Na cópia para o pessoal, a área da vida só vai junto quando o sonho é do próprio usuário**; senão o alvo nasce sem área. A 2.12 não previa a área de outro membro. (R9-12, FX1)
+- **`dream_revisit` é a exceção à janela de 30 dias do horizonte**: a ocorrência nasce no dia devido (30 ou 90 dias), mesmo que ele esteja além da janela, e o sino só a mostra no dia. Sem isso o trimestral avisava um mês antes. (R9-07, FX2)
+- **A rota da roda da vida é `GET /life-wheel`**, e não `/goals/life-wheel` como dizem a 2.16 e a 5.5; o `dreamCounts` entrou na rota existente da fase 4 e o front usa a rota real. (R9-23)
+- **A decisão 25 foi resolvida por construção**: "Pôr no quadro…" só oferece quadros do mesmo escopo, então o aviso de "foto pessoal em quadro de cúpula" nunca aparece e o caminho é "Copiar para…". (R)
+- **O repasse marca `X-Dream-Image-Full-Size: 0`** quando cai para a miniatura grande, e o seletor avisa "imagem em resolução menor"; a 2.11 previa o aviso sem dizer como o servidor o comunicava. A queda passou a ser **outra passagem da fila** de 1 pedido por segundo. (R9-15, FX2, FX4)
+- **"Transformar em" herda o título do sonho** e não pede título no diálogo; **a imagem do sonho entra pelo detalhe**, porque o diálogo "Novo sonho" não tem campo de imagem. (F4)
+- **A leitura do quadro é 4 consultas de base** (quadro, itens, sonhos com as relações e ligações) **mais uma leitura em lote por tipo de alvo ligado** — 5 de metas, 2 de projetos e 4 de viagens no cenário de 1 000 sonhos, **15 no total**. Não é literalmente "quatro": o número é constante no número de sonhos, e o literal do 4.3/6.9 descreve as de base. (R9-22 parcial, M)
+- **`konva` entrou na 10.11.0 e `react-konva` na 19.3.2** (versões exatas), e o par traz **`its-fine`, `scheduler` e `react-reconciler`** como dependências de execução — a seção 8 dizia "sem dependência de runtime além do `react`". São MIT, sem `postinstall` e sem rede; o `package-lock.json` muda só por elas. (F5)
+- **O registro de atividades ganhou `goal_delete` e `travel_place_delete`**, que guardam o retrato do alvo **e das ligações** e as religam no desfazer; as entradas antigas `goal` continuam desfazendo. Sem isso, ligação de meta ou lugar apagada continuava ocupando o teto de 10. (R9-05, FX2)
+- **Achados baixos aceitos sem correção**, com o motivo:
+  - **R9-17 (miniatura)**: o servidor não reduz imagem, e a capa trazida de Viagens e as fotos do app usam o arquivo original como miniatura. Os dois ids são válidos, a leitura continua pela referência e pelo papel, e não há perda de dado nem de privacidade; custa bytes na grade do seletor e no cartão. A correção é reduzir no navegador no próximo "trocar imagem", e a divergência fica no ADR 0017.
+  - **R9-19 (duplicação de módulos puros entre domínio e front)**: crédito, véu, horizonte e ordem do mosaico existem em `packages/domain/src/dreams/` e de novo em `export-render.ts`, `veil.tsx`, `dream-format.tsx` e `board-mosaic.tsx`, com o módulo do domínio usado só em teste. Hoje são cópias literais, e mover para `@cupula/contracts` mexeria em imports de várias pistas fora do fechamento; o risco é de divergência futura, não de comportamento atual.
+  - **R9-22 parcial**: o N+1 dos lugares foi corrigido em lote e o quadro caiu de 54 para 15 consultas, mas o literal "quatro consultas" não existe porque cada tipo de alvo ligado custa a sua leitura em lote, que é o desenho do `readTargets`; o número não cresce com o número de sonhos.
+- **Os informativos de segurança aceitos** ficam registrados em `SECURITY.md` e no ADR 0017: poliglota além dos 64 KiB (SEG-9-02), dono do arquivo = quem envia/copia (SEG-9-03), busca de cúpula por dono dos dados (SEG-9-04), query extra ignorada no repasse (SEG-9-05) e exclusão de arquivo pela rota genérica (SEG-9-06).
+- **A pilha local do Ctrl+Z não cobre "criar item"**: ela desfaz mover, girar, redimensionar, camada e apagar, e a criação de item solto entra pelo desfazer do servidor (aviso). Fica registrado como lacuna de escopo da rodada de QA, embora a 2.3 liste criar e apagar na pilha.
 
 ## 12. Anexo — o que foi conferido no código
 
