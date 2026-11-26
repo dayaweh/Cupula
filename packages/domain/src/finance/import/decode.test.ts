@@ -87,6 +87,11 @@ describe('importação: decodeImportText', () => {
     expect(text).not.toContain('\ufffd');
   });
 
+  it('nos bytes sem caractere no Windows-1252 mantém o mesmo caractere do Latin-1', () => {
+    const bytes = new Uint8Array([0x80, 0x81, 0x8d, 0x8f, 0x90, 0x9d, 0xa0]);
+    expect(decodeImportText(bytes)).toBe('€\u0081\u008d\u008f\u0090\u009d\u00a0');
+  });
+
   it('mantém o texto vazio como texto vazio', () => {
     expect(decodeImportText(new Uint8Array(0))).toBe('');
   });

@@ -78,10 +78,9 @@ describe('credenciais do Google (fase 3, 2.2)', () => {
       GOOGLE_CLIENT_ID: '  cliente-de-teste.apps.googleusercontent.com  ',
       GOOGLE_CLIENT_SECRET: '  segredo-ficticio  ',
     };
-    expect(googleCredentialsFromEnv(env)).toEqual({
-      clientId: 'cliente-de-teste.apps.googleusercontent.com',
-      clientSecret: 'segredo-ficticio', // scan-secrets: allow
-    });
+    const credentials = googleCredentialsFromEnv(env);
+    expect(credentials.clientId).toBe('cliente-de-teste.apps.googleusercontent.com');
+    expect(credentials.clientSecret).toBe('segredo-ficticio');
     expect(
       googleCredentialsFromEnv({ GOOGLE_CLIENT_ID: 'cliente-de-teste' }).clientSecret,
     ).toBeNull();

@@ -420,7 +420,7 @@ describe('cliente: log e segredo (6.4)', () => {
   });
 
   it('mensagem de erro não contém o token', async () => {
-    const secret = 'segredo-super-secreto-123456'; // scan-secrets: allow
+    const secret = 'segredo-super-secreto-falso';
     const error = await captureError(
       client().listEvents({ calendarId: CALENDAR, accessToken: secret }),
     );

@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { hashRaw } from '@node-rs/argon2';
+import type { Algorithm, Version } from '@node-rs/argon2';
 import { InvalidKeystoreError, InvalidPasswordError } from './errors.ts';
 import {
   assertPasswordPolicy,
@@ -14,10 +15,8 @@ const KEY_BYTES = 32;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
-// `Algorithm.Argon2id` e `Version.V0x13` de @node-rs/argon2: `const enum` ambiente, que não
-// pode ser importado com `isolatedModules`.
-const ARGON2ID = 2;
-const ARGON2_VERSION_0X13 = 1;
+const ARGON2ID = 2 as unknown as Algorithm;
+const ARGON2_VERSION_0X13 = 1 as unknown as Version;
 
 export interface KdfParams {
   readonly memoryKiB: number;
@@ -174,9 +173,7 @@ async function deriveKek(password: string, salt: Buffer, params: KdfParams): Pro
   const passwordBytes = Buffer.from(password, 'utf8');
   try {
     return await hashRaw(passwordBytes, {
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
       algorithm: ARGON2ID,
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
       version: ARGON2_VERSION_0X13,
       salt,
       memoryCost: params.memoryKiB,

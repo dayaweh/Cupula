@@ -426,7 +426,7 @@ describe('prévia de outro dono ou de outra sessão', () => {
     const invalid = await call(signed.app, `${API}/finance/imports/commit`, {
       cookie: signed.cookie,
       json: {
-        previewToken: 'token-que-nao-existe-123456', // scan-secrets: allow
+        previewToken: 'token-que-nao-existe',
         rows: [{ line: 2, include: true, categoryId: mercado.id }],
       },
     });
@@ -544,14 +544,14 @@ describe('segurança', () => {
     const missingAccount = '01234567-89ab-7def-8123-456789abcdef';
 
     const anonymous = await call(signed.app, `${API}/finance/imports/commit`, {
-      json: { previewToken: 'token-invalido-123456', rows: [{ line: 2, include: true }] }, // scan-secrets: allow
+      json: { previewToken: 'token-invalido-demais', rows: [{ line: 2, include: true }] },
     });
     expect(anonymous.status).toBe(401);
 
     const invalid = await call(signed.app, `${API}/finance/imports/commit`, {
       cookie: signed.cookie,
       json: {
-        previewToken: 'token-invalido-123456', // scan-secrets: allow
+        previewToken: 'token-invalido-demais',
         rows: [
           { line: 2, include: true, categoryId: missingAccount },
           { line: 2, include: true, categoryId: missingAccount },

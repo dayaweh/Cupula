@@ -178,7 +178,7 @@ describe('importação de extrato', () => {
     api.forced.set('POST /finance/imports/preview', {
       status: 200,
       body: {
-        previewToken: 'preview_de_teste_0001', // scan-secrets: allow
+        previewToken: 'preview-de-teste',
         accountId: account.id,
         format: 'csv',
         fileName: 'extrato.csv',

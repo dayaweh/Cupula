@@ -13,6 +13,7 @@ import { ctxOf, sessionOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { RequestValidationError } from '../errors.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
+import { prototypeSafeFormFields } from './form-fields.ts';
 
 const tags = ['finance'];
 const FILE_FIELD = 'file';
@@ -71,10 +72,6 @@ const undoRoute = createRoute({
   },
 });
 
-function textFieldsOf(form: FormData): Record<string, unknown> {
-  return Object.fromEntries([...form.entries()].filter(([name]) => name !== FILE_FIELD));
-}
-
 export function registerFinanceImportRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(previewRoute, async (c) => {
     const ctx = ctxOf(c, vault);
@@ -95,7 +92,7 @@ export function registerFinanceImportRoutes(app: App, { vault }: RouteDeps): voi
       throw new PayloadTooLargeError('O arquivo passa do limite de 5 MB.');
     }
 
-    const fields = textFieldsOf(form);
+    const fields = prototypeSafeFormFields(form, FILE_FIELD);
     const mappingText = fields['mapping'];
     let mapping: unknown;
     if (typeof mappingText === 'string' && mappingText.trim().length > 0) {

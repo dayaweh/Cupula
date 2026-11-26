@@ -19,9 +19,12 @@ const HIGH_START = 0x80;
 const HIGH_END = 0x9f;
 const BYTE_MASK = 0xff;
 
-const WINDOWS_1252_HIGH: readonly (string | null)[] = [
+const LATIN1 = Symbol('latin1');
+type Windows1252HighMapping = string | typeof LATIN1;
+
+const WINDOWS_1252_HIGH: readonly Windows1252HighMapping[] = [
   '€',
-  null,
+  LATIN1,
   '‚',
   'ƒ',
   '„',
@@ -33,10 +36,10 @@ const WINDOWS_1252_HIGH: readonly (string | null)[] = [
   'Š',
   '‹',
   'Œ',
-  null,
+  LATIN1,
   'Ž',
-  null,
-  null,
+  LATIN1,
+  LATIN1,
   '‘',
   '’',
   '“',
@@ -49,7 +52,7 @@ const WINDOWS_1252_HIGH: readonly (string | null)[] = [
   'š',
   '›',
   'œ',
-  null,
+  LATIN1,
   'ž',
   'Ÿ',
 ];
@@ -77,7 +80,7 @@ function decodeWindows1252(bytes: Uint8Array): string {
   for (const byte of bytes) {
     if (byte >= HIGH_START && byte <= HIGH_END) {
       const mapped = WINDOWS_1252_HIGH[byte - HIGH_START];
-      parts.push(mapped ?? String.fromCharCode(byte));
+      parts.push(mapped === undefined || mapped === LATIN1 ? String.fromCharCode(byte) : mapped);
       continue;
     }
     parts.push(String.fromCharCode(byte & BYTE_MASK));

@@ -11,6 +11,7 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { RequestValidationError } from '../errors.ts';
 import { errorResponse, jsonContent, OK } from '../http.ts';
+import { prototypeSafeFormFields } from './form-fields.ts';
 
 const tags = ['files'];
 const FILE_FIELD = 'file';
@@ -153,9 +154,7 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
     if (uploads.length !== 1 || !(file instanceof File)) {
       throw new ValidationError('Envie exatamente um arquivo no campo "file".');
     }
-    const fields: Record<string, unknown> = Object.fromEntries(
-      [...form.entries()].filter(([name]) => name !== FILE_FIELD),
-    );
+    const fields = prototypeSafeFormFields(form, FILE_FIELD);
     const parsed = fileUploadFieldsSchema.safeParse(fields);
     if (!parsed.success) {
       throw new RequestValidationError('form', parsed.error.issues);

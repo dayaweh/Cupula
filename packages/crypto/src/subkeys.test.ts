@@ -25,6 +25,15 @@ describe('subchave de tokens (contrato da fase 3, 2.3 e 6.4)', () => {
     expect(deriveSubkey(MASTER, 'tokens').equals(expectedSubkey('cupula/tokens/v1'))).toBe(true);
   });
 
+  it.each([
+    ['db', 'cupula/db/v1'],
+    ['files', 'cupula/files/v1'],
+    ['backup', 'cupula/backup/v1'],
+    ['tokens', 'cupula/tokens/v1'],
+  ] as const)('grava o info de %s como %s', (purpose, info) => {
+    expect(deriveSubkey(MASTER, purpose).equals(expectedSubkey(info))).toBe(true);
+  });
+
   it('é diferente das três subchaves anteriores e da chave mestra', () => {
     const tokens = deriveSubkey(MASTER, 'tokens');
     const others = [

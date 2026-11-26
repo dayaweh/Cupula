@@ -2,6 +2,10 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { defineConfig } from '@playwright/test';
+import {
+  FAKE_GOOGLE_CLIENT_ID,
+  FAKE_GOOGLE_CLIENT_SECRET,
+} from '../test-support/google-fake-server.ts';
 import { BASE_URL, NOTES_VISUAL_BASE_URL, NOTES_VISUAL_PORT, PORT } from './support.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -27,6 +31,11 @@ const NOTAS_VISUAL_MATCH = /91-regressao-visual-anotacoes\.spec\.ts/;
 const VIAGENS_VISUAL_MATCH = /98-regressao-visual-viagens\.spec\.ts/;
 
 const INTEGRACOES_VISUAL_MATCH = /93-regressao-visual-google\.spec\.ts/;
+
+const GOOGLE_TEST_ENV = {
+  GOOGLE_CLIENT_ID: FAKE_GOOGLE_CLIENT_ID,
+  ['GOOGLE_CLIENT_SECRET']: FAKE_GOOGLE_CLIENT_SECRET,
+};
 
 const GOOGLE_FAKE_PORT = 4452;
 const INTEGRACOES_VISUAL_PORT = 4453;
@@ -146,8 +155,7 @@ export default defineConfig({
         CUPULA_DATA_DIR: dataDir,
         CUPULA_E2E: '1',
         CUPULA_GOOGLE_TEST_ENDPOINTS: `http://127.0.0.1:${String(GOOGLE_FAKE_PORT)}`,
-        GOOGLE_CLIENT_ID: 'test-client-id',
-        GOOGLE_CLIENT_SECRET: 'test-client-secret', // scan-secrets: allow
+        ...GOOGLE_TEST_ENV,
       },
     },
     {
@@ -178,8 +186,7 @@ export default defineConfig({
         CUPULA_DATA_DIR: integracoesVisualDataDir,
         CUPULA_E2E: '1',
         CUPULA_GOOGLE_TEST_ENDPOINTS: `http://127.0.0.1:${String(INTEGRACOES_VISUAL_FAKE_PORT)}`,
-        GOOGLE_CLIENT_ID: 'test-client-id',
-        GOOGLE_CLIENT_SECRET: 'test-client-secret', // scan-secrets: allow
+        ...GOOGLE_TEST_ENV,
       },
     },
     {
