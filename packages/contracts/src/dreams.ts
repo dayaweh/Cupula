@@ -197,6 +197,7 @@ export const dreamCreateInputSchema = z.strictObject({
   horizon: dreamHorizonInputSchema.optional(),
   tagIds: tagIdsSchema.optional(),
   boardId: idSchema.optional(),
+  pageId: idSchema.nullable().optional(),
   at: dreamPointSchema.optional(),
   image: dreamImageUploadInputSchema.nullable().optional(),
 });
@@ -770,6 +771,12 @@ export const dreamBoardListSchema = z.object({
   items: z.array(dreamBoardSchema).max(LIMITS.dreamBoards),
 });
 export type DreamBoardList = z.infer<typeof dreamBoardListSchema>;
+
+export const dreamBoardDeleteResultSchema = z.object({
+  ok: z.literal(true),
+  mainBoardId: idSchema.nullable(),
+});
+export type DreamBoardDeleteResult = z.infer<typeof dreamBoardDeleteResultSchema>;
 
 export const dreamCountSchema = z.object({
   lifeAreaId: idSchema,

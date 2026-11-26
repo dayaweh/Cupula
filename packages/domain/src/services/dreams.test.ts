@@ -5,6 +5,7 @@ import { decryptBlob, encryptBlob } from '@cupula/crypto';
 import {
   cupolaMembers,
   cupolas,
+  dreamBoardItems,
   dreamLinks,
   dreams,
   files,
@@ -34,6 +35,8 @@ import type { DreamsService } from './dreams.ts';
 import { createDreamImagesService } from './dream-images.ts';
 import type { DreamImagesService } from './dream-images.ts';
 import { createGoalsService } from './goals.ts';
+import { refreshReminderHorizon } from './reminder-horizon.ts';
+import { createRemindersService } from './reminders.ts';
 import { createProjectsService } from './projects.ts';
 import { createFakeImageSearchClient } from '../test-support/dreams-fake-openverse.ts';
 
@@ -231,6 +234,31 @@ function seedPage(ownerId: string, title: string, cupolaId: string | null = null
   return id;
 }
 
+function seedItemRow(boardId: string, ownerId: string, index: number): void {
+  const now = fixture.env.clock.now();
+  fixture.handle.db
+    .insert(dreamBoardItems)
+    .values({
+      id: newId(),
+      userId: ownerId,
+      createdAt: now,
+      updatedAt: now,
+      boardId,
+      kind: 'text',
+      text: `Item ${String(index)}`,
+      textStyle: 'phrase',
+      x: 0,
+      y: 0,
+      width: 240,
+      height: 180,
+      rotation: 0,
+      z: index,
+      mosaicPosition: index,
+      revision: 1,
+    })
+    .run();
+}
+
 function seedDreamRow(ownerId: string, index: number): void {
   const now = fixture.env.clock.now();
   fixture.handle.db
@@ -270,6 +298,43 @@ describe('DreamsService', () => {
     expect(dream.position).toBe(0);
     expect(dream.revision).toBe(1);
     expect(dream.boards).toEqual([]);
+  });
+
+  it('cria o sonho no escopo do quadro quando o cupolaId não vem', () => {
+    const cupolaId = seedCupola(fixture.ctx, [{ ctx: fixture.ctx, role: 'owner' }]);
+    const board = fixture.boards.create(fixture.ctx, {
+      name: 'Casa',
+      cupolaId,
+      background: 'paper',
+    });
+    const dream = fixture.dreams.create(fixture.ctx, {
+      title: 'Casa de pedra',
+      boardId: board.id,
+    });
+    expect(dream.cupolaId).toBe(cupolaId);
+    expect(dream.myRole).toBe('owner');
+    expect(dream.boardIds).toEqual([board.id]);
+    expect(fixture.boards.get(fixture.ctx, board.id).dreams.map((entry) => entry.id)).toEqual([
+      dream.id,
+    ]);
+  });
+
+  it('recusa o cupolaId que diverge do quadro', () => {
+    const first = seedCupola(fixture.ctx, [{ ctx: fixture.ctx, role: 'owner' }]);
+    const second = seedCupola(fixture.ctx, [{ ctx: fixture.ctx, role: 'owner' }]);
+    const board = fixture.boards.create(fixture.ctx, {
+      name: 'Casa',
+      cupolaId: first,
+      background: 'paper',
+    });
+    expect(() =>
+      fixture.dreams.create(fixture.ctx, {
+        title: 'Casa de pedra',
+        boardId: board.id,
+        cupolaId: second,
+      }),
+    ).toThrow(ValidationError);
+    expect(fixture.dreams.list(fixture.ctx, { limit: 50 }).items).toEqual([]);
   });
 
   it('edita com revisão e recusa revisão vencida', () => {
@@ -821,5 +886,120 @@ describe('copiar entre escopos pelo serviço de imagens (2.12)', () => {
       copyId,
     );
     expect(destination.equals(source)).toBe(true);
+  });
+});
+
+describe('correções da revisão: escopo, tetos, nota e cursor', () => {
+  it('recusa criar o sonho já no quadro com 300 itens', () => {
+    const board = fixture.boards.ensureMain(fixture.ctx);
+    fixture.core.transaction(() => {
+      for (let index = 0; index < 300; index += 1) {
+        seedItemRow(board.id, fixture.ctx.userId, index);
+      }
+    });
+    expect(
+      codeOf(() => fixture.dreams.create(fixture.ctx, { title: 'Sonho 301', boardId: board.id })),
+    ).toBe('conflict');
+    expect(fixture.boards.get(fixture.ctx, board.id).items).toHaveLength(300);
+    expect(fixture.dreams.list(fixture.ctx, { limit: 50 }).items).toEqual([]);
+  });
+
+  it('recusa copiar o sonho acima de 1 000 sonhos', async () => {
+    const cupolaId = seedCupola(fixture.ctx, [{ ctx: fixture.ctx, role: 'owner' }]);
+    const source = fixture.dreams.create(fixture.ctx, { title: 'Casa', cupolaId });
+    fixture.core.transaction(() => {
+      for (let index = 0; index < 999; index += 1) {
+        seedDreamRow(fixture.ctx.userId, index);
+      }
+    });
+    await expect(fixture.dreams.copyTo(fixture.ctx, source.id, null)).rejects.toThrow(
+      ConflictError,
+    );
+  });
+
+  it('não herda a área da vida de outro membro ao copiar para o pessoal', async () => {
+    const owner = syntheticUser('Dona');
+    const editor = syntheticUser('Editora');
+    const cupolaId = seedCupola(owner, [
+      { ctx: owner, role: 'owner' },
+      { ctx: editor, role: 'editor' },
+    ]);
+    const areaId = seedArea(owner.userId);
+    const dream = fixture.dreams.create(owner, {
+      title: 'Casa de pedra',
+      cupolaId,
+      lifeAreaId: areaId,
+    });
+    const copy = await fixture.dreams.copyTo(editor, dream.id, null);
+    expect(copy.lifeAreaId).toBeNull();
+  });
+
+  it('cria o sonho já ligado à nota na mesma transação', () => {
+    const pageId = seedPage(fixture.ctx.userId, 'A casa');
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa de pedra', pageId });
+    expect(dream.page).toEqual({ id: pageId, title: 'A casa' });
+    expect(fixture.dreams.get(fixture.ctx, dream.id).page?.id).toBe(pageId);
+  });
+
+  it('pagina por nome na mesma ordem de bytes do SQLite', () => {
+    const replacement = fixture.dreams.create(fixture.ctx, { title: '\uFFFD' });
+    const emoji = fixture.dreams.create(fixture.ctx, { title: '😀' });
+    const first = fixture.dreams.list(fixture.ctx, { sort: 'name', limit: 1 });
+    expect(first.items.map((item) => item.id)).toEqual([replacement.id]);
+    const second = fixture.dreams.list(fixture.ctx, {
+      sort: 'name',
+      limit: 1,
+      cursor: first.nextCursor ?? undefined,
+    });
+    expect(second.items.map((item) => item.id)).toEqual([emoji.id]);
+  });
+
+  it('recusa na criação a nota de outro escopo', () => {
+    const other = syntheticUser('Outra');
+    const pageId = seedPage(other.userId, 'Nota alheia');
+    expect(() => fixture.dreams.create(fixture.ctx, { title: 'Casa de pedra', pageId })).toThrow(
+      NotFoundError,
+    );
+    expect(fixture.dreams.list(fixture.ctx, { limit: 50 }).items).toEqual([]);
+  });
+
+  it('mantém a área do próprio sonho ao copiar para o pessoal', async () => {
+    const cupolaId = seedCupola(fixture.ctx, [{ ctx: fixture.ctx, role: 'owner' }]);
+    const areaId = seedArea(fixture.ctx.userId);
+    const dream = fixture.dreams.create(fixture.ctx, {
+      title: 'Casa de pedra',
+      cupolaId,
+      lifeAreaId: areaId,
+    });
+    const copy = await fixture.dreams.copyTo(fixture.ctx, dream.id, null);
+    expect(copy.lifeAreaId).toBe(areaId);
+  });
+
+  it('apaga o sonho e limpa na hora o aviso de realizado', () => {
+    const goals = createGoalsService(fixture.core);
+    const goal = goals.create(fixture.ctx, { title: 'Juntar a entrada', kind: 'boolean' });
+    const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa de pedra' });
+    goals.complete(fixture.ctx, goal.id);
+    const now = fixture.env.clock.now();
+    fixture.handle.db
+      .insert(dreamLinks)
+      .values({
+        id: newId(),
+        userId: fixture.ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        dreamId: dream.id,
+        targetType: 'goal',
+        targetId: goal.id,
+        revision: 1,
+      })
+      .run();
+    refreshReminderHorizon(fixture.core, fixture.ctx);
+    const reminders = createRemindersService(fixture.core);
+    expect(reminders.list(fixture.ctx, { limit: 100 }).items.map((row) => row.entityType)).toEqual([
+      'dream_realized',
+    ]);
+    fixture.dreams.remove(fixture.ctx, dream.id);
+    expect(reminders.list(fixture.ctx, { limit: 100 }).items).toEqual([]);
   });
 });

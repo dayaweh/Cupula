@@ -8,6 +8,7 @@ import {
   DREAM_REVISIT,
   DREAM_STATUSES,
   dreamBoardCreateInputSchema,
+  dreamBoardDeleteResultSchema,
   dreamBoardDetailSchema,
   dreamBoardItemCreateInputSchema,
   dreamBoardSchema,
@@ -200,6 +201,12 @@ describe('sonho — entrada (2.1, 9.2)', () => {
     ).toBe(true);
   });
 
+  it('aceita a página ligada já na criação', () => {
+    expect(dreamCreateInputSchema.safeParse({ ...dream, pageId: ID }).success).toBe(true);
+    expect(dreamCreateInputSchema.safeParse({ ...dream, pageId: null }).success).toBe(true);
+    expect(dreamCreateInputSchema.safeParse({ ...dream, pageId: 'x' }).success).toBe(false);
+  });
+
   it('a saída do sonho leva os calculados e a página ligada', () => {
     const row = {
       id: ID,
@@ -280,6 +287,19 @@ describe('quadro — entrada (2.2, 9.2)', () => {
         upload: { fileId: ID, thumbFileId: OTHER_ID },
       }).success,
     ).toBe(false);
+  });
+
+  it('a exclusão do quadro diz qual virou principal', () => {
+    expect(dreamBoardDeleteResultSchema.safeParse({ ok: true, mainBoardId: ID }).success).toBe(
+      true,
+    );
+    expect(dreamBoardDeleteResultSchema.safeParse({ ok: true, mainBoardId: null }).success).toBe(
+      true,
+    );
+    expect(dreamBoardDeleteResultSchema.safeParse({ ok: true }).success).toBe(false);
+    expect(dreamBoardDeleteResultSchema.safeParse({ ok: true, mainBoardId: 'x' }).success).toBe(
+      false,
+    );
   });
 
   it('a saída do quadro leva o principal, o papel e as contagens', () => {

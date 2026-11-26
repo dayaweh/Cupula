@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   dreamBoardCreateInputSchema,
   dreamBoardBackgroundInputSchema,
+  dreamBoardDeleteResultSchema,
   dreamBoardDetailSchema,
   dreamBoardItemCreateInputSchema,
   dreamBoardItemParamsSchema,
@@ -80,7 +81,10 @@ const boardDelete = createRoute({
   tags,
   summary: 'Apaga o quadro com desfazer e promove o principal',
   request: { params: dreamBoardParamsSchema },
-  responses: { 200: jsonContent(okSchema, 'Quadro apagado.'), default: errorResponse },
+  responses: {
+    200: jsonContent(dreamBoardDeleteResultSchema, 'Quadro apagado, com o novo principal.'),
+    default: errorResponse,
+  },
 });
 
 const boardMain = createRoute({
@@ -212,8 +216,11 @@ export function registerDreamBoardRoutes(app: App, { vault }: RouteDeps): void {
     );
   });
   app.openapi(boardDelete, (c) => {
-    vault.services.dreamBoards.remove(ctxOf(c, vault), c.req.valid('param').id);
-    return c.json(OK, 200);
+    const { mainBoardId } = vault.services.dreamBoards.remove(
+      ctxOf(c, vault),
+      c.req.valid('param').id,
+    );
+    return c.json({ ok: true as const, mainBoardId }, 200);
   });
   app.openapi(boardMain, (c) =>
     c.json(vault.services.dreamBoards.setMain(ctxOf(c, vault), c.req.valid('param').id), 200),

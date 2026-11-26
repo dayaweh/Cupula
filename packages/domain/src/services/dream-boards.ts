@@ -32,6 +32,7 @@ import type {
 import {
   activityLog,
   cupolaMembers,
+  cupolas,
   dreamBoardItems,
   dreamBoards,
   dreams,
@@ -84,6 +85,8 @@ const MISSING_FILE_MESSAGE = 'Arquivo não encontrado.';
 const TOO_MANY_BOARDS_MESSAGE = `Um escopo tem no máximo ${String(LIMITS.dreamBoards)} quadros.`;
 const TOO_MANY_ITEMS_MESSAGE = `Um quadro tem no máximo ${String(LIMITS.dreamBoardItems)} itens.`;
 const DUPLICATE_ITEM_MESSAGE = 'O sonho já está nesse quadro.';
+const MAIN_CONFLICT_MESSAGE =
+  'Outro quadro virou principal nesse escopo. Recarregue antes de tentar.';
 const CROSS_SCOPE_MESSAGE = 'Use Copiar para… para levar o sonho a outro escopo.';
 const LAST_VISIT_KEY = 'dreams.lastVisitAt';
 const MAIN_BOARD_NAME = 'Meu quadro';
@@ -148,6 +151,27 @@ function toItem(row: DreamBoardItemRow): DreamBoardItem {
   return { ...base, kind: 'image', image, credit: creditOf(row) };
 }
 
+function scopeWhere(ownerId: string, cupolaId: string | null): SQL {
+  const scope =
+    cupolaId === null
+      ? and(eq(dreamBoards.userId, ownerId), isNull(dreamBoards.cupolaId))
+      : eq(dreamBoards.cupolaId, cupolaId);
+  return and(scope, isNull(dreamBoards.deletedAt)) as SQL;
+}
+
+function mainBoard(
+  db: CupulaDatabase,
+  ownerId: string,
+  cupolaId: string | null,
+): DreamBoardRow | undefined {
+  return db
+    .select()
+    .from(dreamBoards)
+    .where(and(scopeWhere(ownerId, cupolaId), eq(dreamBoards.isMain, true)))
+    .orderBy(asc(dreamBoards.position), asc(dreamBoards.id))
+    .get();
+}
+
 function readSnapshotObjects(value: unknown): JsonObject[] {
   return Array.isArray(value)
     ? value.filter(
@@ -155,6 +179,10 @@ function readSnapshotObjects(value: unknown): JsonObject[] {
           entry !== null && typeof entry === 'object' && !Array.isArray(entry),
       )
     : [];
+}
+
+export interface DreamBoardRemoval {
+  readonly mainBoardId: string | null;
 }
 
 export interface DreamBoardsService {
@@ -169,7 +197,7 @@ export interface DreamBoardsService {
     patch: Omit<DreamBoardUpdateInput, 'baseRevision'>,
   ): DreamBoardDetail;
   reorder(ctx: Ctx, ids: readonly string[]): void;
-  remove(ctx: Ctx, id: string): void;
+  remove(ctx: Ctx, id: string): DreamBoardRemoval;
   setMain(ctx: Ctx, id: string): DreamBoardDetail;
   setBackground(ctx: Ctx, id: string, input: DreamBoardBackgroundInput): DreamBoardDetail;
   addItem(ctx: Ctx, id: string, input: DreamBoardItemCreateInput): DreamBoardItem;
@@ -254,23 +282,6 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
         ),
       ) ?? sql`1 = 0`
     );
-  }
-
-  function scopeWhere(ownerId: string, cupolaId: string | null): SQL {
-    return and(
-      eq(dreamBoards.userId, ownerId),
-      cupolaId === null ? isNull(dreamBoards.cupolaId) : eq(dreamBoards.cupolaId, cupolaId),
-      isNull(dreamBoards.deletedAt),
-    ) as SQL;
-  }
-
-  function mainBoard(ownerId: string, cupolaId: string | null): DreamBoardRow | undefined {
-    return db
-      .select()
-      .from(dreamBoards)
-      .where(and(scopeWhere(ownerId, cupolaId), eq(dreamBoards.isMain, true)))
-      .orderBy(asc(dreamBoards.position), asc(dreamBoards.id))
-      .get();
   }
 
   function readCounts(boardIds: readonly string[]): Map<string, BoardCounts> {
@@ -487,7 +498,7 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
   }
 
   function ensureMainRow(ctx: Ctx): DreamBoardRow {
-    const existing = mainBoard(ctx.userId, null);
+    const existing = mainBoard(db, ctx.userId, null);
     if (existing !== undefined) {
       return existing;
     }
@@ -504,7 +515,7 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
         throw error;
       }
     }
-    const created = mainBoard(ctx.userId, null);
+    const created = mainBoard(db, ctx.userId, null);
     if (created === undefined) {
       throw new ConflictError(MISSING_BOARD_MESSAGE);
     }
@@ -577,7 +588,7 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
         () => {
           assertBoardCount(ownerId, cupolaId);
           const now = ctx.now();
-          const isMain = mainBoard(ownerId, cupolaId) === undefined;
+          const isMain = mainBoard(db, ownerId, cupolaId) === undefined;
           const position = db
             .select({ value: sql<number>`coalesce(max(${dreamBoards.position}), -1)` })
             .from(dreamBoards)
@@ -624,18 +635,22 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
         return;
       }
       for (const row of rows) {
-        if (row.cupolaId !== first.cupolaId || row.userId !== first.userId) {
+        if (
+          row.cupolaId !== first.cupolaId ||
+          (first.cupolaId === null && row.userId !== first.userId)
+        ) {
           throw new ValidationError('A ordem mistura escopos.');
         }
       }
+      const scopeId = first.cupolaId ?? ctx.userId;
       core.mutate(
         ctx,
         {
           action: 'update',
           entityType: BOARD_EDIT_TYPE,
-          entityId: ctx.userId,
+          entityId: scopeId,
           summary: 'Ordem dos quadros alterada',
-          snapshot: () => boardEditSnapshot(db, ctx.userId),
+          snapshot: () => boardEditSnapshot(db, scopeId),
         },
         () => {
           const now = ctx.now();
@@ -682,7 +697,7 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
     remove(ctx, id) {
       const access = requireBoard(db, ctx, id, 'owner');
       const row = access.row;
-      core.mutate(
+      const mainBoardId = core.mutate(
         ctx,
         {
           action: 'delete',
@@ -698,22 +713,26 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
             .where(and(eq(dreamBoardItems.boardId, id), isNull(dreamBoardItems.deletedAt)))
             .run();
           db.update(dreamBoards).set(softDelete(now)).where(eq(dreamBoards.id, id)).run();
-          if (row.isMain) {
-            const candidate = db
-              .select()
-              .from(dreamBoards)
-              .where(scopeWhere(row.userId, row.cupolaId))
-              .orderBy(asc(dreamBoards.position), asc(dreamBoards.id))
-              .get();
-            if (candidate !== undefined) {
-              db.update(dreamBoards)
-                .set({ isMain: true, revision: candidate.revision + 1, ...touch(now) })
-                .where(eq(dreamBoards.id, candidate.id))
-                .run();
-            }
+          if (!row.isMain) {
+            return null;
           }
+          const candidate = db
+            .select()
+            .from(dreamBoards)
+            .where(scopeWhere(row.userId, row.cupolaId))
+            .orderBy(asc(dreamBoards.position), asc(dreamBoards.id))
+            .get();
+          if (candidate === undefined) {
+            return null;
+          }
+          db.update(dreamBoards)
+            .set({ isMain: true, revision: candidate.revision + 1, ...touch(now) })
+            .where(eq(dreamBoards.id, candidate.id))
+            .run();
+          return candidate.id;
         },
       );
+      return { mainBoardId };
     },
 
     setMain(ctx, id) {
@@ -730,20 +749,27 @@ export function createDreamBoardsService(core: Core): DreamBoardsService {
         },
         () => {
           const now = ctx.now();
-          db.update(dreamBoards)
-            .set({ isMain: false, ...touch(now) })
-            .where(
-              and(
-                scopeWhere(row.userId, row.cupolaId),
-                eq(dreamBoards.isMain, true),
-                ne(dreamBoards.id, id),
-              ),
-            )
-            .run();
-          db.update(dreamBoards)
-            .set({ isMain: true, revision: row.revision + 1, ...touch(now) })
-            .where(eq(dreamBoards.id, id))
-            .run();
+          try {
+            db.update(dreamBoards)
+              .set({ isMain: false, ...touch(now) })
+              .where(
+                and(
+                  scopeWhere(row.userId, row.cupolaId),
+                  eq(dreamBoards.isMain, true),
+                  ne(dreamBoards.id, id),
+                ),
+              )
+              .run();
+            db.update(dreamBoards)
+              .set({ isMain: true, revision: row.revision + 1, ...touch(now) })
+              .where(eq(dreamBoards.id, id))
+              .run();
+          } catch (error) {
+            if (isUniqueViolation(error)) {
+              throw new ConflictError(MAIN_CONFLICT_MESSAGE);
+            }
+            throw error;
+          }
         },
       );
       return detailOf(ctx, liveBoard(id));
@@ -1158,9 +1184,18 @@ function extractCredit(credit: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function boardEditSnapshot(db: CupulaDatabase, boardId: string): JsonObject {
-  const row = db.select().from(dreamBoards).where(eq(dreamBoards.id, boardId)).get();
+function boardEditSnapshot(db: CupulaDatabase, scopeId: string): JsonObject {
+  const row = db.select().from(dreamBoards).where(eq(dreamBoards.id, scopeId)).get();
   if (row === undefined) {
+    const cupola = db
+      .select({ id: cupolas.id })
+      .from(cupolas)
+      .where(and(eq(cupolas.id, scopeId), isNull(cupolas.deletedAt)))
+      .get();
+    const scope =
+      cupola === undefined
+        ? and(eq(dreamBoards.userId, scopeId), isNull(dreamBoards.cupolaId))
+        : eq(dreamBoards.cupolaId, scopeId);
     const positions = db
       .select({
         id: dreamBoards.id,
@@ -1168,7 +1203,7 @@ function boardEditSnapshot(db: CupulaDatabase, boardId: string): JsonObject {
         revision: dreamBoards.revision,
       })
       .from(dreamBoards)
-      .where(and(eq(dreamBoards.userId, boardId), isNull(dreamBoards.deletedAt)))
+      .where(and(scope, isNull(dreamBoards.deletedAt)))
       .orderBy(asc(dreamBoards.position), asc(dreamBoards.id))
       .all();
     return {
@@ -1205,15 +1240,7 @@ function boardMainSnapshot(db: CupulaDatabase, boardId: string): JsonObject {
       revision: dreamBoards.revision,
     })
     .from(dreamBoards)
-    .where(
-      and(
-        eq(dreamBoards.userId, row.userId),
-        row.cupolaId === null
-          ? isNull(dreamBoards.cupolaId)
-          : eq(dreamBoards.cupolaId, row.cupolaId),
-        isNull(dreamBoards.deletedAt),
-      ),
-    )
+    .where(scopeWhere(row.userId, row.cupolaId))
     .orderBy(asc(dreamBoards.position), asc(dreamBoards.id))
     .all();
   return {
@@ -1295,13 +1322,23 @@ function boardMainUndo(): UndoHandler {
       return boardMainSnapshot(db, boardId);
     },
     restore(db, _userId, _boardId, snapshot, now) {
-      for (const entry of readSnapshotObjects(snapshot.boards)) {
+      const boards = readSnapshotObjects(snapshot.boards);
+      for (const entry of boards) {
         if (typeof entry.id !== 'string') {
           continue;
         }
         db.update(dreamBoards)
+          .set({ isMain: false, updatedAt: now })
+          .where(eq(dreamBoards.id, entry.id))
+          .run();
+      }
+      for (const entry of boards) {
+        if (typeof entry.id !== 'string' || entry.isMain !== true) {
+          continue;
+        }
+        db.update(dreamBoards)
           .set({
-            isMain: entry.isMain === true,
+            isMain: true,
             revision: typeof entry.revision === 'number' ? entry.revision : 1,
             updatedAt: now,
           })

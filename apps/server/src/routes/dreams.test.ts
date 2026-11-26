@@ -216,6 +216,22 @@ describe('sonhos: criar, listar, ler, editar e apagar', () => {
     expect(await readError(gone)).toMatchObject({ code: 'not_found' });
   });
 
+  it('cria o sonho já ligado à nota numa transação', async () => {
+    harness = await openDreamsHarness();
+    const page = await call(current().app, `${API}/pages`, {
+      cookie: current().cookie,
+      json: { title: 'A casa' },
+    });
+    expect(page.status).toBe(201);
+    const pageId = text((await readJson(page)).id);
+    const dream = await createDream({ title: 'Casa de pedra', pageId });
+    expect(dream.page).toEqual({ id: pageId, title: 'A casa' });
+    const read = await call(current().app, `${API}/dreams/${text(dream.id)}`, {
+      cookie: current().cookie,
+    });
+    expect(record(await readJson(read)).page).toEqual({ id: pageId, title: 'A casa' });
+  });
+
   it('repassa os filtros da biblioteca: busca, área, tag, status, horizonte e quadro', async () => {
     harness = await openDreamsHarness();
     const areaId = await firstArea();

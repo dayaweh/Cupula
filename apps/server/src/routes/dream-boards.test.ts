@@ -202,7 +202,7 @@ describe('quadros: principal, criação, edição e exclusão', () => {
       method: 'DELETE',
     });
     expect(removed.status).toBe(200);
-    expect(await readJson(removed)).toEqual({ ok: true });
+    expect(await readJson(removed)).toEqual({ ok: true, mainBoardId: mainId });
 
     const after = await call(current().app, `${API}/dreams/boards`, { cookie: current().cookie });
     const remaining = (await readJson(after)).items;

@@ -156,6 +156,31 @@ function codeOf(run: () => unknown): string | undefined {
   }
 }
 
+function seedCupolaBoardRow(
+  ownerId: string,
+  cupolaId: string,
+  index: number,
+  isMain = false,
+): void {
+  const now = fixture.env.clock.now();
+  fixture.handle.db
+    .insert(dreamBoards)
+    .values({
+      id: newId(),
+      userId: ownerId,
+      createdAt: now,
+      updatedAt: now,
+      cupolaId,
+      name: `Quadro ${String(index)}`,
+      isMain,
+      background: 'paper',
+      layoutRevision: 1,
+      position: index,
+      revision: 1,
+    })
+    .run();
+}
+
 function seedBoardRow(ownerId: string, index: number, isMain = false): void {
   const now = fixture.env.clock.now();
   fixture.handle.db
@@ -714,5 +739,161 @@ describe('DreamBoardsService — revisão B2', () => {
       fixture.boards.addItem(outsider, board.id, { kind: 'text', text: 'Nova' }),
     ).toThrow(NotFoundError);
     expect(() => fixture.dreams.get(outsider, dream.id)).toThrow(NotFoundError);
+  });
+});
+
+describe('escopo de cúpula: principal, promoção e teto', () => {
+  it('reordena os quadros da cúpula inteira e o desfazer devolve a ordem da cúpula', () => {
+    const owner = syntheticUser('Dona');
+    const editor = syntheticUser('Editora');
+    const cupolaId = seedCupola(owner, [
+      { ctx: owner, role: 'owner' },
+      { ctx: editor, role: 'editor' },
+    ]);
+    const mine = fixture.boards.create(owner, { name: 'Casa A', cupolaId, background: 'paper' });
+    const theirs = fixture.boards.create(editor, { name: 'Casa B', cupolaId, background: 'paper' });
+
+    fixture.boards.reorder(owner, [theirs.id, mine.id]);
+    const reordered = fixture.boards.list(owner, { cupolaId }).items;
+    expect(reordered.map((board) => board.id)).toEqual([theirs.id, mine.id]);
+    expect(reordered.find((board) => board.id === theirs.id)?.position).toBe(0);
+    expect(reordered.find((board) => board.id === mine.id)?.position).toBe(1);
+
+    const entry = fixture.activity.list(owner, {
+      limit: 10,
+      entityType: 'dream_board_edit',
+      entityId: cupolaId,
+    }).items[0];
+    expect(entry?.action).toBe('update');
+    expect(entry?.undoable).toBe(true);
+    fixture.activity.undo(owner, entry?.id ?? '');
+    const restored = fixture.boards.list(owner, { cupolaId }).items;
+    expect(restored.map((board) => board.id)).toEqual([mine.id, theirs.id]);
+    expect(restored.find((board) => board.id === mine.id)?.position).toBe(0);
+    expect(restored.find((board) => board.id === theirs.id)?.position).toBe(1);
+  });
+
+  it('o membro editor reordena os quadros da cúpula feitos por outro membro', () => {
+    const owner = syntheticUser('Dona');
+    const editor = syntheticUser('Editora');
+    const cupolaId = seedCupola(owner, [
+      { ctx: owner, role: 'owner' },
+      { ctx: editor, role: 'editor' },
+    ]);
+    const mine = fixture.boards.create(owner, { name: 'Casa A', cupolaId, background: 'paper' });
+    const theirs = fixture.boards.create(editor, { name: 'Casa B', cupolaId, background: 'paper' });
+
+    fixture.boards.reorder(editor, [theirs.id, mine.id]);
+    const reordered = fixture.boards.list(owner, { cupolaId }).items;
+    expect(reordered.map((board) => board.id)).toEqual([theirs.id, mine.id]);
+    expect(reordered.find((board) => board.id === mine.id)?.position).toBe(1);
+  });
+
+  it('o desfazer da ordem pessoal não mexe na ordem da cúpula', () => {
+    const personal = fixture.boards.ensureMain(fixture.ctx);
+    const second = fixture.boards.create(fixture.ctx, { name: 'Família', background: 'paper' });
+    const cupolaId = seedCupola(fixture.ctx, [{ ctx: fixture.ctx, role: 'owner' }]);
+    const first = fixture.boards.create(fixture.ctx, {
+      name: 'Casa',
+      cupolaId,
+      background: 'paper',
+    });
+    const later = fixture.boards.create(fixture.ctx, {
+      name: 'Praia',
+      cupolaId,
+      background: 'paper',
+    });
+
+    fixture.boards.reorder(fixture.ctx, [second.id, personal.id]);
+    fixture.boards.reorder(fixture.ctx, [later.id, first.id]);
+    const entry = fixture.activity.list(fixture.ctx, {
+      limit: 10,
+      entityType: 'dream_board_edit',
+      entityId: fixture.ctx.userId,
+    }).items[0];
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+
+    expect(
+      fixture.boards
+        .list(fixture.ctx, {})
+        .items.filter((board) => board.cupolaId === null)
+        .map((board) => board.id),
+    ).toEqual([personal.id, second.id]);
+    expect(fixture.boards.list(fixture.ctx, { cupolaId }).items.map((board) => board.id)).toEqual([
+      later.id,
+      first.id,
+    ]);
+  });
+
+  it('torna principal o quadro do dono quando o principal é de outro membro', () => {
+    const owner = syntheticUser('Dona');
+    const editor = syntheticUser('Editora');
+    const cupolaId = seedCupola(owner, [
+      { ctx: owner, role: 'owner' },
+      { ctx: editor, role: 'editor' },
+    ]);
+    const theirs = fixture.boards.create(editor, { name: 'Casa B', cupolaId, background: 'paper' });
+    const mine = fixture.boards.create(owner, { name: 'Casa A', cupolaId, background: 'paper' });
+    expect(theirs.isMain).toBe(true);
+    expect(mine.isMain).toBe(false);
+    fixture.boards.setMain(owner, mine.id);
+    expect(
+      fixture.boards
+        .list(owner, { cupolaId })
+        .items.filter((board) => board.isMain)
+        .map((board) => board.id),
+    ).toEqual([mine.id]);
+    const entry = fixture.activity.list(owner, {
+      limit: 10,
+      entityType: 'dream_board_main',
+      entityId: mine.id,
+    }).items[0];
+    fixture.activity.undo(owner, entry?.id ?? '');
+    expect(
+      fixture.boards
+        .list(owner, { cupolaId })
+        .items.filter((board) => board.isMain)
+        .map((board) => board.id),
+    ).toEqual([theirs.id]);
+  });
+
+  it('apaga o principal e promove o mais antigo vivo, dizendo qual virou principal', () => {
+    const owner = syntheticUser('Dona');
+    const editor = syntheticUser('Editora');
+    const cupolaId = seedCupola(owner, [
+      { ctx: owner, role: 'owner' },
+      { ctx: editor, role: 'editor' },
+    ]);
+    const mine = fixture.boards.create(owner, { name: 'Casa A', cupolaId, background: 'paper' });
+    const theirs = fixture.boards.create(editor, { name: 'Casa B', cupolaId, background: 'paper' });
+    const settled = fixture.boards.remove(owner, mine.id);
+    expect(settled.mainBoardId).toBe(theirs.id);
+    expect(
+      fixture.boards.list(owner, { cupolaId }).items.find((board) => board.id === theirs.id)
+        ?.isMain,
+    ).toBe(true);
+  });
+
+  it('apaga o único quadro do escopo sem promover ninguém', () => {
+    const main = fixture.boards.ensureMain(fixture.ctx);
+    expect(fixture.boards.remove(fixture.ctx, main.id).mainBoardId).toBeNull();
+    expect(fixture.boards.ensureMain(fixture.ctx).id).not.toBe(main.id);
+  });
+
+  it('conta os 50 quadros por cúpula e não por membro', () => {
+    const owner = syntheticUser('Dona');
+    const editor = syntheticUser('Editora');
+    const cupolaId = seedCupola(owner, [
+      { ctx: owner, role: 'owner' },
+      { ctx: editor, role: 'editor' },
+    ]);
+    fixture.core.transaction(() => {
+      for (let index = 0; index < 50; index += 1) {
+        seedCupolaBoardRow(owner.userId, cupolaId, index, index === 0);
+      }
+    });
+    expect(
+      codeOf(() => fixture.boards.create(editor, { name: 'Extra', cupolaId, background: 'paper' })),
+    ).toBe('conflict');
   });
 });

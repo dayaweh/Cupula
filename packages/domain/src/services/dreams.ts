@@ -82,6 +82,7 @@ const MISSING_FILE_MESSAGE = 'Arquivo não encontrado.';
 const MISSING_PAGE_MESSAGE = 'Nota não encontrada.';
 const PAGE_TAKEN_MESSAGE = 'A nota já está ligada a outro sonho.';
 const TOO_MANY_MESSAGE = `Você já tem ${String(LIMITS.dreams)} sonhos.`;
+const TOO_MANY_BOARD_ITEMS_MESSAGE = `Um quadro tem no máximo ${String(LIMITS.dreamBoardItems)} itens.`;
 const TOO_MANY_TAGS_MESSAGE = `Um sonho tem no máximo ${String(LIMITS.dreamTagsPerDream)} tags.`;
 const CURSOR_MESSAGE = 'Cursor de paginação inválido.';
 const CROSS_SCOPE_MESSAGE = 'Use Copiar para… para levar o sonho a outro escopo.';
@@ -772,7 +773,15 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
     }
   }
 
-  function assertPage(dbRef: CupulaDatabase, dream: DreamRow, pageId: string): void {
+  function assertPage(
+    dbRef: CupulaDatabase,
+    scope: {
+      readonly id: string | null;
+      readonly cupolaId: string | null;
+      readonly userId: string;
+    },
+    pageId: string,
+  ): void {
     const page = dbRef
       .select({ id: pages.id, userId: pages.userId, cupolaId: pages.cupolaId })
       .from(pages)
@@ -780,9 +789,9 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
       .get();
     const visible =
       page !== undefined &&
-      (dream.cupolaId === null
-        ? page.cupolaId === null && page.userId === dream.userId
-        : page.cupolaId === dream.cupolaId);
+      (scope.cupolaId === null
+        ? page.cupolaId === null && page.userId === scope.userId
+        : page.cupolaId === scope.cupolaId);
     if (page === undefined || !visible) {
       throw new NotFoundError(MISSING_PAGE_MESSAGE);
     }
@@ -791,7 +800,7 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
       .from(dreams)
       .where(and(eq(dreams.pageId, pageId), isNull(dreams.deletedAt)))
       .get();
-    if (other !== undefined && other.id !== dream.id) {
+    if (other !== undefined && other.id !== scope.id) {
       throw new ConflictError(PAGE_TAKEN_MESSAGE);
     }
   }
@@ -874,8 +883,25 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
     },
 
     create(ctx, input) {
-      const cupolaId = input.cupolaId ?? null;
       const ownerId = ctx.userId;
+      let cupolaId = input.cupolaId ?? null;
+      let board: {
+        readonly id: string;
+        readonly ownerId: string;
+        readonly cupolaId: string | null;
+      } | null = null;
+      if (input.boardId !== undefined) {
+        const access = requireBoard(db, ctx, input.boardId, 'editor');
+        if (input.cupolaId === undefined) {
+          cupolaId = access.cupolaId;
+        } else if (
+          access.cupolaId !== cupolaId ||
+          (cupolaId === null && access.ownerId !== ownerId)
+        ) {
+          throw new ValidationError(CROSS_SCOPE_MESSAGE);
+        }
+        board = { id: access.row.id, ownerId: access.ownerId, cupolaId: access.cupolaId };
+      }
       if (cupolaId !== null) {
         assertScopeEdit(db, ctx, cupolaId);
       }
@@ -884,17 +910,9 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
       }
       const tagIds = input.tagIds === undefined ? [] : assertOwnTags(db, ownerId, input.tagIds);
       const horizon = horizonPatch(input.horizon);
-      let board: {
-        readonly id: string;
-        readonly ownerId: string;
-        readonly cupolaId: string | null;
-      } | null = null;
-      if (input.boardId !== undefined) {
-        const access = requireBoard(db, ctx, input.boardId, 'editor');
-        if (access.cupolaId !== cupolaId || (cupolaId === null && access.ownerId !== ownerId)) {
-          throw new ValidationError(CROSS_SCOPE_MESSAGE);
-        }
-        board = { id: access.row.id, ownerId: access.ownerId, cupolaId: access.cupolaId };
+      const pageId = input.pageId ?? null;
+      if (pageId !== null) {
+        assertPage(db, { id: null, cupolaId, userId: ownerId }, pageId);
       }
       const id = newId();
       return core.mutate(
@@ -921,7 +939,7 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
                 horizonYear: horizon.year,
                 horizonDay: horizon.day,
                 status: 'dreaming',
-                pageId: null,
+                pageId,
                 realizedDay: null,
                 realizedNote: null,
                 realizedFileId: null,
@@ -1021,6 +1039,11 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
         },
         () => {
           const now = ctx.now();
+          const liveLinks = db
+            .select({ id: dreamLinks.id })
+            .from(dreamLinks)
+            .where(and(eq(dreamLinks.dreamId, id), isNull(dreamLinks.deletedAt)))
+            .all();
           db.update(dreamBoardItems)
             .set(softDelete(now))
             .where(and(eq(dreamBoardItems.dreamId, id), isNull(dreamBoardItems.deletedAt)))
@@ -1029,6 +1052,9 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
             .set(softDelete(now))
             .where(and(eq(dreamLinks.dreamId, id), isNull(dreamLinks.deletedAt)))
             .run();
+          for (const link of liveLinks) {
+            reminders.clearPendingForItemEverywhere('dream_realized', link.id);
+          }
           db.update(links)
             .set(softDelete(now))
             .where(
@@ -1326,6 +1352,7 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
         }
       }
       const ownerId = ctx.userId;
+      assertBelowLimit(ownerId);
       const tagIds = readTagIdsOf(db, source).filter((tagId) => {
         const tag = db
           .select({ id: tags.id })
@@ -1335,11 +1362,9 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
         return tag !== undefined;
       });
       const areaId =
-        source.lifeAreaId !== null && cupolaId === null
+        cupolaId === null && source.lifeAreaId !== null && source.userId === ownerId
           ? source.lifeAreaId
-          : source.lifeAreaId !== null && source.userId === ownerId
-            ? source.lifeAreaId
-            : null;
+          : null;
       const newIdValue = newId();
       const copied =
         source.imageFileId === null || source.imageThumbFileId === null
@@ -1538,6 +1563,14 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
     dreamId: string,
     at: { readonly x: number; readonly y: number } | undefined,
   ): void {
+    const count = db
+      .select({ n: sql<number>`count(*)` })
+      .from(dreamBoardItems)
+      .where(and(eq(dreamBoardItems.boardId, board.id), isNull(dreamBoardItems.deletedAt)))
+      .get();
+    if ((count?.n ?? 0) >= LIMITS.dreamBoardItems) {
+      throw new ConflictError(TOO_MANY_BOARD_ITEMS_MESSAGE);
+    }
     const now = ctxRef.now();
     const last = db
       .select({ value: sql<number>`coalesce(max(${dreamBoardItems.z}), -1)` })
@@ -1680,7 +1713,11 @@ export function createDreamsService(core: Core, deps: DreamsDeps = {}): DreamsSe
   function cursorStart(rows: readonly DreamRow[], cursor: DreamCursor): number {
     const index = rows.findIndex((row) => {
       if (cursor.sort === 'name') {
-        return row.title > cursor.name || (row.title === cursor.name && row.id > cursor.id);
+        const order = Buffer.compare(
+          Buffer.from(row.title, 'utf8'),
+          Buffer.from(cursor.name, 'utf8'),
+        );
+        return order > 0 || (order === 0 && row.id > cursor.id);
       }
       if (cursor.sort === 'created') {
         return (
