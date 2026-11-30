@@ -16,6 +16,8 @@ import {
   financeAccounts,
   financeRecurrences,
   habits,
+  journalDays,
+  pages as pagesTable,
   people,
   personDates,
   projectMilestones,
@@ -24,6 +26,7 @@ import {
   tasks,
   travelReservations,
   travelTrips,
+  weeklyReviews,
 } from '@cupula/db';
 import type { CupulaDatabase, Reminder as ReminderRow } from '@cupula/db';
 import { formatDay } from '../calendar-time.ts';
@@ -50,7 +53,9 @@ export type ReminderItemType =
   | 'person_cadence'
   | 'travel_reservation'
   | 'dream_revisit'
-  | 'dream_realized';
+  | 'dream_realized'
+  | 'journal_daily'
+  | 'weekly_review';
 
 export function toReminder(row: ReminderRow): Reminder {
   return {
@@ -245,6 +250,48 @@ function itemIsLive(
     }
     case 'dream_revisit':
       return true;
+    case 'journal_daily': {
+      const row = db
+        .select({ mood: journalDays.mood, pageId: journalDays.pageId })
+        .from(journalDays)
+        .where(
+          and(
+            eq(journalDays.userId, userId),
+            eq(journalDays.day, entityId),
+            isNull(journalDays.deletedAt),
+          ),
+        )
+        .get();
+      if (row === undefined) {
+        return true;
+      }
+      if (row.mood !== null) {
+        return false;
+      }
+      if (row.pageId === null) {
+        return true;
+      }
+      const page = db
+        .select({ userId: pagesTable.userId, deletedAt: pagesTable.deletedAt })
+        .from(pagesTable)
+        .where(eq(pagesTable.id, row.pageId))
+        .get();
+      return page === undefined || page.userId !== userId || page.deletedAt !== null;
+    }
+    case 'weekly_review': {
+      const row = db
+        .select({ id: weeklyReviews.id })
+        .from(weeklyReviews)
+        .where(
+          and(
+            eq(weeklyReviews.userId, userId),
+            eq(weeklyReviews.weekStart, entityId),
+            isNull(weeklyReviews.deletedAt),
+          ),
+        )
+        .get();
+      return row === undefined;
+    }
     case 'dream_realized': {
       const link = db
         .select({ dreamId: dreamLinks.dreamId, deletedAt: dreamLinks.deletedAt })
@@ -368,6 +415,10 @@ function notificationLink(
     }
     case 'dream_revisit':
       return '/sonhos';
+    case 'journal_daily':
+      return `/diario/${id}`;
+    case 'weekly_review':
+      return `/revisao/${id}`;
     case 'dream_realized': {
       const row = db
         .select({ dreamId: dreamLinks.dreamId })
@@ -410,6 +461,10 @@ export interface ReminderOccurrenceInput {
   readonly occurrenceAt: number;
   readonly entityType: ReminderItemType;
   readonly entityId: string;
+}
+
+export function clearJournalDailyReminder(core: Core, ctx: Ctx, day: string): number {
+  return createRemindersService(core).clearPendingForItem(ctx, 'journal_daily', day);
 }
 
 export function createRemindersService(core: Core): RemindersService {

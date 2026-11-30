@@ -24,6 +24,7 @@ import type { Reminder } from '@cupula/contracts';
 import { refreshReminderHorizon } from './reminder-horizon.ts';
 import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
+import { createSettingsService } from './settings.ts';
 
 const TRIP_TZ = 'Europe/Lisbon';
 const HOUR_MS = 60 * 60_000;
@@ -49,6 +50,9 @@ beforeEach(async () => {
     now: env.clock.now,
   });
   reminders = createRemindersService(core);
+  createSettingsService(core).patch(ctx, {
+    review: { reminder: { enabled: false, weekday: 0, time: '18:00' } },
+  });
 });
 
 afterEach(() => {
@@ -60,7 +64,11 @@ function addUser(displayName: string): Ctx {
   const id = newId();
   const now = env.clock.now();
   handle.db.insert(users).values({ id, displayName, createdAt: now, updatedAt: now }).run();
-  return userCtx(id, 'req-viagem', env.clock.now);
+  const created = userCtx(id, 'req-viagem', env.clock.now);
+  createSettingsService(core).patch(created, {
+    review: { reminder: { enabled: false, weekday: 0, time: '18:00' } },
+  });
+  return created;
 }
 
 function addCupola(

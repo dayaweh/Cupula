@@ -29,6 +29,8 @@ import {
   habits,
   goals,
   jobs,
+  journalDays,
+  pages as pagesTable,
   people,
   personDates,
   projectMilestones,
@@ -46,6 +48,7 @@ import {
   travelReservations,
   travelStops,
   travelTrips,
+  weeklyReviews,
 } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
 import {
@@ -76,6 +79,7 @@ import { dreamRoleOf } from '../dreams/access.ts';
 import { effectiveRange } from '../travel/dates.ts';
 import { statusOf } from '../travel/status.ts';
 import type { JobHandler } from '../scheduler.ts';
+import { weekStartOf } from '../today/week.ts';
 import { listExceptionRowsForEvents } from './events-occurrences.ts';
 import { loadLastContactDays } from './last-contact.ts';
 import { toHabit } from './habits.ts';
@@ -115,6 +119,8 @@ const ITEM_TYPES: readonly ReminderItemType[] = [
   'travel_reservation',
   'dream_revisit',
   'dream_realized',
+  'journal_daily',
+  'weekly_review',
 ];
 
 const TRAVEL_FLIGHT_REMIND_MINUTES = 24 * 60;
@@ -1557,6 +1563,142 @@ function collectDreamRealizedReminders(
   return iterations;
 }
 
+const JOURNAL_DAILY_TITLE = 'Como foi o dia?';
+const WEEKLY_REVIEW_TITLE = 'Revisão da semana';
+
+function journalDayIsDone(core: Core, userId: string, day: string): boolean {
+  const row = core.db
+    .select({ mood: journalDays.mood, pageId: journalDays.pageId })
+    .from(journalDays)
+    .where(and(scoped(journalDays, userId), eq(journalDays.day, day)))
+    .get();
+  if (row === undefined) {
+    return false;
+  }
+  if (row.mood !== null) {
+    return true;
+  }
+  if (row.pageId === null) {
+    return false;
+  }
+  const page = core.db
+    .select({ deletedAt: pagesTable.deletedAt })
+    .from(pagesTable)
+    .where(eq(pagesTable.id, row.pageId))
+    .get();
+  return page !== undefined && page.deletedAt === null;
+}
+
+function collectJournalReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  const config = cachedSettings(core, ctx.userId).journal.reminder;
+  const firstDay = formatDay(now, timeZone);
+  const lastDay = formatDay(horizonEnd, timeZone);
+  let iterations = 0;
+  for (let day = firstDay; day <= lastDay; day = addDays(day, 1)) {
+    if (!config.enabled) {
+      scanned.add(`journal_daily:${day}`);
+      continue;
+    }
+    if (iterations >= iterationBudget) {
+      break;
+    }
+    iterations += 1;
+    scanned.add(`journal_daily:${day}`);
+    let at: number;
+    try {
+      at = zonedDateTimeToInstant(day, config.time, timeZone);
+    } catch {
+      core.logger.warn('Lembrete do diário com horário inválido; não gerado.', {
+        requestId: ctx.requestId,
+      });
+      continue;
+    }
+    if (at < now || at >= horizonEnd) {
+      continue;
+    }
+    if (journalDayIsDone(core, ctx.userId, day)) {
+      continue;
+    }
+    const want: DesiredReminder = {
+      entityType: 'journal_daily',
+      entityId: day,
+      occurrenceAt: at,
+      dueAt: at,
+      title: JOURNAL_DAILY_TITLE,
+    };
+    desired.set(keyOf(want), want);
+  }
+  return iterations;
+}
+
+function collectWeeklyReviewReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  const config = cachedSettings(core, ctx.userId).review.reminder;
+  const lastDay = formatDay(horizonEnd, timeZone);
+  let iterations = 0;
+  for (let day = formatDay(now, timeZone); day <= lastDay; day = addDays(day, 1)) {
+    if (weekdayOfDay(day) !== config.weekday) {
+      continue;
+    }
+    const weekStart = weekStartOf(day);
+    if (!config.enabled) {
+      scanned.add(`weekly_review:${weekStart}`);
+      continue;
+    }
+    if (iterations >= iterationBudget) {
+      break;
+    }
+    iterations += 1;
+    scanned.add(`weekly_review:${weekStart}`);
+    let at: number;
+    try {
+      at = zonedDateTimeToInstant(day, config.time, timeZone);
+    } catch {
+      core.logger.warn('Lembrete da revisão com horário inválido; não gerado.', {
+        requestId: ctx.requestId,
+      });
+      continue;
+    }
+    if (at < now || at >= horizonEnd) {
+      continue;
+    }
+    const existing = core.db
+      .select({ id: weeklyReviews.id })
+      .from(weeklyReviews)
+      .where(and(scoped(weeklyReviews, ctx.userId), eq(weeklyReviews.weekStart, weekStart)))
+      .get();
+    if (existing !== undefined) {
+      continue;
+    }
+    const want: DesiredReminder = {
+      entityType: 'weekly_review',
+      entityId: weekStart,
+      occurrenceAt: dayStartMs(day, timeZone),
+      dueAt: at,
+      title: WEEKLY_REVIEW_TITLE,
+    };
+    desired.set(keyOf(want), want);
+  }
+  return iterations;
+}
+
 export function refreshReminderHorizon(
   core: Core,
   ctx: Ctx,
@@ -1660,17 +1802,38 @@ export function refreshReminderHorizon(
         dreamRevisitIterations,
     ),
   );
+  const baseIterations =
+    habitIterations +
+    projectIterations +
+    financeIterations +
+    personIterations +
+    travelIterations +
+    dreamRevisitIterations +
+    dreamRealizedIterations;
+  const journalIterations = collectJournalReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    timeZone,
+    desired,
+    scanned,
+    Math.max(0, iterationBudget - baseIterations),
+  );
+  const weeklyReviewIterations = collectWeeklyReviewReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    timeZone,
+    desired,
+    scanned,
+    Math.max(0, iterationBudget - baseIterations - journalIterations),
+  );
   const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
     iterationBudget: Math.max(
       0,
-      iterationBudget -
-        habitIterations -
-        projectIterations -
-        financeIterations -
-        personIterations -
-        travelIterations -
-        dreamRevisitIterations -
-        dreamRealizedIterations,
+      iterationBudget - baseIterations - journalIterations - weeklyReviewIterations,
     ),
     after: options.after ?? null,
   });
@@ -1777,15 +1940,7 @@ export function refreshReminderHorizon(
     removed,
     pending,
     capped,
-    iterations:
-      habitIterations +
-      projectIterations +
-      financeIterations +
-      personIterations +
-      travelIterations +
-      dreamRevisitIterations +
-      dreamRealizedIterations +
-      eventScan.iterations,
+    iterations: baseIterations + journalIterations + weeklyReviewIterations + eventScan.iterations,
     nextCursor: eventScan.nextCursor,
   };
 }

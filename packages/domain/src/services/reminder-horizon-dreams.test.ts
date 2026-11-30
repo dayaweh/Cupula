@@ -77,6 +77,7 @@ beforeEach(async () => {
   dreams = createDreamsService(core);
   boards = createDreamBoardsService(core);
   settings = createSettingsService(core);
+  settings.patch(ctx, { review: { reminder: { enabled: false, weekday: 0, time: '18:00' } } });
   goals = createGoalsService(core);
   projects = createProjectsService(core);
   trips = createTravelTripsService(core);
@@ -102,7 +103,11 @@ function syntheticUser(displayName: string): Ctx {
     .insert(users)
     .values({ id, displayName, timezone: TZ, createdAt: now, updatedAt: now })
     .run();
-  return userCtx(id, 'req-membro', env.clock.now);
+  const userCtxValue = userCtx(id, 'req-membro', env.clock.now);
+  settings.patch(userCtxValue, {
+    review: { reminder: { enabled: false, weekday: 0, time: '18:00' } },
+  });
+  return userCtxValue;
 }
 
 function seedCupola(

@@ -62,6 +62,7 @@ import { createRoutinesService } from './routines.ts';
 import type { RoutinesService } from './routines.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
+import { createSettingsService } from './settings.ts';
 
 const TZ = 'America/Sao_Paulo';
 const DAY_MS = 24 * 60 * 60_000;
@@ -117,6 +118,9 @@ beforeEach(async () => {
   financeTransactions = createFinanceTransactionsService(core);
   reminders = createRemindersService(core);
   notifications = createNotificationsService(core);
+  createSettingsService(core).patch(ctx, {
+    review: { reminder: { enabled: false, weekday: 0, time: '18:00' } },
+  });
   calendarId = createCalendarsService(core).ensureDefault(ctx).id;
 });
 
