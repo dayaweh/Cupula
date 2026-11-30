@@ -1,6 +1,13 @@
 import { editorDocSchema } from '@cupula/contracts';
-import type { EditorDoc, PersonMentionResolved, PersonMentionTarget } from '@cupula/contracts';
+import type {
+  EditorBlock,
+  EditorDoc,
+  PersonMentionResolved,
+  PersonMentionTarget,
+} from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
+import type { JSONContent } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorProps } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
@@ -44,6 +51,11 @@ export function keyboardOpened(previousHeight: number, nextHeight: number): bool
   return nextHeight < previousHeight - KEYBOARD_HEIGHT_DELTA;
 }
 
+export interface NoteEditorInsertRequest {
+  readonly id: number;
+  readonly blocks: readonly EditorBlock[];
+}
+
 export interface NoteEditorProps {
   readonly doc: EditorDoc;
   readonly revision: number;
@@ -52,6 +64,7 @@ export interface NoteEditorProps {
   readonly readOnly?: boolean | undefined;
   readonly labelledBy?: string | undefined;
   readonly describedBy?: string | undefined;
+  readonly insertRequest?: NoteEditorInsertRequest | undefined;
   readonly onCreateFromWikilink?: ((title: string) => void) | undefined;
   readonly onOpenPage?: ((pageId: string) => void) | undefined;
   readonly resolveFile?: NoteFileResolver | undefined;
@@ -212,6 +225,7 @@ function NoteEditorSurface(props: NoteEditorProps) {
     readOnly = false,
     labelledBy,
     describedBy,
+    insertRequest,
     onCreateFromWikilink,
     onOpenPage,
     resolveFile,
@@ -299,6 +313,7 @@ function NoteEditorSurface(props: NoteEditorProps) {
   });
 
   const appliedRevision = useRef<number | null>(null);
+  const appliedInsert = useRef<number | null>(null);
   const appliedFileSignature = useRef<string | null>(null);
   const dismissedSlash = useRef<{ readonly from: number; readonly to: number } | null>(null);
   const dismissedWikilink = useRef<{ readonly from: number; readonly to: number } | null>(null);
@@ -395,6 +410,22 @@ function NoteEditorSurface(props: NoteEditorProps) {
       setLoadError(null);
     });
   }, [doc, editor, reportLoadError, revision, supported, translate]);
+
+  useEffect(() => {
+    if (readOnly || insertRequest === undefined) return;
+    if (appliedInsert.current === insertRequest.id) return;
+    appliedInsert.current = insertRequest.id;
+    const content = insertRequest.blocks.map((block) => block as unknown as JSONContent);
+    editor
+      .chain()
+      .command(({ tr }) => {
+        closeHistory(tr);
+        return true;
+      })
+      .focus('end')
+      .insertContent(content)
+      .run();
+  }, [editor, insertRequest, readOnly]);
 
   useEffect(() => {
     if (!supported) return;

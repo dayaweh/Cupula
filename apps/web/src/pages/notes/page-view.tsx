@@ -11,7 +11,11 @@ import {
   type PageDetail,
 } from '@cupula/contracts';
 import { NoteEditor, SaveStatus, fileContentUrl, type NoteFileInfo } from '@cupula/editor';
-import type { NoteDatabaseApi, NoteDreamMentionTargetSearch } from '@cupula/editor';
+import type {
+  NoteDatabaseApi,
+  NoteDreamMentionTargetSearch,
+  NoteEditorInsertRequest,
+} from '@cupula/editor';
 import type { MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
@@ -768,7 +772,15 @@ function useDreamMentionSearch(cupolaId: string | null): NoteDreamMentionTargetS
   );
 }
 
-function NotePage({ page }: { page: PageDetail }) {
+function NotePage({
+  page,
+  embedded,
+  insertRequest,
+}: {
+  page: PageDetail;
+  embedded: boolean;
+  insertRequest: NoteEditorInsertRequest | undefined;
+}) {
   const t = useT();
   const navigate = useNavigate();
   const location = useLocation();
@@ -1040,118 +1052,136 @@ function NotePage({ page }: { page: PageDetail }) {
   };
 
   return (
-    <NotesShell showTree={!cupolaNote}>
+    <NotesShell showTree={!embedded && !cupolaNote}>
       <article className="grid min-w-0 gap-5">
-        <Breadcrumbs page={page} />
+        {embedded ? (
+          <span id={titleId} className="sr-only">
+            <bdi>{page.title.trim() || t('notes.tree.untitled')}</bdi>
+          </span>
+        ) : (
+          <>
+            <Breadcrumbs page={page} />
 
-        {cupolaNote ? <CupolaNoteBanner page={page} project={project} readOnly={readOnly} /> : null}
+            {cupolaNote ? (
+              <CupolaNoteBanner page={page} project={project} readOnly={readOnly} />
+            ) : null}
 
-        {page.coverFileId ? (
-          <div className="overflow-hidden rounded-xl border border-line bg-surface-2">
-            <img
-              src={fileContentUrl(page.coverFileId)}
-              alt={t('notes.cover.previewAlt')}
-              loading="lazy"
-              decoding="async"
-              className="h-44 w-full object-cover sm:h-56"
-            />
-          </div>
-        ) : page.coverColor ? (
-          <div
-            role="img"
-            aria-label={t('notes.cover.previewAlt')}
-            className="h-24 rounded-xl border border-line"
-            style={{ backgroundColor: page.coverColor }}
-          />
-        ) : null}
-
-        <header className="grid gap-3 max-lg:[&_button]:min-h-12 max-lg:[&_button]:min-w-12">
-          <div className="flex items-start gap-3">
-            {readOnly ? (
-              <span
-                aria-hidden="true"
-                className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface text-2xl"
-              >
-                {page.icon ? <bdi>{page.icon}</bdi> : <FileText className="size-5 text-ink-3" />}
-              </span>
-            ) : (
-              <IconPicker page={page} />
-            )}
-            <div className="grid min-w-0 flex-1 gap-2">
-              <PageTitle key={page.title} page={page} titleId={titleId} readOnly={readOnly} />
-              <div className="flex flex-wrap items-center gap-1.5">
-                {cupolaNote ? null : (
-                  <>
-                    <IconButton
-                      label={
-                        page.isFavorite ? t('notes.page.unfavorite') : t('notes.page.favorite')
-                      }
-                      aria-pressed={page.isFavorite}
-                      size="sm"
-                      disabled={update.isPending}
-                      onClick={() => {
-                        toggleMetadata({ isFavorite: !page.isFavorite });
-                      }}
-                    >
-                      <Star
-                        aria-hidden="true"
-                        className={page.isFavorite ? 'fill-area-mid text-area-deep' : undefined}
-                      />
-                    </IconButton>
-                    <IconButton
-                      label={page.isPinned ? t('notes.page.unpin') : t('notes.page.pin')}
-                      aria-pressed={page.isPinned}
-                      size="sm"
-                      disabled={update.isPending}
-                      onClick={() => {
-                        toggleMetadata({ isPinned: !page.isPinned });
-                      }}
-                    >
-                      {page.isPinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-                    </IconButton>
-                  </>
-                )}
-                {readOnly ? null : <CoverPicker page={page} />}
-                {readOnly ? null : <TagPicker pageId={page.id} />}
-                <ReminderPicker pageId={page.id} pageTitle={page.title} doc={autosave.doc} />
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <IconButton label={t('notes.page.menu')} size="sm">
-                      <MoreHorizontal aria-hidden="true" />
-                    </IconButton>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" size="sm">
-                    <DropdownMenuItem className="max-lg:min-h-12" onSelect={exportMarkdown}>
-                      <Download aria-hidden="true" />
-                      {t('notes.page.exportMarkdown')}
-                    </DropdownMenuItem>
-                    {readOnly ? null : (
-                      <DropdownMenuItem
-                        className="max-lg:min-h-12"
-                        onSelect={() => {
-                          saveAsTemplate();
-                        }}
-                      >
-                        {t('notes.page.saveAsTemplate')}
-                      </DropdownMenuItem>
-                    )}
-                    {cupolaNote && isOwner ? (
-                      <DropdownMenuItem
-                        className="max-lg:min-h-12"
-                        onSelect={() => {
-                          setTrashOpen(true);
-                        }}
-                      >
-                        <Trash2 aria-hidden="true" />
-                        {t('projetos.nota.trash')}
-                      </DropdownMenuItem>
-                    ) : null}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+            {page.coverFileId ? (
+              <div className="overflow-hidden rounded-xl border border-line bg-surface-2">
+                <img
+                  src={fileContentUrl(page.coverFileId)}
+                  alt={t('notes.cover.previewAlt')}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-44 w-full object-cover sm:h-56"
+                />
               </div>
-            </div>
-          </div>
-        </header>
+            ) : page.coverColor ? (
+              <div
+                role="img"
+                aria-label={t('notes.cover.previewAlt')}
+                className="h-24 rounded-xl border border-line"
+                style={{ backgroundColor: page.coverColor }}
+              />
+            ) : null}
+
+            <header className="grid gap-3 max-lg:[&_button]:min-h-12 max-lg:[&_button]:min-w-12">
+              <div className="flex items-start gap-3">
+                {readOnly ? (
+                  <span
+                    aria-hidden="true"
+                    className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface text-2xl"
+                  >
+                    {page.icon ? (
+                      <bdi>{page.icon}</bdi>
+                    ) : (
+                      <FileText className="size-5 text-ink-3" />
+                    )}
+                  </span>
+                ) : (
+                  <IconPicker page={page} />
+                )}
+                <div className="grid min-w-0 flex-1 gap-2">
+                  <PageTitle key={page.title} page={page} titleId={titleId} readOnly={readOnly} />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {cupolaNote ? null : (
+                      <>
+                        <IconButton
+                          label={
+                            page.isFavorite ? t('notes.page.unfavorite') : t('notes.page.favorite')
+                          }
+                          aria-pressed={page.isFavorite}
+                          size="sm"
+                          disabled={update.isPending}
+                          onClick={() => {
+                            toggleMetadata({ isFavorite: !page.isFavorite });
+                          }}
+                        >
+                          <Star
+                            aria-hidden="true"
+                            className={page.isFavorite ? 'fill-area-mid text-area-deep' : undefined}
+                          />
+                        </IconButton>
+                        <IconButton
+                          label={page.isPinned ? t('notes.page.unpin') : t('notes.page.pin')}
+                          aria-pressed={page.isPinned}
+                          size="sm"
+                          disabled={update.isPending}
+                          onClick={() => {
+                            toggleMetadata({ isPinned: !page.isPinned });
+                          }}
+                        >
+                          {page.isPinned ? (
+                            <PinOff aria-hidden="true" />
+                          ) : (
+                            <Pin aria-hidden="true" />
+                          )}
+                        </IconButton>
+                      </>
+                    )}
+                    {readOnly ? null : <CoverPicker page={page} />}
+                    {readOnly ? null : <TagPicker pageId={page.id} />}
+                    <ReminderPicker pageId={page.id} pageTitle={page.title} doc={autosave.doc} />
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <IconButton label={t('notes.page.menu')} size="sm">
+                          <MoreHorizontal aria-hidden="true" />
+                        </IconButton>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" size="sm">
+                        <DropdownMenuItem className="max-lg:min-h-12" onSelect={exportMarkdown}>
+                          <Download aria-hidden="true" />
+                          {t('notes.page.exportMarkdown')}
+                        </DropdownMenuItem>
+                        {readOnly ? null : (
+                          <DropdownMenuItem
+                            className="max-lg:min-h-12"
+                            onSelect={() => {
+                              saveAsTemplate();
+                            }}
+                          >
+                            {t('notes.page.saveAsTemplate')}
+                          </DropdownMenuItem>
+                        )}
+                        {cupolaNote && isOwner ? (
+                          <DropdownMenuItem
+                            className="max-lg:min-h-12"
+                            onSelect={() => {
+                              setTrashOpen(true);
+                            }}
+                          >
+                            <Trash2 aria-hidden="true" />
+                            {t('projetos.nota.trash')}
+                          </DropdownMenuItem>
+                        ) : null}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </div>
+              </div>
+            </header>
+          </>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2 max-lg:[&_button]:min-h-12">
           {readOnly ? null : autosave.conflict ? (
@@ -1211,6 +1241,7 @@ function NotePage({ page }: { page: PageDetail }) {
                 readOnly={readOnly}
                 labelledBy={titleId}
                 describedBy={readOnly ? undefined : statusId}
+                insertRequest={insertRequest}
                 onError={onEditorError}
                 onSave={(nextDoc) => {
                   autosave.onDocChange(nextDoc);
@@ -1406,7 +1437,7 @@ function NotePage({ page }: { page: PageDetail }) {
   );
 }
 
-function TrashedLookupPage({ pageId }: { pageId: string }) {
+function TrashedLookupPage({ pageId, embedded = false }: { pageId: string; embedded?: boolean }) {
   const t = useT();
   const trash = useQuery({
     queryKey: ['page-trash-lookup', pageId] as const,
@@ -1415,7 +1446,7 @@ function TrashedLookupPage({ pageId }: { pageId: string }) {
 
   if (trash.isPending) {
     return (
-      <NotesShell>
+      <NotesShell showTree={!embedded}>
         <LoadingRows label={t('notes.page.trashedLoading')} rows={3} />
       </NotesShell>
     );
@@ -1423,7 +1454,7 @@ function TrashedLookupPage({ pageId }: { pageId: string }) {
 
   if (trash.isError) {
     return (
-      <NotesShell>
+      <NotesShell showTree={!embedded}>
         <LoadError
           title={t('notes.page.errorTitle')}
           error={trash.error}
@@ -1438,7 +1469,7 @@ function TrashedLookupPage({ pageId }: { pageId: string }) {
   const page = trash.data.items.find((item) => item.id === pageId);
   if (!page) {
     return (
-      <NotesShell>
+      <NotesShell showTree={!embedded}>
         <ErrorState
           size="lg"
           title={t('notes.page.notFoundTitle')}
@@ -1454,7 +1485,7 @@ function TrashedLookupPage({ pageId }: { pageId: string }) {
   }
 
   return (
-    <NotesShell>
+    <NotesShell showTree={!embedded}>
       <div className="grid gap-6">
         <nav aria-label={t('notes.page.breadcrumb')} className="text-sm text-ink-3">
           <Link to="/anotacoes" className="rounded-sm hover:text-ink">
@@ -1489,13 +1520,21 @@ function TrashedLookupPage({ pageId }: { pageId: string }) {
   );
 }
 
-function PageRoute({ pageId }: { pageId: string }) {
+function PageRoute({
+  pageId,
+  embedded,
+  insertRequest,
+}: {
+  pageId: string;
+  embedded: boolean;
+  insertRequest: NoteEditorInsertRequest | undefined;
+}) {
   const t = useT();
   const page = usePage(pageId);
 
   if (page.isPending) {
     return (
-      <NotesShell>
+      <NotesShell showTree={!embedded}>
         <LoadingRows label={t('notes.page.loading')} rows={6} />
       </NotesShell>
     );
@@ -1503,10 +1542,10 @@ function PageRoute({ pageId }: { pageId: string }) {
 
   if (page.isError) {
     if (isApiError(page.error) && page.error.status === 404) {
-      return <TrashedLookupPage pageId={pageId} />;
+      return <TrashedLookupPage pageId={pageId} embedded={embedded} />;
     }
     return (
-      <NotesShell>
+      <NotesShell showTree={!embedded}>
         <LoadError
           title={t('notes.page.errorTitle')}
           error={page.error}
@@ -1518,16 +1557,34 @@ function PageRoute({ pageId }: { pageId: string }) {
     );
   }
 
-  return <NotePage key={page.data.id} page={page.data} />;
+  return (
+    <NotePage
+      key={page.data.id}
+      page={page.data}
+      embedded={embedded}
+      insertRequest={insertRequest}
+    />
+  );
 }
 
-export function NotesPageView() {
-  const { pageId } = useParams<{ pageId: string }>();
+export interface NotesPageViewProps {
+  readonly pageId?: string | undefined;
+  readonly embedded?: boolean | undefined;
+  readonly insertRequest?: NoteEditorInsertRequest | undefined;
+}
+
+export function NotesPageView({
+  pageId: pageIdProp,
+  embedded = false,
+  insertRequest,
+}: NotesPageViewProps = {}) {
+  const params = useParams<{ pageId: string }>();
+  const pageId = pageIdProp ?? params.pageId;
   const t = useT();
 
   if (!pageId) {
     return (
-      <NotesShell>
+      <NotesShell showTree={!embedded}>
         <ErrorState
           title={t('notes.page.notFoundTitle')}
           description={t('notes.page.notFoundDescription')}
@@ -1541,5 +1598,5 @@ export function NotesPageView() {
     );
   }
 
-  return <PageRoute pageId={pageId} />;
+  return <PageRoute pageId={pageId} embedded={embedded} insertRequest={insertRequest} />;
 }

@@ -1,5 +1,5 @@
 export { NoteEditor } from './note-editor.tsx';
-export type { NoteEditorProps } from './note-editor.tsx';
+export type { NoteEditorProps, NoteEditorInsertRequest } from './note-editor.tsx';
 export type { NoteExtensionsOptions } from './extensions.ts';
 export {
   BLOCK_ID_ATTRIBUTE,
