@@ -1,7 +1,7 @@
 import { useT } from '@cupula/i18n/react';
 import { AreaSeal, IconButton, Tooltip, cn } from '@cupula/ui';
-import { History, PanelLeft, Settings, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { BookHeart, History, PanelLeft, Settings, X } from 'lucide-react';
+import { Fragment, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 import { ACTIVITY_PATH, AREAS, SETTINGS_PATH } from '../areas.ts';
 import { BrandMark } from './brand-mark.tsx';
@@ -105,18 +105,34 @@ export function Sidebar({
           {AREAS.map((area) => {
             const Icon = area.icon;
             return (
-              <li key={area.id}>
-                <NavItem
-                  to={area.path}
-                  label={t(area.labelKey)}
-                  collapsed={collapsed}
-                  onNavigate={onNavigate}
-                >
-                  <AreaSeal area={area.id} className={sealMotion}>
-                    <Icon aria-hidden="true" />
-                  </AreaSeal>
-                </NavItem>
-              </li>
+              <Fragment key={area.id}>
+                <li>
+                  <NavItem
+                    to={area.path}
+                    label={t(area.labelKey)}
+                    collapsed={collapsed}
+                    onNavigate={onNavigate}
+                  >
+                    <AreaSeal area={area.id} className={sealMotion}>
+                      <Icon aria-hidden="true" />
+                    </AreaSeal>
+                  </NavItem>
+                </li>
+                {area.id === 'notes' ? (
+                  <li>
+                    <NavItem
+                      to="/diario"
+                      label={t('nav.diary')}
+                      collapsed={collapsed}
+                      onNavigate={onNavigate}
+                    >
+                      <AreaSeal area="notes" className={sealMotion}>
+                        <BookHeart aria-hidden="true" />
+                      </AreaSeal>
+                    </NavItem>
+                  </li>
+                ) : null}
+              </Fragment>
             );
           })}
         </ul>

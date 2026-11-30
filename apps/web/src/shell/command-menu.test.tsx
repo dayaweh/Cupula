@@ -29,6 +29,159 @@ async function openPaletteWith(hit: {
   return { user, option, ...view };
 }
 
+describe('paleta: diário, revisão, Meu ano e busca em tudo (2.11)', () => {
+  it('"Diário de hoje" abre o dia de hoje', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+    const { year, month, day } = zonedParts(Date.now());
+    const today = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.click(await screen.findByRole('option', { name: /^Diário de hoje$/ }));
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(`/diario/${today}`);
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('"Fazer revisão da semana" abre a revisão pendente', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.click(await screen.findByRole('option', { name: /^Fazer revisão da semana$/ }));
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/revisao/2026-11-02');
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('"Meu ano" abre o ano corrente', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.click(await screen.findByRole('option', { name: /^Meu ano$/ }));
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/meu-ano/2026');
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('"Buscar em tudo" aparece como última linha quando há texto e abre a busca', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('cerâmica');
+    const option = await screen.findByRole('option', { name: /^Buscar em tudo$/ });
+    const options = screen.getAllByRole('option');
+    expect(options.at(-1)).toBe(option);
+    await user.click(option);
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/busca');
+    });
+    expect(router.state.location.search).toBe('?q=cer%C3%A2mica');
+  });
+
+  it('"Buscar em tudo" não aparece com o campo vazio', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await screen.findByRole('option', { name: /^Meu ano$/ });
+    expect(screen.queryByRole('option', { name: /^Buscar em tudo$/ })).toBeNull();
+  });
+
+  it('mostra as buscas recentes quando o campo está vazio', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.searchRecents.push({
+      id: api.id(),
+      query: 'cerâmica',
+      queryKey: 'ceramica',
+      usedAt: api.now,
+    });
+    renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    expect(await screen.findByRole('option', { name: /^cerâmica$/ })).toBeInTheDocument();
+  });
+
+  it('grava a recente ao escolher um resultado com texto digitado', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Cerâmica na varanda');
+    api.searchHits.push({
+      entityType: 'page',
+      entityId: page.id,
+      title: 'Cerâmica na varanda',
+      snippet: 'Cerâmica na varanda',
+    });
+    renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('cerâmica');
+    await user.click(await screen.findByRole('option', { name: /Cerâmica na varanda/ }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/search/recents')).toHaveLength(1);
+    });
+    expect(api.callsTo('POST', '/search/recents')[0]?.body).toEqual({ query: 'cerâmica' });
+  });
+});
+
+describe('paleta: diário e revisão com o ícone do special (2.10)', () => {
+  it('marca o resultado de diário e o de revisão', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.searchHits.push(
+      {
+        entityType: 'page',
+        entityId: api.id(),
+        title: 'Diário: 30 de novembro',
+        snippet: '',
+        special: 'journal',
+      },
+      {
+        entityType: 'page',
+        entityId: api.id(),
+        title: 'Revisão: semana 48',
+        snippet: '',
+        special: 'review',
+      },
+    );
+    renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('Diário');
+    const journal = await screen.findByRole('option', { name: /Diário: 30 de novembro/ });
+    expect(within(journal).getByText('Diário')).toBeInTheDocument();
+    expect(journal.querySelector('.lucide-book-heart')).not.toBeNull();
+
+    await user.keyboard('{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}');
+    await user.keyboard('Revisão');
+    const review = await screen.findByRole('option', { name: /Revisão: semana 48/ });
+    expect(within(review).getByText('Revisão')).toBeInTheDocument();
+    expect(review.querySelector('.lucide-calendar-check')).not.toBeNull();
+  });
+});
+
 describe('paleta: destino por tipo da busca (I8)', () => {
   it('evento abre o calendário com o id e o dia da ocorrência (QA-2-18)', async () => {
     const { user, option, router } = await openPaletteWith({

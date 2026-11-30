@@ -3,14 +3,19 @@ import type { MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { PageHeader } from '@cupula/ui';
 import {
+  BookHeart,
+  CalendarCheck,
   CalendarClock,
   Cloud,
+  CloudSun,
   DatabaseBackup,
   FileOutput,
   Globe,
+  House,
   Info,
   LayoutGrid,
   Palette,
+  Quote,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -32,10 +37,15 @@ import { BackupSection, ExportSection } from './backup.tsx';
 import { CalendarSettingsSection } from './calendar.tsx';
 import { DreamsSection } from './dreams.tsx';
 import { AppearanceSection, SecuritySection } from './general.tsx';
+import { HomeSection } from './home-section.tsx';
 import { IntegrationsSection } from './integrations.tsx';
+import { JournalSection } from './journal-section.tsx';
 import { OnlineSection } from './online.tsx';
 import { SettingsCard } from './parts.tsx';
+import { QuotesSection } from './quotes-section.tsx';
+import { ReviewSection } from './review-section.tsx';
 import { TagsSection } from './tags.tsx';
+import { WeatherSection } from './weather-section.tsx';
 
 interface SectionDefinition {
   slug: string;
@@ -46,6 +56,11 @@ interface SectionDefinition {
 export const SETTINGS_SECTIONS = [
   { slug: 'aparencia', icon: Palette, labelKey: 'settings.sections.appearance' },
   { slug: 'calendario', icon: CalendarClock, labelKey: 'settings.sections.calendar' },
+  { slug: 'inicio', icon: House, labelKey: 'settings.sections.home' },
+  { slug: 'diario', icon: BookHeart, labelKey: 'settings.sections.journal' },
+  { slug: 'revisao', icon: CalendarCheck, labelKey: 'settings.sections.review' },
+  { slug: 'clima', icon: CloudSun, labelKey: 'settings.sections.weather' },
+  { slug: 'frases', icon: Quote, labelKey: 'settings.sections.quotes' },
   { slug: 'integracoes', icon: Cloud, labelKey: 'settings.sections.integrations' },
   { slug: 'online', icon: Globe, labelKey: 'settings.online.title' },
   { slug: 'sonhos', icon: Sparkles, labelKey: 'settings.dreams.title' },
@@ -98,6 +113,16 @@ function SectionBody({ slug }: { slug: SectionSlug }) {
       return (
         <WithSettings>{(settings) => <CalendarSettingsSection settings={settings} />}</WithSettings>
       );
+    case 'inicio':
+      return <WithSettings>{(settings) => <HomeSection settings={settings} />}</WithSettings>;
+    case 'diario':
+      return <WithSettings>{(settings) => <JournalSection settings={settings} />}</WithSettings>;
+    case 'revisao':
+      return <WithSettings>{(settings) => <ReviewSection settings={settings} />}</WithSettings>;
+    case 'clima':
+      return <WithSettings>{(settings) => <WeatherSection settings={settings} />}</WithSettings>;
+    case 'frases':
+      return <WithSettings>{(settings) => <QuotesSection settings={settings} />}</WithSettings>;
     case 'integracoes':
       return <IntegrationsSection />;
     case 'online':

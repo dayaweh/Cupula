@@ -1,9 +1,11 @@
 import { useT } from '@cupula/i18n/react';
+import { zonedParts } from '@cupula/i18n';
 import { readStored, writeStored } from '@cupula/ui';
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { ACTIVITY_PATH, SETTINGS_PATH, STYLEGUIDE_PATH } from './areas.ts';
+import { usePendingReview } from './api/reviews-hooks.ts';
 import { NotFoundPage, RouteErrorPage, HomePage } from './pages/pages.tsx';
 import { LoadingRows } from './pages/query-state.tsx';
 import { AppShell } from './shell/app-shell.tsx';
@@ -162,6 +164,23 @@ const FinanceReportsPage = lazy(() =>
 const FinanceImportPage = lazy(() =>
   financeModule().then((m) => ({ default: m.FinanceImportPage })),
 );
+const journalModule = () => import('./pages/journal/index.ts');
+const JournalPage = lazy(() => journalModule().then((m) => ({ default: m.JournalPage })));
+const JournalDayPage = lazy(() => journalModule().then((m) => ({ default: m.JournalDayPage })));
+const ReviewPage = lazy(() =>
+  import('./pages/review/review-page.tsx').then((module) => ({ default: module.ReviewPage })),
+);
+const YearPage = lazy(() =>
+  import('./pages/year/year-page.tsx').then((module) => ({ default: module.YearPage })),
+);
+const LifeAreaPage = lazy(() =>
+  import('./pages/areas/life-area-page.tsx').then((module) => ({
+    default: module.LifeAreaPage,
+  })),
+);
+const SearchPage = lazy(() =>
+  import('./pages/search/search-page.tsx').then((module) => ({ default: module.SearchPage })),
+);
 
 function RouteFallback() {
   const t = useT();
@@ -229,6 +248,28 @@ function CalendarTasksRedirect() {
   return <Navigate to={{ pathname: '/projetos/tarefas', search: location.search }} replace />;
 }
 
+function YearRedirect() {
+  const [year] = useState(() => zonedParts(Date.now()).year);
+  return <Navigate to={`/meu-ano/${String(year)}`} replace />;
+}
+
+function weekStartOfNow(): string {
+  const { year, month, day } = zonedParts(Date.now());
+  const instant = Date.UTC(year, month - 1, day);
+  const weekday = (new Date(instant).getUTCDay() + 6) % 7;
+  return new Date(instant - weekday * 86_400_000).toISOString().slice(0, 10);
+}
+
+function ReviewRedirect() {
+  const t = useT();
+  const [fallback] = useState(weekStartOfNow);
+  const pending = usePendingReview();
+  if (pending.isPending) {
+    return <LoadingRows label={t('common.loading')} rows={2} />;
+  }
+  return <Navigate to={`/revisao/${pending.data?.weekStart ?? fallback}`} replace />;
+}
+
 export const routes: RouteObject[] = [
   {
     path: '/',
@@ -261,6 +302,14 @@ export const routes: RouteObject[] = [
             element: defer(<NotesGraphPage />),
           },
           { path: 'anotacoes/:pageId', element: defer(<NotesPageView />) },
+          { path: 'diario', element: defer(<JournalPage />) },
+          { path: 'diario/:day', element: defer(<JournalDayPage />) },
+          { path: 'revisao', element: <ReviewRedirect /> },
+          { path: 'revisao/:weekStart', element: defer(<ReviewPage />) },
+          { path: 'meu-ano', element: <YearRedirect /> },
+          { path: 'meu-ano/:ano', element: defer(<YearPage />) },
+          { path: 'areas/:id', element: defer(<LifeAreaPage />) },
+          { path: 'busca', element: defer(<SearchPage />) },
           {
             path: 'metas',
             element: defer(<GoalsArea />),

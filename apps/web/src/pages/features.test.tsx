@@ -285,16 +285,21 @@ describe('busca global na paleta', () => {
     expect(api.callsTo('GET', '/search').at(-1)?.query.get('q')).toBe('cardio');
   });
 
-  it('sem resultado e sem comando: estado vazio', async () => {
+  it('sem resultado, oferece "Buscar em tudo" em vez do grupo de resultados (2.11)', async () => {
     const user = userEvent.setup();
-    const { api } = renderApp();
+    const { api, router } = renderApp();
     await user.keyboard('{Control>}k{/Control}');
     await user.keyboard('zzzxqw');
     await waitFor(() => {
       expect(api.callsTo('GET', '/search')).toHaveLength(1);
     });
-    expect(screen.getByText('Nada encontrado. Tente outra palavra.')).toBeInTheDocument();
     expect(screen.queryByText('Resultados da busca')).not.toBeInTheDocument();
+    const option = await screen.findByRole('option', { name: 'Buscar em tudo' });
+    await user.click(option);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/busca');
+    });
+    expect(router.state.location.search).toBe('?q=zzzxqw');
   });
 });
 
@@ -303,9 +308,49 @@ describe('configurações', () => {
     const user = userEvent.setup();
     renderApp('/configuracoes');
     const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(12);
+    const links = within(nav).getAllByRole('link');
+    expect(links).toHaveLength(17);
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Aparência',
+      'Calendário',
+      'Início',
+      'Diário',
+      'Revisão',
+      'Clima',
+      'Frases',
+      'Integrações',
+      'Recursos online',
+      'Quadro dos Sonhos',
+      'Segurança',
+      'Backup',
+      'Exportar dados',
+      'Áreas da vida',
+      'Tags',
+      'Privacidade e conexões',
+      'Sistema',
+    ]);
     expect(within(nav).getByRole('link', { name: 'Recursos online' })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Quadro dos Sonhos' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Início' })).toHaveAttribute(
+      'href',
+      '/configuracoes/inicio',
+    );
+    expect(within(nav).getByRole('link', { name: 'Diário' })).toHaveAttribute(
+      'href',
+      '/configuracoes/diario',
+    );
+    expect(within(nav).getByRole('link', { name: 'Revisão' })).toHaveAttribute(
+      'href',
+      '/configuracoes/revisao',
+    );
+    expect(within(nav).getByRole('link', { name: 'Clima' })).toHaveAttribute(
+      'href',
+      '/configuracoes/clima',
+    );
+    expect(within(nav).getByRole('link', { name: 'Frases' })).toHaveAttribute(
+      'href',
+      '/configuracoes/frases',
+    );
     expect(within(nav).getByRole('link', { name: 'Aparência' })).toHaveAttribute(
       'aria-current',
       'page',

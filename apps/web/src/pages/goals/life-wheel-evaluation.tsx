@@ -22,7 +22,8 @@ import {
   useToast,
 } from '@cupula/ui';
 import { Eraser, Save, X } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useSaveLifeWheel } from '../../api/life-wheel-hooks.ts';
 import { monthLabel } from './life-wheel-months.ts';
@@ -72,20 +73,41 @@ export interface LifeWheelEvaluationProps {
   month: string;
   areas: readonly LifeArea[];
   scores: readonly LifeWheelScore[];
+  focusAreaId?: string | undefined;
 }
 
-export function LifeWheelEvaluation({ month, areas, scores }: LifeWheelEvaluationProps) {
+export function LifeWheelEvaluation({
+  month,
+  areas,
+  scores,
+  focusAreaId,
+}: LifeWheelEvaluationProps) {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const save = useSaveLifeWheel();
   const headingId = useId();
+  const list = useRef<HTMLUListElement>(null);
   const [baseline, setBaseline] = useState<Baseline>(() => {
     const initial = initialDraft(areas, scores);
     return { draft: initial, input: inputOf(areas, initial) };
   });
   const [draft, setDraft] = useState<Draft>(() => baseline.draft);
   const [clearing, setClearing] = useState(false);
+
+  useEffect(() => {
+    if (focusAreaId === undefined) return;
+    const focus = () => {
+      const row = list.current?.querySelector<HTMLElement>(`[data-focus-area="${focusAreaId}"]`);
+      row?.querySelector<HTMLElement>('[role="slider"]')?.focus();
+      if (typeof row?.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' });
+    };
+    focus();
+    const timer = window.setTimeout(focus, 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [focusAreaId]);
 
   const label = monthLabel(month, t);
   const activeIds = new Set(areas.map((area) => area.id));
@@ -206,17 +228,24 @@ export function LifeWheelEvaluation({ month, areas, scores }: LifeWheelEvaluatio
           submit();
         }}
       >
-        <ul className="grid min-w-0 gap-3">
+        <ul ref={list} className="grid min-w-0 gap-3">
           {areas.map((area) => {
             const row = draft[area.id] ?? { score: 0, rated: false, note: '' };
             return (
-              <li key={area.id}>
+              <li key={area.id} data-focus-area={area.id}>
                 <Card variant="inset" className="grid min-w-0 gap-3">
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <h3 className="min-w-0 text-md font-medium text-ink">
                       <bdi>{area.name}</bdi>
                     </h3>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      <Link
+                        to={`/areas/${area.id}`}
+                        aria-label={t('areaPanel.viewArea', { area: area.name })}
+                        className="text-sm font-medium text-action-ink hover:underline"
+                      >
+                        {t('areaPanel.viewAreaList')}
+                      </Link>
                       <span className="text-sm text-ink-2 tabular-nums">
                         {row.rated
                           ? t('goals.wheel.evaluation.scoreValue', { value: row.score })

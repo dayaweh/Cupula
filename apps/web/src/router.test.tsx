@@ -54,6 +54,97 @@ function route(path: string): RouteObject {
   return found;
 }
 
+describe('rotas do diário, da revisão, do Meu ano, da área e da busca (fase 10, 7.1)', () => {
+  it('/diario abre o calendário do diário', async () => {
+    const api = new FakeApi();
+    renderApp('/diario', { api });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Diário' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/revisao/:weekStart abre a revisão da semana', async () => {
+    const api = new FakeApi();
+    renderApp('/revisao/2026-11-02', { api });
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: /Revisão: semana/ },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeVisible();
+  });
+
+  it('/revisao redireciona para a semana pendente', async () => {
+    const api = new FakeApi();
+    const view = renderApp('/revisao', { api });
+
+    await waitFor(
+      () => {
+        expect(view.router.state.location.pathname).toBe('/revisao/2026-11-02');
+      },
+      { timeout: LAZY_TIMEOUT },
+    );
+  });
+
+  it('/meu-ano redireciona para o ano corrente', async () => {
+    const api = new FakeApi();
+    const view = renderApp('/meu-ano', { api });
+
+    await waitFor(
+      () => {
+        expect(view.router.state.location.pathname).toBe('/meu-ano/2026');
+      },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Meu ano' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/areas/:id abre o painel da área', async () => {
+    const api = new FakeApi();
+    const lar = api.addLifeArea('Lar');
+    renderApp(`/areas/${lar.id}`, { api });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Lar' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/busca abre a busca em tudo', async () => {
+    const api = new FakeApi();
+    renderApp('/busca', { api });
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Buscar em tudo' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeVisible();
+  });
+
+  it('carrega cada tela nova num bloco lazy', () => {
+    for (const path of [
+      'diario',
+      'diario/:day',
+      'revisao/:weekStart',
+      'meu-ano/:ano',
+      'areas/:id',
+      'busca',
+    ]) {
+      const element = route(path).element;
+      expect(isValidElement(element), path).toBe(true);
+      if (!isValidElement(element)) continue;
+      expect(element.type, path).toBe(Symbol.for('react.suspense'));
+      expect(isLazyElement(childOf(element)), path).toBe(true);
+    }
+  });
+});
+
 describe('rotas de projetos', () => {
   it('/projetos abre o quadro', async () => {
     const api = new FakeApi();

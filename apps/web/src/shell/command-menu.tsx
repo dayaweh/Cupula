@@ -4,7 +4,9 @@ import { useT } from '@cupula/i18n/react';
 import { CommandPalette, type CommandPaletteGroup, type ThemeChoice } from '@cupula/ui';
 import {
   AlarmClock,
+  BookHeart,
   Cake,
+  CalendarCheck,
   CalendarDays,
   FileText,
   FolderKanban,
@@ -23,6 +25,7 @@ import {
   Repeat,
   Rows3,
   Rows4,
+  Search,
   Settings,
   Sparkles,
   SquareCheck,
@@ -35,6 +38,8 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useCircles } from '../api/circles-hooks.ts';
+import { usePendingReview } from '../api/reviews-hooks.ts';
+import { useSaveSearchRecent, useSearchRecents } from '../api/search-hooks.ts';
 import { useSearch } from '../api/hooks.ts';
 import { ACTIVITY_PATH, AREAS, SETTINGS_PATH, STYLEGUIDE_PATH } from '../areas.ts';
 import { PersonAvatar } from '../pages/people/person-avatar.tsx';
@@ -61,6 +66,17 @@ function todayKeyNow(): string {
   const { year, month, day } = zonedParts(Date.now());
   const pad = (value: number, size = 2) => String(value).padStart(size, '0');
   return `${pad(year, 4)}-${pad(month)}-${pad(day)}`;
+}
+
+function weekStartNow(): string {
+  const { year, month, day } = zonedParts(Date.now());
+  const instant = Date.UTC(year, month - 1, day);
+  const weekday = (new Date(instant).getUTCDay() + 6) % 7;
+  return new Date(instant - weekday * 86_400_000).toISOString().slice(0, 10);
+}
+
+function currentYearNow(): number {
+  return zonedParts(Date.now()).year;
 }
 
 function hitDestination(hit: SearchHit): string | null {
@@ -96,6 +112,8 @@ function hitDestination(hit: SearchHit): string | null {
 }
 
 function hitIcon(hit: SearchHit) {
+  if (hit.special === 'journal') return <BookHeart aria-hidden="true" />;
+  if (hit.special === 'review') return <CalendarCheck aria-hidden="true" />;
   if (hit.entityType === 'event') return <CalendarDays aria-hidden="true" />;
   if (hit.entityType === 'task') return <SquareCheck aria-hidden="true" />;
   if (hit.entityType === 'routine') return <ListChecks aria-hidden="true" />;
@@ -123,6 +141,8 @@ function hitIcon(hit: SearchHit) {
 }
 
 function hitTypeLabel(hit: SearchHit, t: Translate): string {
+  if (hit.special === 'journal') return t('command.special.journal');
+  if (hit.special === 'review') return t('command.special.review');
   switch (hit.entityType) {
     case 'event':
       return t('calendar.views.kinds.event');
@@ -174,6 +194,9 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
   const [query, setQuery] = useState('');
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const circles = useCircles();
+  const pending = usePendingReview(open);
+  const recents = useSearchRecents(open);
+  const saveRecent = useSaveSearchRecent();
   const searchText = useDebounced(query, SEARCH_DEBOUNCE_MS).trim();
   const search = useSearch(open ? searchText : '');
   const hits = searchText.length > 0 && query.trim().length > 0 ? search.data?.items : undefined;
@@ -192,7 +215,12 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
     };
     const hitAction = (hit: SearchHit): (() => void) => {
       const destination = hitDestination(hit);
-      return destination === null ? () => undefined : go(destination);
+      return destination === null
+        ? () => undefined
+        : () => {
+            if (searchText !== '') saveRecent.mutate({ query: searchText });
+            go(destination)();
+          };
     };
     const theme = (value: ThemeChoice) => ({
       ...(choice === value ? { hint: t('palette.commands.current') } : {}),
@@ -220,12 +248,73 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
           ]
         : [];
 
+    const recentGroup: CommandPaletteGroup[] =
+      searchText === '' && (recents.data?.items.length ?? 0) > 0
+        ? [
+            {
+              id: 'recents',
+              heading: t('command.recents'),
+              items: (recents.data?.items ?? []).map((recent) => ({
+                id: `recent-${recent.id}`,
+                label: recent.query,
+                icon: <History aria-hidden="true" />,
+                onSelect: go(`/busca?q=${encodeURIComponent(recent.query)}`),
+              })),
+            },
+          ]
+        : [];
+
+    const searchAllGroup: CommandPaletteGroup[] =
+      searchText !== ''
+        ? [
+            {
+              id: 'search-all',
+              heading: t('command.searchAllGroup'),
+              items: [
+                {
+                  id: 'search-all',
+                  label: t('command.searchAll'),
+                  icon: <Search aria-hidden="true" />,
+                  keywords: [searchText],
+                  onSelect: go(`/busca?q=${encodeURIComponent(searchText)}`),
+                },
+              ],
+            },
+          ]
+        : [];
+
     return [
+      ...recentGroup,
       ...searchGroup,
       {
         id: 'navigate',
         heading: t('palette.groups.navigate'),
         items: [
+          {
+            id: 'go-journal-today',
+            label: t('command.diaryToday'),
+            icon: <BookHeart aria-hidden="true" />,
+            keywords: [t('command.keywordDiary')],
+            onSelect: go(`/diario/${todayKeyNow()}`),
+          },
+          ...(pending.isPending
+            ? []
+            : [
+                {
+                  id: 'go-review',
+                  label: t('command.review'),
+                  icon: <CalendarCheck aria-hidden="true" />,
+                  keywords: [t('command.keywordReview')],
+                  onSelect: go(`/revisao/${pending.data?.weekStart ?? weekStartNow()}`),
+                },
+              ]),
+          {
+            id: 'go-year',
+            label: t('command.myYear'),
+            icon: <CalendarDays aria-hidden="true" />,
+            keywords: [t('command.keywordYear')],
+            onSelect: go(`/meu-ano/${String(currentYearNow())}`),
+          },
           {
             id: 'new-trip',
             label: t('travel.list.create'),
@@ -368,6 +457,7 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
           },
         ],
       },
+      ...searchAllGroup,
     ];
   }, [
     t,
@@ -381,6 +471,10 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
     hits,
     query,
     searchText,
+    pending.data,
+    pending.isPending,
+    recents.data,
+    saveRecent,
   ]);
 
   return (

@@ -157,24 +157,32 @@ describe('grade de mês', () => {
 
   it('setas, Home e End percorrem os dias com foco único (7.6)', async () => {
     const user = userEvent.setup();
-    const view = render(<MonthView items={items} date="2026-11-15" timeZone={SP} />);
-    const buttons = dayButtons(view.container);
-    const roving = buttons.filter((button) => button.tabIndex === 0);
-    expect(roving).toHaveLength(1);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 15, 12));
+    try {
+      const view = render(<MonthView items={items} date="2026-11-15" timeZone={SP} />);
+      const buttons = dayButtons(view.container);
+      const roving = buttons.filter((button) => button.tabIndex === 0);
+      expect(roving).toHaveLength(1);
 
-    roving[0]?.focus();
-    const focusedDay = roving[0]?.getAttribute('data-day') ?? '';
-    expect(focusedDay).not.toBe('');
+      roving[0]?.focus();
+      const focusedDay = roving[0]?.getAttribute('data-day') ?? '';
+      expect(focusedDay).toBe('2026-11-15');
 
-    await user.keyboard('{ArrowDown}');
-    const afterDown = document.activeElement?.getAttribute('data-day') ?? '';
-    expect(afterDown > focusedDay).toBe(true);
+      await user.keyboard('{ArrowDown}');
+      const afterDown = document.activeElement?.getAttribute('data-day') ?? '';
+      expect(afterDown > focusedDay).toBe(true);
 
-    await user.keyboard('{Home}');
-    expect(document.activeElement?.getAttribute('data-day')).toBe('2026-11-01');
+      await user.keyboard('{Home}');
+      expect(document.activeElement?.getAttribute('data-day')).toBe('2026-11-01');
 
-    await user.keyboard('{End}');
-    expect(document.activeElement?.getAttribute('data-day')).toBe('2026-11-30');
+      await user.keyboard('{End}');
+      expect(document.activeElement?.getAttribute('data-day')).toBe('2026-11-30');
+
+      await user.keyboard('{ArrowUp}');
+      expect(document.activeElement?.getAttribute('data-day')).toBe('2026-11-29');
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('a grade entrega nome acessível nos eventos e nas células, e as contagens (7.6, REV-2-07)', () => {

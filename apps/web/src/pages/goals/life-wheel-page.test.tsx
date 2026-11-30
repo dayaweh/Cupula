@@ -438,6 +438,44 @@ describe('Roda da Vida: apagar a avaliação do mês (REV-4-11)', () => {
   });
 });
 
+describe('Roda da Vida: ver a área (2.9)', () => {
+  it('mostra o link "Ver área" em cada área da avaliação e na lista', async () => {
+    const api = setup();
+    const saude = addArea(api, 'Saúde', 0);
+    const carreira = addArea(api, 'Carreira', 1);
+    renderPage(api);
+
+    await screen.findByRole('heading', { name: 'Avaliação do mês' });
+    const links = screen.getAllByRole('link', { name: /^Ver área de / });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      expect.arrayContaining([`/areas/${saude.id}`, `/areas/${carreira.id}`]),
+    );
+    expect(links.filter((link) => link.getAttribute('href') === `/areas/${saude.id}`)).toHaveLength(
+      2,
+    );
+  });
+
+  it('abre a Roda com a área focada quando o endereço traz ?area=', async () => {
+    const api = setup();
+    addArea(api, 'Saúde', 0);
+    const carreira = addArea(api, 'Carreira', 1);
+    const router = createMemoryRouter(
+      [{ path: '/metas/roda-da-vida', element: <LifeWheelPage /> }],
+      { initialEntries: [`/metas/roda-da-vida?area=${carreira.id}`] },
+    );
+    render(
+      <AppProviders initialStatus={api.status()}>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    );
+
+    const slider = await screen.findByRole('slider', { name: 'Nota de Carreira' });
+    await waitFor(() => {
+      expect(slider).toHaveFocus();
+    });
+  });
+});
+
 describe('Roda da Vida: desfazer', () => {
   it('devolve a avaliação anterior do mês pelo toast', async () => {
     const user = userEvent.setup();

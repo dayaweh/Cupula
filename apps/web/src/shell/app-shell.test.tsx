@@ -10,6 +10,27 @@ function sidebar() {
 }
 
 describe('barra lateral', () => {
+  it('põe o Diário abaixo de Anotações, com o ícone BookHeart', () => {
+    renderApp();
+    const nav = sidebar().getByRole('navigation', { name: 'Áreas' });
+    const links = within(nav).getAllByRole('link');
+    const notes = links.findIndex((link) => link.textContent === 'Anotações');
+    const journal = links.findIndex((link) => link.textContent === 'Diário');
+    expect(journal).toBe(notes + 1);
+    const link = links[journal];
+    expect(link).toHaveAttribute('href', '/diario');
+    expect(link?.querySelector('.lucide-book-heart')).not.toBeNull();
+  });
+
+  it('a lupa da busca fica ao lado do Ctrl+K e abre /busca', () => {
+    renderApp();
+    const header = screen.getAllByRole('banner')[0] as HTMLElement;
+    const palette = within(header).getByRole('button', { name: /Buscar ou comandar/ });
+    const search = within(header).getByRole('link', { name: 'Buscar em tudo' });
+    expect(search).toHaveAttribute('href', '/busca');
+    expect(palette.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('lista as nove áreas e as Configurações, com a atual marcada', () => {
     renderApp('/financas');
     const nav = sidebar().getByRole('navigation', { name: 'Áreas' });
@@ -20,6 +41,7 @@ describe('barra lateral', () => {
       'Início',
       'Calendário',
       'Anotações',
+      'Diário',
       'Metas e Hábitos',
       'Finanças',
       'Projetos',

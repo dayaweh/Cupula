@@ -183,3 +183,30 @@ describe('Atividades: exclusões de meta e de lugar com ligação (revisão da f
     }
   });
 });
+
+const TODAY_TYPES: readonly (readonly [string, string])[] = [
+  ['journal_open', 'Diário aberto'],
+  ['journal_star', 'Estrela do dia'],
+  ['review_complete', 'Revisão concluída'],
+  ['review_skip', 'Revisão pulada'],
+  ['task_focus', 'Foco da semana'],
+  ['task_unfocus', 'Foco solto'],
+];
+
+describe('Atividades: rótulos do diário, da revisão e do foco (fase 10, 2.16)', () => {
+  it('traduz os seis tipos novos, sem identificador cru', async () => {
+    const api = new FakeApi().install();
+    for (const [type, label] of TODAY_TYPES) {
+      api.log('create', type, `id-${type}`, `Resumo de ${label}`);
+    }
+    renderActivity(api);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Diário aberto').length).toBeGreaterThan(0);
+    });
+    for (const [type, label] of TODAY_TYPES) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+      expect(screen.queryByText(type)).not.toBeInTheDocument();
+    }
+  });
+});

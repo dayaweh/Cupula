@@ -1,6 +1,7 @@
 import { useT } from '@cupula/i18n/react';
 import {
   AreaAtmosphere,
+  Button,
   Dialog,
   DialogTrigger,
   DrawerContent,
@@ -12,7 +13,7 @@ import {
 } from '@cupula/ui';
 import { Menu, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Outlet, ScrollRestoration, useLocation, useOutletContext } from 'react-router';
+import { Link, Outlet, ScrollRestoration, useLocation, useOutletContext } from 'react-router';
 import { areaForPath } from '../areas.ts';
 import { useAppearance } from './appearance.ts';
 import { CommandMenu } from './command-menu.tsx';
@@ -140,6 +141,18 @@ export function AppShell() {
             <span className="min-w-0 flex-1 truncate">{t('nav.search')}</span>
             <Kbd className="max-sm:hidden">{t('nav.searchShortcut')}</Kbd>
           </button>
+
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            aria-label={t('nav.searchEverything')}
+            className="shrink-0"
+          >
+            <Link to="/busca" aria-label={t('nav.searchEverything')}>
+              <Search aria-hidden="true" />
+            </Link>
+          </Button>
 
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             <NotificationsBell />

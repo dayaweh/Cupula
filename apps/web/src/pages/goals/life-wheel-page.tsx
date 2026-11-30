@@ -2,7 +2,7 @@ import { useT } from '@cupula/i18n/react';
 import { Button, Card, EmptyState, Label, PageHeader, Select } from '@cupula/ui';
 import { ChevronLeft, ChevronRight, Target } from 'lucide-react';
 import { useId, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useLifeAreas } from '../../api/hooks.ts';
 import { useLifeWheel, useLifeWheelMonth } from '../../api/life-wheel-hooks.ts';
 import { SETTINGS_PATH } from '../../areas.ts';
@@ -21,6 +21,8 @@ export function LifeWheelPage() {
   useDocumentTitle(t('goals.wheel.title'));
   const monthId = useId();
   const timeZone = useUserTimeZone();
+  const [params] = useSearchParams();
+  const focusAreaId = params.get('area') ?? undefined;
   const thisMonth = currentMonth(timeZone);
   const [chosen, setChosen] = useState<string | null>(null);
   const month = chosen ?? thisMonth;
@@ -75,6 +77,21 @@ export function LifeWheelPage() {
       ) : (
         <>
           <Card data-area="goals" className="grid min-w-0 gap-4">
+            <nav
+              aria-label={t('areaPanel.viewAreaList')}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2"
+            >
+              {areas.map((item) => (
+                <Link
+                  key={item.id}
+                  to={`/areas/${item.id}`}
+                  aria-label={t('areaPanel.viewArea', { area: item.name })}
+                  className="text-sm font-medium text-action-ink hover:underline"
+                >
+                  {t('areaPanel.viewAreaList')}
+                </Link>
+              ))}
+            </nav>
             <div className="flex min-w-0 flex-wrap items-end gap-3">
               <Button
                 variant="secondary"
@@ -138,6 +155,7 @@ export function LifeWheelPage() {
                 month={month}
                 areas={areas}
                 scores={current?.scores ?? []}
+                focusAreaId={focusAreaId}
               />
               <LifeWheelDreams areas={areas} counts={monthQuery.data.dreamCounts} />
               <LifeWheelRadar

@@ -165,6 +165,12 @@ const ENTITY_LABELS = {
   dream_board_item_delete: 'activity.dream.boardItemDelete',
   dream_board_layout: 'activity.dream.boardLayout',
   dream_board_mosaic: 'activity.dream.boardMosaic',
+  journal_open: 'activity.entities.journalOpen',
+  journal_star: 'activity.entities.journalStar',
+  review_complete: 'activity.entities.reviewComplete',
+  review_skip: 'activity.entities.reviewSkip',
+  task_focus: 'activity.entities.taskFocus',
+  task_unfocus: 'activity.entities.taskUnfocus',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
 
 function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
