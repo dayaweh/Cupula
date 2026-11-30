@@ -47,6 +47,7 @@ import {
   scoped,
   softDelete,
   taggings,
+  tagNameKey,
   TASK_UNDATED_DUE_KEY,
   tasks,
   taskCompletions,
@@ -305,6 +306,17 @@ function viewConditionFor(
     case 'all':
       return undefined;
   }
+}
+
+const MAX_SEARCH_TERMS = 16;
+
+function taskSearchMatch(text: string): string | null {
+  const terms = tagNameKey(text)
+    .split(/\s+/u)
+    .filter((term) => /[\p{L}\p{N}]/u.test(term))
+    .slice(0, MAX_SEARCH_TERMS)
+    .map((term) => `"${term.replaceAll('"', '""')}"*`);
+  return terms.length === 0 ? null : `title : (${terms.join(' AND ')})`;
 }
 
 function assertDuePair(dueAt: number | null, dueDate: string | null): void {
@@ -1051,6 +1063,16 @@ export function createTasksService(core: Core): TasksService {
           );
 
     const cursor = query.cursor === undefined ? undefined : decodeTaskCursor(query.cursor);
+    const searchMatch = query.q === undefined ? null : taskSearchMatch(query.q);
+    const searchCondition =
+      searchMatch === null
+        ? undefined
+        : sql`${tasks.id} in (
+            select entity_id from search_fts
+            where search_fts match ${searchMatch}
+              and entity_type = 'task'
+              and user_id = ${ctx.userId}
+          )`;
     const rows = db
       .select()
       .from(tasks)
@@ -1065,6 +1087,7 @@ export function createTasksService(core: Core): TasksService {
           query.pageId === undefined ? undefined : eq(tasks.pageId, query.pageId),
           tagCondition,
           focusCondition,
+          searchCondition,
           cursor === undefined ? undefined : afterTaskCursor(cursor),
         ),
       )

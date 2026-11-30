@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -400,6 +400,28 @@ describe('página da revisão semanal', () => {
     ).toBeInTheDocument();
   });
 
+  it('passo 5 manda o texto digitado como busca e não pagina sozinho', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    for (let index = 1; index <= 130; index += 1) {
+      api.addTask(`Tarefa comum ${String(index)}`);
+    }
+    api.addTask('Encontrar esta tarefa no fim');
+    renderReview(api);
+
+    await screen.findByRole('group', { name: 'Tarefas concluídas' }, { timeout: LAZY_TIMEOUT });
+    await user.click(screen.getByRole('button', { name: /Próxima semana/ }));
+
+    const search = screen.getByRole('textbox', { name: 'Buscar tarefas abertas' });
+    await user.type(search, '  encontrar esta  ');
+    expect(await screen.findByText('Encontrar esta tarefa no fim')).toBeInTheDocument();
+
+    const searched = api.callsTo('GET', '/tasks').filter((call) => call.query.get('q') !== null);
+    expect(searched).toHaveLength(1);
+    expect(searched[0]?.query.get('q')).toBe('encontrar esta');
+    expect(searched[0]?.query.get('cursor')).toBeNull();
+  });
+
   it('passo 5 decide manter ou soltar cada foco que sobrou', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
@@ -476,7 +498,9 @@ describe('página da revisão semanal', () => {
     const search = screen.getByRole('textbox', { name: 'Buscar tarefas abertas' });
     await user.type(search, 'proposta');
     expect(screen.getByText('Revisar a proposta da Maré')).toBeInTheDocument();
-    expect(screen.queryByText('Aprovar o orçamento')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText('Aprovar o orçamento')).not.toBeInTheDocument();
+    });
     expect(screen.queryByText('Comprar pão')).not.toBeInTheDocument();
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();

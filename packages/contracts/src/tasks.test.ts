@@ -183,6 +183,19 @@ describe('tarefas — entrada', () => {
     expect(taskListQuerySchema.safeParse({ focusWeek: 'semana' }).success).toBe(false);
   });
 
+  it('a busca da lista apara o texto e aceita vazio como sem filtro', () => {
+    expect(taskListQuerySchema.parse({ q: '  reunião  ' }).q).toBe('reunião');
+    expect(taskListQuerySchema.parse({ q: '' }).q).toBe('');
+    expect(taskListQuerySchema.parse({}).q).toBeUndefined();
+  });
+
+  it('a busca da lista recusa mais de 200 caracteres', () => {
+    expect(taskListQuerySchema.safeParse({ q: 'a'.repeat(LIMITS.searchQuery) }).success).toBe(true);
+    expect(taskListQuerySchema.safeParse({ q: 'a'.repeat(LIMITS.searchQuery + 1) }).success).toBe(
+      false,
+    );
+  });
+
   it('a tarefa do projeto leva projectId e milestoneId; a subtarefa não entra em projeto', () => {
     expect(taskCreateInputSchema.safeParse({ title: 'x', projectId: ID }).success).toBe(true);
     expect(

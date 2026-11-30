@@ -50,10 +50,79 @@ describe('chaves de cache da agenda (5.7)', () => {
       'events,tasks',
     ]);
     expect(agendaKeys.event('evento')).toEqual(['events', 'evento']);
-    expect(agendaKeys.tasks({ view: 'today' })).toEqual(['tasks', 'today', null, null, null, null]);
+    expect(agendaKeys.tasks({ view: 'today' })).toEqual([
+      'tasks',
+      'today',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(agendaKeys.tasks({ view: 'all', q: 'pão', focusWeek: '2026-11-09' })).toEqual([
+      'tasks',
+      'all',
+      null,
+      null,
+      null,
+      null,
+      '2026-11-09',
+      'pão',
+    ]);
     expect(agendaKeys.tasksToday('2026-11-13')).toEqual(['tasks', 'today-block', '2026-11-13']);
     expect(agendaKeys.routines).toEqual(['routines']);
     expect(agendaKeys.routineDay('2026-11-13')).toEqual(['routines', 'day', '2026-11-13']);
+  });
+});
+
+describe('hooks de tarefas: chave com busca e foco', () => {
+  function titles(data: ReturnType<typeof useTasks>['data']): string[] {
+    return (data?.pages.flatMap((page) => page.items) ?? []).map((item) => item.title);
+  }
+
+  it('trocar o texto da busca refaz a lista de tarefas', async () => {
+    const { api, wrapper } = setup();
+    api.addTask('Reunião com a equipe');
+    api.addTask('Comprar pão');
+
+    const view = renderHook(
+      ({ q }: { q?: string }) => useTasks({ view: 'all', ...(q === undefined ? {} : { q }) }),
+      { wrapper, initialProps: {} },
+    );
+    await waitFor(() => {
+      expect(view.result.current.isSuccess).toBe(true);
+    });
+    expect(titles(view.result.current.data)).toEqual(['Reunião com a equipe', 'Comprar pão']);
+
+    view.rerender({ q: 'reuniao' });
+
+    await waitFor(() => {
+      expect(titles(view.result.current.data)).toEqual(['Reunião com a equipe']);
+    });
+  });
+
+  it('trocar o foco da semana refaz a lista de tarefas', async () => {
+    const { api, wrapper } = setup();
+    const focused = api.addTask('Reunião com a equipe');
+    api.addTask('Comprar pão');
+    api.taskFocus.push({ id: api.id(), taskId: focused.id, weekStart: '2026-11-09' });
+
+    const view = renderHook(
+      ({ focusWeek }: { focusWeek?: string }) =>
+        useTasks({ view: 'all', ...(focusWeek === undefined ? {} : { focusWeek }) }),
+      { wrapper, initialProps: {} },
+    );
+    await waitFor(() => {
+      expect(view.result.current.isSuccess).toBe(true);
+    });
+    expect(titles(view.result.current.data)).toHaveLength(2);
+
+    view.rerender({ focusWeek: '2026-11-09' });
+
+    await waitFor(() => {
+      expect(titles(view.result.current.data)).toEqual(['Reunião com a equipe']);
+    });
   });
 });
 

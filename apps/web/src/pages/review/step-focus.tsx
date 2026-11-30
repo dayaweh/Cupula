@@ -7,6 +7,21 @@ import { Check, Plus, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTasks } from '../../api/agenda-hooks.ts';
 
+const SEARCH_DEBOUNCE_MS = 250;
+
+function useDebounced(value: string, delay: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebounced(value);
+    }, delay);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [value, delay]);
+  return debounced;
+}
+
 export interface StepFocusProps {
   readonly weekEnd: string;
   readonly focusLeft: readonly Focus[];
@@ -17,12 +32,8 @@ export interface StepFocusProps {
   readonly onPick: (taskId: string, picked: boolean) => void;
 }
 
-function openTasks(items: readonly TaskSummary[], query: string): TaskSummary[] {
-  const needle = query.trim().toLocaleLowerCase('pt-BR');
-  return items
-    .filter((item) => item.status === 'open' && item.parentId === null)
-    .filter((item) => needle === '' || item.title.toLocaleLowerCase('pt-BR').includes(needle))
-    .slice(0, 8);
+function openTasks(items: readonly TaskSummary[]): TaskSummary[] {
+  return items.filter((item) => item.status === 'open' && item.parentId === null).slice(0, 8);
 }
 
 export function StepFocus({
@@ -36,17 +47,13 @@ export function StepFocus({
 }: StepFocusProps) {
   const t = useT();
   const [query, setQuery] = useState('');
-  const tasks = useTasks({ view: 'all', limit: 100 });
+  const search = useDebounced(query, SEARCH_DEBOUNCE_MS).trim();
+  const tasks = useTasks(
+    search === '' ? { view: 'all', limit: 100 } : { view: 'all', limit: 100, q: search },
+  );
   const flat = tasks.data?.pages.flatMap((page) => page.items) ?? [];
   const leftIds = new Set(focusLeft.map((item) => item.id));
-  const results = openTasks(flat, query).filter((item) => !leftIds.has(item.id));
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = tasks;
-
-  useEffect(() => {
-    if (query.trim() === '' || results.length >= 8) return;
-    if (!hasNextPage || isFetchingNextPage) return;
-    void fetchNextPage();
-  }, [query, results.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const results = openTasks(flat).filter((item) => !leftIds.has(item.id));
 
   const selected = flat.filter((item) => picked.includes(item.id));
   const chosen = focusLeft.filter((item) => keep[item.id] !== false).length + picked.length;

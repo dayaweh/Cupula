@@ -100,6 +100,17 @@ describe('cliente de Tarefas: listas', () => {
     expect(api.callsTo('GET', '/tasks')[0]?.query.get('focusWeek')).toBe('2026-11-09');
   });
 
+  it('filtra pelo texto do título pedido ao servidor', async () => {
+    const api = new FakeApi().install();
+    api.addTask('Reunião com a equipe');
+    api.addTask('Comprar pão');
+
+    const result = await listTasks({ view: 'all', q: 'reuniao' });
+
+    expect(titles(result.items)).toEqual(['Reunião com a equipe']);
+    expect(api.callsTo('GET', '/tasks')[0]?.query.get('q')).toBe('reuniao');
+  });
+
   it('devolve hoje e atrasadas no bloco da Início', async () => {
     const api = new FakeApi().install();
     api.addTask('Hoje', { dueDate: '2026-11-13' });

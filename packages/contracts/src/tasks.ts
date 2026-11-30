@@ -246,6 +246,7 @@ export const taskListQuerySchema = z.strictObject({
   pageId: idSchema.optional(),
   parentId: idSchema.optional(),
   focusWeek: focusWeekSchema.optional(),
+  q: z.string().trim().max(LIMITS.searchQuery).optional(),
   cursor: cursorSchema.optional(),
   limit: pageLimitSchema,
 });

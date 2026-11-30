@@ -84,6 +84,8 @@ export const agendaKeys = {
       query.tagId ?? null,
       query.pageId ?? null,
       query.parentId ?? null,
+      query.focusWeek ?? null,
+      query.q ?? null,
     ] as const,
   tasksToday: (date: string | null) => ['tasks', 'today-block', date] as const,
   task: (id: string) => ['tasks', 'item', id] as const,

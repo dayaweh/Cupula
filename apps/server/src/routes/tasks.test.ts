@@ -209,6 +209,23 @@ describe('tarefas: listas, hoje e cursor', () => {
     expect(text(record(secondItems[0]).title)).not.toBe(text(record(firstItems[0]).title));
   });
 
+  it('GET /tasks filtra pelo texto do título, sem acento e sem maiúscula', async () => {
+    const signed = await signedIn();
+    await createTask(signed, { title: 'Reunião com a equipe' });
+    await createTask(signed, { title: 'Comprar pão' });
+    await createTask(signed, { title: 'Pagar conta' });
+
+    const response = await call(
+      signed.app,
+      `${API}/tasks?view=all&q=${encodeURIComponent('reuniao')}`,
+      { cookie: signed.cookie },
+    );
+    expect(response.status).toBe(200);
+    expect((await readItems(response)).map((item) => text(item.title))).toEqual([
+      'Reunião com a equipe',
+    ]);
+  });
+
   it('GET /tasks/today devolve hoje e atrasadas em uma consulta', async () => {
     const signed = await signedIn();
     await createTask(signed, { title: 'Tomar remédio', dueDate: today() });

@@ -404,6 +404,60 @@ describe('listas', () => {
   });
 });
 
+describe('busca por texto na lista', () => {
+  it('acha pelo título sem diferenciar maiúscula nem acento', () => {
+    const reunion = service.create(ctx, { title: 'Reunião com a equipe' });
+    const bread = service.create(ctx, { title: 'Comprar pão' });
+    service.create(ctx, { title: 'Pagar conta' });
+
+    expect(listIds('all', { q: 'reuniao' })).toEqual([reunion.id]);
+    expect(listIds('all', { q: '  PÃO ' })).toEqual([bread.id]);
+    expect(listIds('all', { q: 'nada a ver' })).toEqual([]);
+  });
+
+  it('combina a busca com a visão de abertas e com o cursor', () => {
+    service.create(ctx, { title: 'Comprar café', dueDate: today });
+    const first = service.create(ctx, { title: 'Revisar proposta um', dueDate: today });
+    const second = service.create(ctx, { title: 'Revisar proposta dois', dueDate: today });
+    const third = service.create(ctx, { title: 'Revisar proposta três', dueDate: today });
+    const done = service.create(ctx, { title: 'Revisar proposta feita', dueDate: today });
+    service.complete(ctx, done.id, { baseRevision: done.revision });
+
+    expect(listIds('today', { q: 'proposta' })).toEqual([first.id, second.id, third.id]);
+
+    const page = service.list(ctx, { ...LIST, view: 'today', q: 'proposta', limit: 2 });
+    expect(page.items.map((task) => task.id)).toEqual([first.id, second.id]);
+    if (page.nextCursor === null) {
+      throw new Error('Era para ter próxima página.');
+    }
+    const next = service.list(ctx, {
+      ...LIST,
+      view: 'today',
+      q: 'proposta',
+      limit: 2,
+      cursor: page.nextCursor,
+    });
+    expect(next.items.map((task) => task.id)).toEqual([third.id]);
+    expect(next.nextCursor).toBeNull();
+  });
+
+  it('respeita o escopo de cúpula das outras listas', () => {
+    const cupola = cupolas.create(ctx, { name: 'Casa' });
+    const viewerId = syntheticUser('Vera');
+    cupolas.addMember(ctx, cupola.id, viewerId, 'viewer');
+    const project = seedProject(cupola.id);
+    const task = service.create(ctx, { title: 'Pintar a sala', projectId: project });
+    service.create(ctx, { title: 'Pagar conta' });
+    const viewerCtx = ctxOf(viewerId);
+    const viewerTask = service.create(viewerCtx, { title: 'Pintar o portão' });
+
+    expect(listIds('all', { q: 'pintar' })).toEqual([task.id]);
+    expect(service.list(viewerCtx, { ...LIST, q: 'pintar' }).items.map((item) => item.id)).toEqual([
+      viewerTask.id,
+    ]);
+  });
+});
+
 describe('subtarefas', () => {
   it('tem profundidade 2, some da lista de primeiro nível e aparece no pai', () => {
     const parent = service.create(ctx, { title: 'Projeto' });
