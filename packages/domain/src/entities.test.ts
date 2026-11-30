@@ -1,6 +1,12 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  ACTIVITY_ENTITY_TYPES,
+  isActivityEntityType,
+  REMINDER_SOURCES,
+  reminderSourceSchema,
+} from '@cupula/contracts';
+import {
   activityLog,
   attachments,
   calendarAccountCalendars,
@@ -28,10 +34,12 @@ import {
   goals,
   habitLogs,
   habits,
+  journalDays,
   lifeAreas,
   lifeWheelScores,
   links,
   newId,
+  pageContents,
   pages,
   people,
   personCircles,
@@ -49,6 +57,7 @@ import {
   routineSteps,
   taggings,
   tags,
+  taskFocus,
   taskPeople,
   tasks,
   travelBudgets,
@@ -65,6 +74,7 @@ import {
   travelStops,
   travelTrips,
   users,
+  weeklyReviews,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
 import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
@@ -4167,3 +4177,567 @@ function softDeleteTravelGraph(db: CupulaDatabase, graph: TravelGraph, now: numb
     .where(eq(taggings.id, graph.taggingId))
     .run();
 }
+
+describe('registro de entidades da fase 10 (contrato, seção 3.4)', () => {
+  it('declara os três tipos novos sem vínculo e sem busca', () => {
+    const registry = createRegistry();
+    const expected = [
+      ['journal_day', journalDays],
+      ['weekly_review', weeklyReviews],
+      ['task_focus', taskFocus],
+    ] as const;
+    for (const [type, table] of expected) {
+      const definition = registry.get(type);
+      expect(definition.table).toBe(table);
+      expect(definition.linkable).toBe(false);
+      expect(definition.undoable).toBe(true);
+      expect(definition.searchDoc).toBeUndefined();
+    }
+    expect(registry.searchableTypes()).not.toContain('journal_day');
+    expect(registry.searchableTypes()).not.toContain('weekly_review');
+    expect(registry.searchableTypes()).not.toContain('task_focus');
+    expect(new Set(registry.types()).size).toBe(registry.types().length);
+  });
+
+  it('aceita os seis tipos de atividade da fase 10 e não desfaz o diário aberto', () => {
+    const registry = createRegistry();
+    const types = [
+      'journal_open',
+      'journal_star',
+      'review_complete',
+      'review_skip',
+      'task_focus',
+      'task_unfocus',
+    ];
+    for (const type of types) {
+      expect(isActivityEntityType(type)).toBe(true);
+      expect(ACTIVITY_ENTITY_TYPES).toContain(type);
+    }
+    expect(registry.findUndoHandler('journal_open')).toBeUndefined();
+    expect(registry.find('journal_open')).toBeUndefined();
+  });
+
+  it('`journal_star` guarda a estrela e o destaque anteriores, e o desfazer volta', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    db.insert(journalDays)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: newId(),
+        day: '2026-11-30',
+        mood: 4,
+        starred: false,
+        highlight: null,
+      })
+      .run();
+    const handler = handlerFor('journal_star');
+
+    const before = handler.snapshot(db, userId, '2026-11-30');
+    expect(before).toMatchObject({
+      day: '2026-11-30',
+      row: { starred: false, highlight: null, mood: 4 },
+    });
+
+    db.update(journalDays)
+      .set({ starred: true, highlight: 'O dia rendeu', updatedAt: now })
+      .where(and(eq(journalDays.userId, userId), eq(journalDays.day, '2026-11-30')))
+      .run();
+    const after = handler.snapshot(db, userId, '2026-11-30');
+    expect(after).toMatchObject({ row: { starred: true, highlight: 'O dia rendeu' } });
+
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'journal_star',
+      entityId: '2026-11-30',
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db
+        .select()
+        .from(journalDays)
+        .where(and(eq(journalDays.userId, userId), eq(journalDays.day, '2026-11-30')))
+        .get(),
+    ).toMatchObject({ starred: false, highlight: null, mood: 4, deletedAt: null });
+
+    handle.close();
+  });
+
+  it('`journal_star` desfaz a estrela de um dia sem linha anterior, apagando a linha', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const handler = handlerFor('journal_star');
+
+    const before = handler.snapshot(db, userId, '2026-12-01');
+    expect(before).toEqual({ day: '2026-12-01', row: null });
+
+    db.insert(journalDays)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: newId(),
+        day: '2026-12-01',
+        starred: true,
+        highlight: 'Primeiro dia com estrela',
+      })
+      .run();
+    const after = handler.snapshot(db, userId, '2026-12-01');
+    expect(after).toMatchObject({ row: { starred: true, highlight: 'Primeiro dia com estrela' } });
+
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'journal_star',
+      entityId: '2026-12-01',
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db
+        .select()
+        .from(journalDays)
+        .where(and(eq(journalDays.userId, userId), eq(journalDays.day, '2026-12-01')))
+        .get(),
+    ).toMatchObject({ deletedAt: now });
+
+    handle.close();
+  });
+
+  it('`review_skip` apaga a linha da semana ao desfazer', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const weekStart = '2026-11-23';
+    const handler = handlerFor('review_skip');
+
+    const before = handler.snapshot(db, userId, weekStart);
+    expect(before).toMatchObject({ weekStart, review: null });
+
+    db.insert(weeklyReviews)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: newId(),
+        weekStart,
+        status: 'skipped',
+        pageId: null,
+        answersJson: null,
+        highlight: null,
+        completedAt: null,
+        revision: 1,
+      })
+      .run();
+    const after = handler.snapshot(db, userId, weekStart);
+    expect(after).toMatchObject({ review: { status: 'skipped', pageId: null } });
+
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'create',
+      entityType: 'review_skip',
+      entityId: weekStart,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db
+        .select()
+        .from(weeklyReviews)
+        .where(and(eq(weeklyReviews.userId, userId), eq(weeklyReviews.weekStart, weekStart)))
+        .get(),
+    ).toMatchObject({ deletedAt: now });
+
+    handle.close();
+  });
+
+  it('`review_complete` apaga a linha e manda a nota criada para a lixeira', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const weekStart = '2026-11-23';
+    const handler = handlerFor('review_complete');
+
+    const before = handler.snapshot(db, userId, weekStart);
+    expect(before).toMatchObject({ weekStart, review: null, note: null });
+    expect(before?.focus).toMatchObject({ rows: [] });
+
+    const pageId = newId();
+    db.insert(pages)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: pageId,
+        title: 'Revisão: semana 48 (23 a 29 de nov. de 2026)',
+        titleKey: 'revisao: semana 48 (23 a 29 de nov. de 2026)',
+        position: 0,
+      })
+      .run();
+    db.insert(pageContents)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: newId(),
+        pageId,
+        contentJson: {},
+        contentText: 'A semana em números',
+        contentBytes: 19,
+        contentHash: 'hash-revisao',
+        revision: 1,
+      })
+      .run();
+    db.insert(weeklyReviews)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: newId(),
+        weekStart,
+        status: 'done',
+        pageId,
+        answersJson: { highlight: 'Uma semana inteira' },
+        highlight: 'Uma semana inteira',
+        completedAt: now,
+        revision: 1,
+      })
+      .run();
+
+    const after = handler.snapshot(db, userId, weekStart);
+    expect(after).toMatchObject({
+      review: { status: 'done', pageId },
+      note: { page: { id: pageId, deletedAt: null } },
+    });
+
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'create',
+      entityType: 'review_complete',
+      entityId: weekStart,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db
+        .select()
+        .from(weeklyReviews)
+        .where(and(eq(weeklyReviews.userId, userId), eq(weeklyReviews.weekStart, weekStart)))
+        .get(),
+    ).toMatchObject({ deletedAt: now });
+    expect(db.select().from(pages).where(eq(pages.id, pageId)).get()).toMatchObject({
+      deletedAt: now,
+    });
+
+    handle.close();
+  });
+
+  it('`review_complete` restaura a linha e o conteúdo anterior da nota atualizada', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const weekStart = '2026-11-23';
+    const pageId = newId();
+    const contentId = newId();
+    const reviewId = newId();
+    db.insert(pages)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: pageId,
+        title: 'Revisão: semana 48',
+        titleKey: 'revisao: semana 48',
+        position: 0,
+      })
+      .run();
+    db.insert(pageContents)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: contentId,
+        pageId,
+        contentJson: {},
+        contentText: 'Rascunho anterior',
+        contentBytes: 16,
+        contentHash: 'hash-antigo',
+        revision: 1,
+      })
+      .run();
+    db.insert(weeklyReviews)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: reviewId,
+        weekStart,
+        status: 'done',
+        pageId,
+        answersJson: { highlight: 'Destaque antigo' },
+        highlight: 'Destaque antigo',
+        completedAt: now,
+        revision: 1,
+      })
+      .run();
+    const handler = handlerFor('review_complete');
+
+    const before = handler.snapshot(db, userId, weekStart);
+    expect(before).toMatchObject({
+      review: { id: reviewId, revision: 1, highlight: 'Destaque antigo' },
+      note: { page: { id: pageId }, content: { id: contentId, contentText: 'Rascunho anterior' } },
+    });
+
+    db.update(pages)
+      .set({ title: 'Revisão: semana 48 (reaberta)', updatedAt: now })
+      .where(eq(pages.id, pageId))
+      .run();
+    db.update(pageContents)
+      .set({ contentText: 'Texto novo', revision: 2, updatedAt: now })
+      .where(eq(pageContents.id, contentId))
+      .run();
+    db.update(weeklyReviews)
+      .set({
+        answersJson: { highlight: 'Destaque novo' },
+        highlight: 'Destaque novo',
+        revision: 2,
+        updatedAt: now,
+      })
+      .where(eq(weeklyReviews.id, reviewId))
+      .run();
+    const after = handler.snapshot(db, userId, weekStart);
+    expect(after).toMatchObject({
+      review: { revision: 2, highlight: 'Destaque novo' },
+      note: { content: { contentText: 'Texto novo', revision: 2 } },
+    });
+
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'review_complete',
+      entityId: weekStart,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(weeklyReviews).where(eq(weeklyReviews.id, reviewId)).get(),
+    ).toMatchObject({
+      deletedAt: null,
+      revision: 1,
+      highlight: 'Destaque antigo',
+      answersJson: { highlight: 'Destaque antigo' },
+    });
+    expect(db.select().from(pages).where(eq(pages.id, pageId)).get()).toMatchObject({
+      deletedAt: null,
+      title: 'Revisão: semana 48',
+    });
+    expect(
+      db.select().from(pageContents).where(eq(pageContents.id, contentId)).get(),
+    ).toMatchObject({
+      deletedAt: null,
+      contentText: 'Rascunho anterior',
+      revision: 1,
+    });
+
+    handle.close();
+  });
+
+  it('`review_complete` reverte o foco aplicado: apaga as marcas criadas e devolve as soltas', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const weekStart = '2026-11-23';
+    const nextWeek = '2026-11-30';
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const releasedTaskId = newId();
+    const keptTaskId = newId();
+    const addedTaskId = newId();
+    db.insert(tasks)
+      .values([
+        { ...stamps, id: releasedTaskId, title: 'Soltar a mudança' },
+        { ...stamps, id: keptTaskId, title: 'Manter a escrita' },
+        { ...stamps, id: addedTaskId, title: 'Começar a correr' },
+      ])
+      .run();
+    const releasedFocusId = newId();
+    const keptFocusId = newId();
+    db.insert(taskFocus)
+      .values([
+        { ...stamps, id: releasedFocusId, taskId: releasedTaskId, weekStart },
+        { ...stamps, id: keptFocusId, taskId: keptTaskId, weekStart },
+      ])
+      .run();
+    const handler = handlerFor('review_complete');
+
+    const before = handler.snapshot(db, userId, weekStart);
+    expect(before?.focus).toMatchObject({
+      weekStarts: [weekStart, nextWeek],
+      rows: [{ id: releasedFocusId }, { id: keptFocusId }],
+    });
+
+    db.update(taskFocus)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(taskFocus.id, releasedFocusId))
+      .run();
+    const addedFocusId = newId();
+    db.insert(taskFocus)
+      .values({ ...stamps, id: addedFocusId, taskId: addedTaskId, weekStart: nextWeek })
+      .run();
+    const after = handler.snapshot(db, userId, weekStart);
+    expect(after?.focus).toMatchObject({
+      rows: [{ id: keptFocusId }, { id: addedFocusId }],
+    });
+
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'review_complete',
+      entityId: weekStart,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(taskFocus).where(eq(taskFocus.id, releasedFocusId)).get(),
+    ).toMatchObject({ deletedAt: null });
+    expect(db.select().from(taskFocus).where(eq(taskFocus.id, keptFocusId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+    expect(db.select().from(taskFocus).where(eq(taskFocus.id, addedFocusId)).get()).toMatchObject({
+      deletedAt: now,
+    });
+
+    handle.close();
+  });
+
+  it('`task_unfocus` remarca a tarefa ao desfazer a soltura', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const weekStart = '2026-11-23';
+    const taskId = newId();
+    db.insert(tasks)
+      .values({ userId, createdAt: now, updatedAt: now, id: taskId, title: 'Foco' })
+      .run();
+    const focusId = newId();
+    db.insert(taskFocus)
+      .values({ userId, createdAt: now, updatedAt: now, id: focusId, taskId, weekStart })
+      .run();
+    const handler = handlerFor('task_unfocus');
+
+    const before = handler.snapshot(db, userId, focusId);
+    expect(before).toMatchObject({ focus: { id: focusId, taskId, weekStart, deletedAt: null } });
+
+    db.update(taskFocus)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(taskFocus.id, focusId))
+      .run();
+    const after = handler.snapshot(db, userId, focusId);
+    expect(after).toMatchObject({ focus: { id: focusId, deletedAt: now } });
+
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'task_unfocus',
+      entityId: focusId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(taskFocus).where(eq(taskFocus.id, focusId)).get()).toMatchObject({
+      deletedAt: null,
+      taskId,
+      weekStart,
+    });
+
+    handle.close();
+  });
+
+  it('`task_focus` desfaz a marca da semana pelo caminho genérico do registro', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const weekStart = '2026-11-23';
+    const taskId = newId();
+    db.insert(tasks)
+      .values({ userId, createdAt: now, updatedAt: now, id: taskId, title: 'Marcar foco' })
+      .run();
+    const focusId = newId();
+    db.insert(taskFocus)
+      .values({ userId, createdAt: now, updatedAt: now, id: focusId, taskId, weekStart })
+      .run();
+    const registry = createRegistry();
+    const after = registry.snapshot(db, registry.get('task_focus'), userId, focusId);
+    expect(after).toMatchObject({ taskId, weekStart, deletedAt: null });
+
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'create',
+      entityType: 'task_focus',
+      entityId: focusId,
+      before: null,
+      after,
+    });
+    const undoEntry = env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(taskFocus).where(eq(taskFocus.id, focusId)).get()).toMatchObject({
+      deletedAt: now,
+    });
+    env.vault.services.activity.undo(env.ctx, undoEntry.id);
+    expect(db.select().from(taskFocus).where(eq(taskFocus.id, focusId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+
+    handle.close();
+  });
+
+  it('as duas fontes novas do sino entram em REMINDER_SOURCES e são aceitas', () => {
+    expect(REMINDER_SOURCES).toContain('journal_daily');
+    expect(REMINDER_SOURCES).toContain('weekly_review');
+    for (const source of ['journal_daily', 'weekly_review'] as const) {
+      expect(reminderSourceSchema.parse(source)).toBe(source);
+    }
+    expect(new Set(REMINDER_SOURCES).size).toBe(REMINDER_SOURCES.length);
+  });
+});

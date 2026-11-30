@@ -30,6 +30,7 @@ import {
   goals,
   habitLogs,
   habits,
+  journalDays,
   lifeAreas,
   lifeWheelScores,
   links,
@@ -59,6 +60,7 @@ import {
   softDelete,
   taggings,
   tags,
+  taskFocus,
   taskPeople,
   tasks,
   travelBudgets,
@@ -75,8 +77,10 @@ import {
   travelReservations,
   travelStops,
   travelTrips,
+  weeklyReviews,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
+import { addDays } from './calendar-time.ts';
 import { ConflictError, ValidationError } from './errors.ts';
 import { ROLE_RANK } from './projects/roles.ts';
 import { closedAtFor, defaultStatusFor } from './projects/status.ts';
@@ -3045,6 +3049,307 @@ export const taggingUndo: UndoHandler = {
   },
 };
 
+export const JOURNAL_STAR_TYPE = 'journal_star';
+
+function liveJournalDay(
+  db: CupulaDatabase,
+  userId: string,
+  day: string,
+): typeof journalDays.$inferSelect | undefined {
+  return db
+    .select()
+    .from(journalDays)
+    .where(
+      and(eq(journalDays.userId, userId), eq(journalDays.day, day), isNull(journalDays.deletedAt)),
+    )
+    .get();
+}
+
+function softDeleteJournalDay(db: CupulaDatabase, userId: string, day: string, now: number): void {
+  db.update(journalDays)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(
+      and(eq(journalDays.userId, userId), eq(journalDays.day, day), isNull(journalDays.deletedAt)),
+    )
+    .run();
+}
+
+export function journalStarSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  day: string,
+): JsonObject | null {
+  const row = liveJournalDay(db, userId, day);
+  return { day, row: row === undefined ? null : toJsonObject(row) };
+}
+
+export const journalStarUndo: UndoHandler = {
+  type: JOURNAL_STAR_TYPE,
+  snapshot(db, userId, day) {
+    return journalStarSnapshot(db, userId, day);
+  },
+  restore(db, userId, _entityId, snapshot, now) {
+    const message = 'Retrato da estrela do diário inválido.';
+    const day = requiredString(snapshot.day, message);
+    const row = readObjectOrNull(snapshot.row, message);
+    if (row === null) {
+      softDeleteJournalDay(db, userId, day, now);
+      return;
+    }
+    writeRow(db, journalDays, row, now);
+  },
+};
+
+export const REVIEW_SKIP_TYPE = 'review_skip';
+
+function liveWeeklyReview(
+  db: CupulaDatabase,
+  userId: string,
+  weekStart: string,
+): typeof weeklyReviews.$inferSelect | undefined {
+  return db
+    .select()
+    .from(weeklyReviews)
+    .where(
+      and(
+        eq(weeklyReviews.userId, userId),
+        eq(weeklyReviews.weekStart, weekStart),
+        isNull(weeklyReviews.deletedAt),
+      ),
+    )
+    .get();
+}
+
+function softDeleteWeeklyReview(
+  db: CupulaDatabase,
+  userId: string,
+  weekStart: string,
+  now: number,
+): void {
+  db.update(weeklyReviews)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(weeklyReviews.userId, userId),
+        eq(weeklyReviews.weekStart, weekStart),
+        isNull(weeklyReviews.deletedAt),
+      ),
+    )
+    .run();
+}
+
+export function reviewSkipSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  weekStart: string,
+): JsonObject | null {
+  const review = liveWeeklyReview(db, userId, weekStart);
+  return { weekStart, review: review === undefined ? null : toJsonObject(review) };
+}
+
+export const reviewSkipUndo: UndoHandler = {
+  type: REVIEW_SKIP_TYPE,
+  snapshot(db, userId, weekStart) {
+    return reviewSkipSnapshot(db, userId, weekStart);
+  },
+  restore(db, userId, _entityId, snapshot, now) {
+    const message = 'Retrato do pulo da revisão inválido.';
+    const weekStart = requiredString(snapshot.weekStart, message);
+    const review = readObjectOrNull(snapshot.review, message);
+    if (review === null) {
+      softDeleteWeeklyReview(db, userId, weekStart, now);
+      return;
+    }
+    writeRow(db, weeklyReviews, review, now);
+  },
+};
+
+export const REVIEW_COMPLETE_TYPE = 'review_complete';
+
+function liveFocusRows(
+  db: CupulaDatabase,
+  userId: string,
+  weekStarts: readonly string[],
+): JsonObject[] {
+  if (weekStarts.length === 0) {
+    return [];
+  }
+  return db
+    .select()
+    .from(taskFocus)
+    .where(
+      and(
+        eq(taskFocus.userId, userId),
+        inArray(taskFocus.weekStart, [...weekStarts]),
+        isNull(taskFocus.deletedAt),
+      ),
+    )
+    .orderBy(asc(taskFocus.createdAt), asc(taskFocus.id))
+    .all()
+    .map(toJsonObject);
+}
+
+function reviewNoteState(db: CupulaDatabase, userId: string, pageId: string): JsonObject | null {
+  const page = db
+    .select()
+    .from(pages)
+    .where(and(eq(pages.userId, userId), eq(pages.id, pageId), isNull(pages.deletedAt)))
+    .get();
+  if (page === undefined) {
+    return null;
+  }
+  const content = db
+    .select()
+    .from(pageContents)
+    .where(
+      and(
+        eq(pageContents.userId, userId),
+        eq(pageContents.pageId, pageId),
+        isNull(pageContents.deletedAt),
+      ),
+    )
+    .get();
+  return {
+    page: toJsonObject(page),
+    content: content === undefined ? null : toJsonObject(content),
+  };
+}
+
+export function reviewCompleteSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  weekStart: string,
+): JsonObject | null {
+  const review = liveWeeklyReview(db, userId, weekStart);
+  const pageId = review?.pageId ?? null;
+  const weekStarts = [weekStart, addDays(weekStart, 7)];
+  return {
+    weekStart,
+    review: review === undefined ? null : toJsonObject(review),
+    note: pageId === null ? null : reviewNoteState(db, userId, pageId),
+    focus: { weekStarts, rows: liveFocusRows(db, userId, weekStarts) },
+  };
+}
+
+function readStringList(value: unknown, message: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new ValidationError(message);
+  }
+  return value.map((item) => requiredString(item, message));
+}
+
+function softDeleteFocusRow(db: CupulaDatabase, focusId: string, now: number): void {
+  db.update(taskFocus)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(taskFocus.id, focusId), isNull(taskFocus.deletedAt)))
+    .run();
+}
+
+function restoreReviewFocus(
+  db: CupulaDatabase,
+  userId: string,
+  value: unknown,
+  now: number,
+  message: string,
+): void {
+  const focus = readObject(value, message);
+  const weekStarts = readStringList(focus.weekStarts, message);
+  const rows = readObjectsIfPresent(focus.rows, message);
+  const keep = new Set(rows.map((row) => readRowId(row, message)));
+  for (const row of liveFocusRows(db, userId, weekStarts)) {
+    const id = readRowId(row, message);
+    if (!keep.has(id)) {
+      softDeleteFocusRow(db, id, now);
+    }
+  }
+  for (const row of rows) {
+    writeRow(db, taskFocus, row, now);
+  }
+}
+
+export const reviewCompleteUndo: UndoHandler = {
+  type: REVIEW_COMPLETE_TYPE,
+  snapshot(db, userId, weekStart) {
+    return reviewCompleteSnapshot(db, userId, weekStart);
+  },
+  restore(db, userId, _entityId, snapshot, now) {
+    const message = 'Retrato da revisão concluída inválido.';
+    const weekStart = requiredString(snapshot.weekStart, message);
+    const review = readObjectOrNull(snapshot.review, message);
+    const note = readObjectOrNull(snapshot.note, message);
+    const current = liveWeeklyReview(db, userId, weekStart);
+    const currentPageId = current?.pageId ?? null;
+    if (review === null) {
+      softDeleteWeeklyReview(db, userId, weekStart, now);
+    } else {
+      writeRow(db, weeklyReviews, review, now);
+    }
+    if (note === null) {
+      if (currentPageId !== null) {
+        db.update(pages)
+          .set({ deletedAt: now, updatedAt: now })
+          .where(and(eq(pages.id, currentPageId), isNull(pages.deletedAt)))
+          .run();
+      }
+    } else {
+      writeRow(db, pages, readObject(note.page, message), now);
+      const content = readObjectOrNull(note.content, message);
+      if (content !== null) {
+        writeRow(db, pageContents, content, now);
+      }
+    }
+    restoreReviewFocus(db, userId, snapshot.focus, now, message);
+  },
+};
+
+export const TASK_FOCUS_TYPE = 'task_focus';
+export const TASK_UNFOCUS_TYPE = 'task_unfocus';
+
+export function focusSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  focusId: string,
+): JsonObject | null {
+  const row = db
+    .select()
+    .from(taskFocus)
+    .where(and(eq(taskFocus.id, focusId), eq(taskFocus.userId, userId)))
+    .get();
+  return row === undefined ? null : { focus: toJsonObject(row) };
+}
+
+export const taskUnfocusUndo: UndoHandler = {
+  type: TASK_UNFOCUS_TYPE,
+  snapshot(db, userId, focusId) {
+    return focusSnapshot(db, userId, focusId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const message = 'Retrato do foco da semana inválido.';
+    writeRow(db, taskFocus, readObject(snapshot.focus, message), now);
+  },
+};
+
+export const journalDayEntity: EntityDefinition = {
+  type: 'journal_day',
+  table: journalDays,
+  linkable: false,
+  undoable: true,
+};
+
+export const weeklyReviewEntity: EntityDefinition = {
+  type: 'weekly_review',
+  table: weeklyReviews,
+  linkable: false,
+  undoable: true,
+};
+
+export const taskFocusEntity: EntityDefinition = {
+  type: 'task_focus',
+  table: taskFocus,
+  linkable: false,
+  undoable: true,
+};
+
 export const UNDO_STALE_MESSAGE =
   'Este item foi alterado depois; desfaça primeiro a alteração mais recente.';
 
@@ -4018,6 +4323,13 @@ export function createRegistry(): EntityRegistry {
   registry.register(dreamBoardEntity);
   registry.register(dreamBoardItemEntity);
   registry.register(dreamLinkEntity);
+  registry.register(journalDayEntity);
+  registry.register(weeklyReviewEntity);
+  registry.register(taskFocusEntity);
+  registry.registerUndoHandler(journalStarUndo);
+  registry.registerUndoHandler(reviewSkipUndo);
+  registry.registerUndoHandler(reviewCompleteUndo);
+  registry.registerUndoHandler(taskUnfocusUndo);
   registry.registerUndoHandler(projectDeleteUndo);
   registry.registerUndoHandler(goalDeleteUndo);
   registry.registerUndoHandler(travelPlaceDeleteUndo);
