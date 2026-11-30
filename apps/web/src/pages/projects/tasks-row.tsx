@@ -60,6 +60,7 @@ export interface TasksRowProps {
   readonly now: number;
   readonly busy: boolean;
   readonly highlighted: boolean;
+  readonly focused: boolean;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
   readonly onToggle: (task: ProjectTaskItem) => void;
@@ -71,6 +72,7 @@ export function TasksRow({
   now,
   busy,
   highlighted,
+  focused,
   canMoveUp,
   canMoveDown,
   onToggle,
@@ -144,6 +146,11 @@ export function TasksRow({
               {priorityLabel(t, task.priority)}
             </Badge>
           )}
+          {focused ? (
+            <Badge tone="action" size="sm">
+              {t('focus.badge')}
+            </Badge>
+          ) : null}
           {overdue ? (
             <Badge tone="danger" size="sm">
               {t('projetos.tasksPage.overdue')}

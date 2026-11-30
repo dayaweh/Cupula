@@ -1,6 +1,6 @@
 import type { LifeArea, ProjectCard, ProjectDueFilter, ProjectStatusKind } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
-import { Button, Field, Select } from '@cupula/ui';
+import { Button, Checkbox, Field, Select } from '@cupula/ui';
 import { Search, X } from 'lucide-react';
 import { KIND_OPTIONS, kindPluralLabel } from './project-format.ts';
 
@@ -19,6 +19,7 @@ export interface TasksFiltersProps {
   readonly areaId: string;
   readonly due: DueFilter;
   readonly projectId: string;
+  readonly focus: boolean;
   readonly areas: readonly LifeArea[];
   readonly projects: readonly ProjectCard[];
   readonly count: number;
@@ -26,6 +27,7 @@ export interface TasksFiltersProps {
   readonly onAreaChange: (value: string) => void;
   readonly onDueChange: (value: DueFilter) => void;
   readonly onProjectChange: (value: string) => void;
+  readonly onFocusChange: (value: boolean) => void;
   readonly onClear: () => void;
 }
 
@@ -34,6 +36,7 @@ export function TasksFilters({
   areaId,
   due,
   projectId,
+  focus,
   areas,
   projects,
   count,
@@ -41,10 +44,11 @@ export function TasksFilters({
   onAreaChange,
   onDueChange,
   onProjectChange,
+  onFocusChange,
   onClear,
 }: TasksFiltersProps) {
   const t = useT();
-  const active = statusKind !== '' || areaId !== '' || due !== '' || projectId !== '';
+  const active = statusKind !== '' || areaId !== '' || due !== '' || projectId !== '' || focus;
 
   return (
     <form
@@ -119,6 +123,16 @@ export function TasksFilters({
       </Field>
 
       <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4">
+        <label className="inline-flex items-center gap-2 text-sm text-ink-2">
+          <Checkbox
+            checked={focus}
+            aria-label={t('focus.filter')}
+            onCheckedChange={(value) => {
+              onFocusChange(value === true);
+            }}
+          />
+          {t('focus.filter')}
+        </label>
         <p className="inline-flex items-center gap-1 text-sm text-ink-3" aria-live="polite">
           <Search aria-hidden="true" className="size-3.5" />
           {t('projetos.tasksPage.count', { count })}

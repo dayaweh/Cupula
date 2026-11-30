@@ -36,6 +36,7 @@ import {
 } from '../../api/agenda-hooks.ts';
 import { useCupolas } from '../../api/cupolas-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
+import { useFocus } from '../../api/focus-hooks.ts';
 import { useLifeAreas, useTags } from '../../api/hooks.ts';
 import { projectsKeys, useProjectTaskItemsInfinite } from '../../api/projects-hooks.ts';
 import { getProjectList } from '../../api/projects.ts';
@@ -78,6 +79,7 @@ export function ProjectsTasksPage() {
   const notifyError = useErrorToast();
   const [params, setParams] = useSearchParams();
   const highlightedId = params.get('tarefa');
+  const focusOn = params.get('foco') === '1';
 
   const [statusKind, setStatusKind] = useState<StatusKindFilter>('');
   const [areaId, setAreaId] = useState('');
@@ -102,6 +104,7 @@ export function ProjectsTasksPage() {
     ...(projectId === '' ? {} : { projectId }),
   };
   const items = useProjectTaskItemsInfinite(query);
+  const focus = useFocus();
   const areas = useLifeAreas();
   const cupolas = useCupolas();
   const tagsQuery = useTags();
@@ -146,9 +149,12 @@ export function ProjectsTasksPage() {
   const { toast } = useToast();
 
   const flat = items.data?.pages.flatMap((page) => page.items) ?? [];
-  const groups = groupProjectTasks(flat);
-  const count = flat.length;
-  const hasFilters = statusKind !== '' || areaId !== '' || due !== '' || projectId !== '';
+  const focusIds = new Set((focus.data?.items ?? []).map((item) => item.id));
+  const visible = focusOn ? flat.filter((task) => focusIds.has(task.id)) : flat;
+  const groups = groupProjectTasks(visible);
+  const count = visible.length;
+  const hasFilters =
+    statusKind !== '' || areaId !== '' || due !== '' || projectId !== '' || focusOn;
   const busyId = complete.isPending
     ? complete.variables.id
     : reopen.isPending
@@ -166,6 +172,26 @@ export function ProjectsTasksPage() {
     setAreaId('');
     setDue('');
     setProjectId('');
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('foco');
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  const setFocusOn = (value: boolean) => {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set('foco', '1');
+        else next.delete('foco');
+        return next;
+      },
+      { replace: true },
+    );
   };
 
   const announce = (message: string) => {
@@ -498,6 +524,7 @@ export function ProjectsTasksPage() {
         areaId={areaId}
         due={due}
         projectId={projectId}
+        focus={focusOn}
         areas={areas.data?.items ?? []}
         projects={projects}
         count={count}
@@ -505,6 +532,7 @@ export function ProjectsTasksPage() {
         onAreaChange={setAreaId}
         onDueChange={setDue}
         onProjectChange={setProjectId}
+        onFocusChange={setFocusOn}
         onClear={clearFilters}
       />
 
@@ -540,6 +568,7 @@ export function ProjectsTasksPage() {
             now={now}
             busyId={busyId}
             highlightedId={highlightedId}
+            focusIds={focusIds}
             onToggle={toggle}
             onMove={moveInGroup}
           />

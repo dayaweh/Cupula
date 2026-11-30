@@ -39,6 +39,7 @@ export interface TasksGroupsProps {
   readonly now: number;
   readonly busyId: string | null;
   readonly highlightedId: string | null;
+  readonly focusIds: ReadonlySet<string>;
   readonly onToggle: (task: ProjectTaskItem) => void;
   readonly onMove: (task: ProjectTaskItem, action: TaskMoveAction) => void;
 }
@@ -48,6 +49,7 @@ export function TasksGroups({
   now,
   busyId,
   highlightedId,
+  focusIds,
   onToggle,
   onMove,
 }: TasksGroupsProps) {
@@ -119,6 +121,7 @@ export function TasksGroups({
                     now={now}
                     busy={busyId === task.id}
                     highlighted={highlightedId === task.id}
+                    focused={focusIds.has(task.id)}
                     canMoveUp={siblingIndex > 0}
                     canMoveDown={siblingIndex < siblingCount - 1}
                     onToggle={onToggle}
