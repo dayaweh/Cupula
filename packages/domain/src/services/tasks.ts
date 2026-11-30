@@ -50,6 +50,7 @@ import {
   TASK_UNDATED_DUE_KEY,
   tasks,
   taskCompletions,
+  taskFocus,
   taskPeople,
   touch,
 } from '@cupula/db';
@@ -1038,6 +1039,17 @@ export function createTasksService(core: Core): TasksService {
               ),
           );
 
+    const focusCondition =
+      query.focusWeek === undefined
+        ? undefined
+        : inArray(
+            tasks.id,
+            db
+              .select({ taskId: taskFocus.taskId })
+              .from(taskFocus)
+              .where(and(scoped(taskFocus, ctx.userId), eq(taskFocus.weekStart, query.focusWeek))),
+          );
+
     const cursor = query.cursor === undefined ? undefined : decodeTaskCursor(query.cursor);
     const rows = db
       .select()
@@ -1052,6 +1064,7 @@ export function createTasksService(core: Core): TasksService {
             : eq(tasks.parentId, query.parentId),
           query.pageId === undefined ? undefined : eq(tasks.pageId, query.pageId),
           tagCondition,
+          focusCondition,
           cursor === undefined ? undefined : afterTaskCursor(cursor),
         ),
       )

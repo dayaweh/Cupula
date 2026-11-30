@@ -25,6 +25,12 @@ export const TASK_VIEWS = ['today', 'upcoming', 'overdue', 'no_date', 'all'] as 
 export const taskViewSchema = z.enum(TASK_VIEWS);
 export type TaskView = z.infer<typeof taskViewSchema>;
 
+export function isWeekStart(day: string): boolean {
+  return new Date(`${day}T00:00:00.000Z`).getUTCDay() === 1;
+}
+
+export const focusWeekSchema = daySchema.refine(isWeekStart, 'A semana começa numa segunda-feira.');
+
 const TODAY_LIMIT = 50;
 
 const revisionSchema = z.int().min(1);
@@ -239,6 +245,7 @@ export const taskListQuerySchema = z.strictObject({
   tagId: idSchema.optional(),
   pageId: idSchema.optional(),
   parentId: idSchema.optional(),
+  focusWeek: focusWeekSchema.optional(),
   cursor: cursorSchema.optional(),
   limit: pageLimitSchema,
 });

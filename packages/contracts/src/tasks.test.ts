@@ -174,6 +174,15 @@ describe('tarefas — entrada', () => {
     );
   });
 
+  it('a lista filtra pelo foco da semana, que só aceita segunda-feira', () => {
+    expect(taskListQuerySchema.parse({ focusWeek: '2026-11-09' }).focusWeek).toBe('2026-11-09');
+    expect(taskListQuerySchema.parse({}).focusWeek).toBeUndefined();
+    expect(taskListQuerySchema.safeParse({ focusWeek: '2026-11-10' }).success).toBe(false);
+    expect(taskListQuerySchema.safeParse({ focusWeek: '2026-11-15' }).success).toBe(false);
+    expect(taskListQuerySchema.safeParse({ focusWeek: '2026-02-30' }).success).toBe(false);
+    expect(taskListQuerySchema.safeParse({ focusWeek: 'semana' }).success).toBe(false);
+  });
+
   it('a tarefa do projeto leva projectId e milestoneId; a subtarefa não entra em projeto', () => {
     expect(taskCreateInputSchema.safeParse({ title: 'x', projectId: ID }).success).toBe(true);
     expect(

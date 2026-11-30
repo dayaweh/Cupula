@@ -17,6 +17,7 @@ import {
   tagNameKey,
   tasks,
   taskCompletions,
+  taskFocus,
   taskPeople,
   users,
 } from '@cupula/db';
@@ -46,6 +47,8 @@ import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
 import { createTasksService, TASK_DELETE_TYPE, TASK_MOVE_TYPE } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
+import { createTaskFocusService } from './task-focus.ts';
+import type { TaskFocusService } from './task-focus.ts';
 
 const TIME_ZONE = 'America/Sao_Paulo';
 const LIST: TaskListQuery = { view: 'all', limit: 50 };
@@ -55,6 +58,7 @@ let handle: DatabaseHandle;
 let core: Core;
 let ctx: Ctx;
 let service: TasksService;
+let focus: TaskFocusService;
 let activity: ActivityService;
 let cupolas: CupolasService;
 let eventsService: EventsService;
@@ -75,6 +79,7 @@ beforeEach(async () => {
     now: env.clock.now,
   });
   service = createTasksService(core);
+  focus = createTaskFocusService(core);
   activity = createActivityService(core);
   cupolas = createCupolasService(core);
   eventsService = createEventsService(core);
@@ -1385,5 +1390,77 @@ describe('fase 7: pessoas na tarefa', () => {
     expect(service.get(ctx, child.id).people?.map((person) => person.id)).toEqual([tomas]);
     expect(liveTaskPeople(parent.id)).toEqual([helena]);
     expect(liveTaskPeople(child.id)).toEqual([tomas]);
+  });
+});
+
+describe('filtro por foco da semana (2.7, 5.2)', () => {
+  const WEEK = '2027-01-11';
+
+  function focused(week: string): string[] {
+    return listIds('all', { focusWeek: week });
+  }
+
+  it('devolve só as tarefas com marca viva na semana pedida', () => {
+    const comFoco = service.create(ctx, { title: 'Escrever o capítulo' });
+    const outraSemana = service.create(ctx, { title: 'Ligar para o banco' });
+    service.create(ctx, { title: 'Sem foco' });
+    focus.mark(ctx, comFoco.id, WEEK);
+    focus.mark(ctx, outraSemana.id, addDays(WEEK, 7));
+
+    expect(focused(WEEK)).toEqual([comFoco.id]);
+  });
+
+  it('soltar o foco tira a tarefa do filtro', () => {
+    const task = service.create(ctx, { title: 'Escrever o capítulo' });
+    focus.mark(ctx, task.id, WEEK);
+    expect(focused(WEEK)).toEqual([task.id]);
+
+    focus.unmark(ctx, task.id, WEEK);
+
+    expect(focused(WEEK)).toEqual([]);
+  });
+
+  it('concluir a tarefa mantém a marca no filtro', () => {
+    const task = service.create(ctx, { title: 'Escrever o capítulo' });
+    focus.mark(ctx, task.id, WEEK);
+
+    service.complete(ctx, task.id, { baseRevision: task.revision });
+
+    expect(focused(WEEK)).toEqual([task.id]);
+  });
+
+  it('apagar a tarefa esconde do filtro e o desfazer a traz de volta', () => {
+    const task = service.create(ctx, { title: 'Escrever o capítulo' });
+    focus.mark(ctx, task.id, WEEK);
+
+    service.remove(ctx, task.id);
+    expect(focused(WEEK)).toEqual([]);
+
+    const removeEntry = entries().find((entry) => entry.entityType === TASK_DELETE_TYPE);
+    if (removeEntry === undefined) {
+      throw new Error('a exclusão deveria estar no histórico');
+    }
+    activity.undo(ctx, removeEntry.id);
+
+    expect(focused(WEEK)).toEqual([task.id]);
+  });
+
+  it('a marca de outra pessoa não aparece', () => {
+    const task = service.create(ctx, { title: 'Escrever o capítulo' });
+    const otherId = syntheticUser('Outra pessoa');
+    const now = env.clock.now();
+    handle.db
+      .insert(taskFocus)
+      .values({
+        id: newId(),
+        userId: otherId,
+        createdAt: now,
+        updatedAt: now,
+        taskId: task.id,
+        weekStart: WEEK,
+      })
+      .run();
+
+    expect(focused(WEEK)).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DiskFileStore } from '@cupula/storage';
 import type { DatabaseHandle } from '@cupula/db';
+import { homeFinanceSchema, homeGoalsSchema } from '@cupula/contracts';
 import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
@@ -194,5 +195,45 @@ describe('finanças do mês (2.2)', () => {
         kind: 'expense',
       },
     ]);
+  });
+});
+
+describe('os cartões seguem o contrato da Início (2.2, 3.2, 5.3)', () => {
+  it('as finanças do mês saem no formato do contrato', () => {
+    const account = accounts.create(ctx, {
+      name: 'Conta',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2027-01-01',
+    });
+    const category = categories.create(ctx, { name: 'Casa', kind: 'expense' });
+    transactions.create(ctx, {
+      kind: 'expense',
+      day: '2027-01-05',
+      amountCents: 4_000,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Feira',
+    });
+    transactions.create(ctx, {
+      kind: 'expense',
+      day: '2027-01-18',
+      amountCents: 12_000,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Internet',
+      status: 'planned',
+    });
+
+    const finance = home.finance(ctx);
+
+    expect(homeFinanceSchema.safeParse(finance).success).toBe(true);
+    expect(finance?.upcoming.map((bill) => bill.description)).toEqual(['Internet']);
+  });
+
+  it('as metas em andamento saem no formato do contrato', () => {
+    goals.create(ctx, { title: 'Correr 5 km', kind: 'boolean' });
+
+    expect(homeGoalsSchema.safeParse(home.goals(ctx)).success).toBe(true);
   });
 });

@@ -26,6 +26,7 @@ import { travelRoleOf } from '../travel/access.ts';
 import { journalTitle } from '../today/journal-title.ts';
 import type { AgendaService } from './agenda.ts';
 import type { PagesService } from './pages.ts';
+import { clearJournalDailyReminder } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
 import { createSpecialPagesService } from './special-pages.ts';
 
@@ -134,6 +135,7 @@ export function createJournalService(core: Core, deps: JournalServiceDeps): Jour
       const row = ensureRow(ctx, day);
       const linked = alivePage(ctx.userId, row.pageId);
       if (linked !== null) {
+        clearJournalDailyReminder(core, ctx, day);
         return { pageId: linked, day };
       }
       const mother = specialPages.ensure(ctx, 'journal');
@@ -158,6 +160,7 @@ export function createJournalService(core: Core, deps: JournalServiceDeps): Jour
         },
         () => undefined,
       );
+      clearJournalDailyReminder(core, ctx, day);
       return { pageId: page.id, day };
     },
 
@@ -194,6 +197,9 @@ export function createJournalService(core: Core, deps: JournalServiceDeps): Jour
         );
       } else {
         apply();
+      }
+      if (input.mood !== undefined) {
+        clearJournalDailyReminder(core, ctx, day);
       }
       return readDay(ctx, day);
     },

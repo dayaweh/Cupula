@@ -107,6 +107,10 @@ import { createGoalsService } from './goals.ts';
 import type { GoalsService } from './goals.ts';
 import { createHabitsService, habitOrderUndo } from './habits.ts';
 import type { HabitsService } from './habits.ts';
+import { createHomeService } from './home.ts';
+import type { HomeService } from './home.ts';
+import { createLifeAreaPanelService } from './life-area-panel.ts';
+import type { LifeAreaPanelService } from './life-area-panel.ts';
 import { createLifeAreasService } from './life-areas.ts';
 import type { LifeAreasService } from './life-areas.ts';
 import { createLifeWheelService } from './life-wheel.ts';
@@ -151,6 +155,8 @@ import { createTagsService } from './tags.ts';
 import type { TagsService } from './tags.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
+import { createTaskFocusService } from './task-focus.ts';
+import type { TaskFocusService } from './task-focus.ts';
 import { createMapCache } from './map-cache.ts';
 import type { MapCache } from './map-cache.ts';
 import { createMapProxyService } from './map-proxy.ts';
@@ -173,6 +179,10 @@ import { createTravelReservationsService } from './travel-reservations.ts';
 import type { TravelReservationsService } from './travel-reservations.ts';
 import { createTravelTripsService } from './travel-trips.ts';
 import type { TravelTripsService } from './travel-trips.ts';
+import { createWeeklyReviewsService } from './weekly-reviews.ts';
+import type { WeeklyReviewsService } from './weekly-reviews.ts';
+import { createYearSummaryService } from './year-summary.ts';
+import type { YearSummaryService } from './year-summary.ts';
 
 export interface Services {
   readonly settings: SettingsService;
@@ -186,6 +196,11 @@ export interface Services {
   readonly search: SearchService;
   readonly specialPages: SpecialPagesService;
   readonly journal: JournalService;
+  readonly weeklyReviews: WeeklyReviewsService;
+  readonly taskFocus: TaskFocusService;
+  readonly yearSummary: YearSummaryService;
+  readonly lifeAreaPanel: LifeAreaPanelService;
+  readonly home: HomeService;
   readonly weather: WeatherService;
   readonly quotes: QuotesService;
   readonly backups: BackupsService;
@@ -392,6 +407,7 @@ export function createServices(
   const quotes = createQuotesService(core);
 
   const financeBudgets = createFinanceBudgetsService(core);
+  const financeReports = createFinanceReportsService(core);
   const goals = createGoalsService(core);
   const reminders = createRemindersService(core);
   const online = createOnlineChecker(core);
@@ -434,11 +450,29 @@ export function createServices(
       reconcileDreamMentions(core.db, scope, pageId, doc, ctx.now());
     },
   };
+  const weeklyReviews = createWeeklyReviewsService(core, { pages, goals });
+  const taskFocus = createTaskFocusService(core);
+  const yearSummary = createYearSummaryService(core, { trips: travelTrips });
+  const lifeAreas = createLifeAreasService(core);
+  const habits = createHabitsService(core);
+  const people = createPeopleService(core);
+  const lifeAreaPanel = createLifeAreaPanelService(core, {
+    areas: lifeAreas,
+    goals,
+    habits,
+    people,
+    trips: travelTrips,
+  });
+  const home = createHomeService(core, {
+    budgets: financeBudgets,
+    reports: financeReports,
+    goals,
+  });
   return {
     settings: createSettingsService(core),
     activity: createActivityService(core),
     tags: createTagsService(core),
-    lifeAreas: createLifeAreasService(core),
+    lifeAreas,
     links: createLinksService(core),
     reminders,
     notifications: createNotificationsService(core),
@@ -446,6 +480,11 @@ export function createServices(
     search: createSearchService(core),
     specialPages,
     journal,
+    weeklyReviews,
+    taskFocus,
+    yearSummary,
+    lifeAreaPanel,
+    home,
     weather,
     quotes,
     backups: createBackupsService(core),
@@ -457,7 +496,7 @@ export function createServices(
     pageLinks: createPageLinksService(core),
     tasks: createTasksService(core),
     routines: createRoutinesService(core),
-    habits: createHabitsService(core),
+    habits,
     goals,
     lifeWheel: createLifeWheelService(core),
     cupolas: createCupolasService(core),
@@ -476,13 +515,13 @@ export function createServices(
       },
     }),
     financeBudgets,
-    financeReports: createFinanceReportsService(core),
+    financeReports,
     financeImport: createFinanceImportService(core, {
       onExpenseChanged: (ctx, change) => {
         financeBudgets.checkBudgetAlerts(ctx, change);
       },
     }),
-    people: createPeopleService(core),
+    people,
     circles: createCirclesService(core),
     personImport: createPersonImportService(core),
     personMentions: createPersonMentionsService(core),
@@ -682,7 +721,9 @@ export type {
   GoogleMirrorService,
   GoogleMotorService,
   HabitsService,
+  HomeService,
   JournalService,
+  LifeAreaPanelService,
   LifeAreasService,
   LifeWheelService,
   LinksService,
@@ -702,6 +743,7 @@ export type {
   SettingsService,
   SpecialPagesService,
   TagsService,
+  TaskFocusService,
   TravelChecklistsService,
   TravelCompanionsService,
   TravelGeocodingService,
@@ -712,4 +754,6 @@ export type {
   TravelReservationsService,
   TravelTripsService,
   WeatherService,
+  WeeklyReviewsService,
+  YearSummaryService,
 };

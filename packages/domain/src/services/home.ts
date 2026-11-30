@@ -1,18 +1,10 @@
-import type { FinanceBudgetMonthItem, FinanceOverviewBill, GoalList } from '@cupula/contracts';
+import type { HomeFinance, HomeGoals } from '@cupula/contracts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { addDays } from '../calendar-time.ts';
 import type { FinanceBudgetsService } from './finance-budgets.ts';
 import type { FinanceReportsService } from './finance-reports.ts';
 import type { GoalsService } from './goals.ts';
-
-export interface HomeFinance {
-  readonly month: string;
-  readonly spentCents: number;
-  readonly budgetCents: number;
-  readonly categories: readonly FinanceBudgetMonthItem[];
-  readonly upcoming: readonly FinanceOverviewBill[];
-}
 
 export interface HomeServiceDeps {
   readonly budgets: FinanceBudgetsService;
@@ -22,7 +14,7 @@ export interface HomeServiceDeps {
 
 export interface HomeService {
   finance(ctx: Ctx): HomeFinance | null;
-  goals(ctx: Ctx): GoalList;
+  goals(ctx: Ctx): HomeGoals;
 }
 
 export function createHomeService(_core: Core, deps: HomeServiceDeps): HomeService {

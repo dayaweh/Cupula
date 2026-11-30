@@ -14298,11 +14298,25 @@ export class FakeApi {
       const tagId = query.get('tagId');
       const pageId = query.get('pageId');
       const parentId = query.get('parentId');
+      const focusWeek = query.get('focusWeek');
+      if (focusWeek !== null && !this.#isMonday(focusWeek)) {
+        return fail(400, 'validation_error', 'A semana começa numa segunda-feira.');
+      }
+      const focused =
+        focusWeek === null
+          ? null
+          : new Set(
+              this.taskFocus
+                .filter((item) => item.weekStart === focusWeek)
+                .map((item) => item.taskId),
+            );
       const items = this.#tasksInView(view, day, {
         ...(tagId === null ? {} : { tagId }),
         ...(pageId === null ? {} : { pageId }),
         ...(parentId === null ? {} : { parentId }),
-      }).map((item) => this.#taskSummary(item));
+      })
+        .filter((item) => focused === null || focused.has(item.id))
+        .map((item) => this.#taskSummary(item));
       return ok(paginate(items, query));
     }
 

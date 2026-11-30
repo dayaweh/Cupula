@@ -1390,4 +1390,36 @@ describe('serviços da fase 10 registrados em createServices', () => {
     expect(services.quotes.list(ctx).items).toEqual([own]);
     expect(services.quotes.today(ctx)).not.toBeNull();
   });
+
+  it('expõe a revisão pendente e o foco da semana', () => {
+    expect(services.weeklyReviews.pending(ctx)).toEqual({ weekStart: '2027-01-04' });
+
+    const task = services.tasks.create(ctx, { title: 'Escrever o capítulo' });
+    expect(services.taskFocus.mark(ctx, task.id, '2027-01-11')).toMatchObject({
+      id: task.id,
+      weekStart: '2027-01-11',
+    });
+    expect(services.taskFocus.list(ctx, '2027-01-11').items.map((item) => item.id)).toEqual([
+      task.id,
+    ]);
+  });
+
+  it('expõe o Meu ano e o painel por área', () => {
+    expect(services.yearSummary.read(ctx, 2027)).toMatchObject({
+      year: 2027,
+      from: '2027-01-01',
+      to: '2027-01-15',
+    });
+
+    const area = services.lifeAreas.list(ctx).items[0];
+    if (area === undefined) {
+      throw new Error('faltaram as áreas da vida padrão');
+    }
+    expect(services.lifeAreaPanel.read(ctx, area.id).area).toMatchObject({ id: area.id });
+  });
+
+  it('expõe as leituras dos cartões da Início', () => {
+    expect(services.home.finance(ctx)).toBeNull();
+    expect(services.home.goals(ctx)).toEqual({ items: [] });
+  });
 });

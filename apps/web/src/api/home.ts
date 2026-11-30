@@ -1,22 +1,12 @@
 import {
-  financeBudgetMonthItemSchema,
-  financeOverviewBillSchema,
-  goalListSchema,
-  monthSchema,
-  nonNegativeAggregateCentsSchema,
-  type GoalList,
+  homeFinanceSchema,
+  homeGoalsSchema,
+  type HomeFinance,
+  type HomeGoals,
 } from '@cupula/contracts';
-import { z } from 'zod';
 import { apiRequest } from './client.ts';
 
-export const homeFinanceSchema = z.object({
-  month: monthSchema,
-  spentCents: nonNegativeAggregateCentsSchema,
-  budgetCents: nonNegativeAggregateCentsSchema,
-  categories: z.array(financeBudgetMonthItemSchema).max(3),
-  upcoming: z.array(financeOverviewBillSchema).max(3),
-});
-export type HomeFinance = z.infer<typeof homeFinanceSchema>;
+export type { HomeFinance };
 
 export const getHomeFinance = (signal?: AbortSignal): Promise<HomeFinance | null> =>
   apiRequest({
@@ -26,9 +16,9 @@ export const getHomeFinance = (signal?: AbortSignal): Promise<HomeFinance | null
     ...(signal ? { signal } : {}),
   });
 
-export const getHomeGoals = (signal?: AbortSignal): Promise<GoalList> =>
+export const getHomeGoals = (signal?: AbortSignal): Promise<HomeGoals> =>
   apiRequest({
     path: '/home/goals',
-    schema: goalListSchema,
+    schema: homeGoalsSchema,
     ...(signal ? { signal } : {}),
   });

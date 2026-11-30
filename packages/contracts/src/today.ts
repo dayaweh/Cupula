@@ -10,10 +10,17 @@ import {
   timeZoneSchema,
 } from './common.ts';
 import { dreamStatusSchema } from './dreams.ts';
-import { centsSchema, financeTopExpenseSchema, nonNegativeCentsSchema } from './finance.ts';
-import { goalStatusSchema } from './goals.ts';
+import {
+  centsSchema,
+  financeBudgetMonthItemSchema,
+  financeOverviewBillSchema,
+  financeTopExpenseSchema,
+  nonNegativeAggregateCentsSchema,
+  nonNegativeCentsSchema,
+} from './finance.ts';
+import { goalListSchema, goalStatusSchema } from './goals.ts';
 import { lifeAreaSchema } from './life-areas.ts';
-import { taskSummarySchema } from './tasks.ts';
+import { isWeekStart, taskSummarySchema } from './tasks.ts';
 import { travelStatusSchema } from './travel.ts';
 
 export const HOME_CARD_IDS = [
@@ -79,6 +86,18 @@ export const homeSettingsSchema = z
   .transform((value) => ({ cards: normalizeHomeCards(value.cards) }));
 export type HomeSettings = z.infer<typeof homeSettingsSchema>;
 
+export const homeFinanceSchema = z.object({
+  month: monthSchema,
+  spentCents: nonNegativeAggregateCentsSchema,
+  budgetCents: nonNegativeAggregateCentsSchema,
+  categories: z.array(financeBudgetMonthItemSchema).max(3),
+  upcoming: z.array(financeOverviewBillSchema).max(3),
+});
+export type HomeFinance = z.infer<typeof homeFinanceSchema>;
+
+export const homeGoalsSchema = goalListSchema;
+export type HomeGoals = z.infer<typeof homeGoalsSchema>;
+
 export const MOODS = [1, 2, 3, 4, 5] as const;
 export type Mood = (typeof MOODS)[number];
 
@@ -135,10 +154,6 @@ export const journalDaySummarySchema = z.object({
   dreams: z.array(journalDreamRefSchema),
 });
 export type JournalDaySummary = z.infer<typeof journalDaySummarySchema>;
-
-export function isWeekStart(day: string): boolean {
-  return new Date(`${day}T00:00:00.000Z`).getUTCDay() === 1;
-}
 
 export const weekStartSchema = daySchema.refine(isWeekStart, 'A semana começa numa segunda-feira.');
 

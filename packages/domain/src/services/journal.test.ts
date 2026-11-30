@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DiskFileStore } from '@cupula/storage';
-import { newId, users } from '@cupula/db';
+import { newId, reminders as remindersTable, users } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { Core } from '../core.ts';
 import { userCtx } from '../ctx.ts';
@@ -34,6 +34,11 @@ import { createJournalService, JournalFutureDayError } from './journal.ts';
 import type { JournalService } from './journal.ts';
 import { createPagesService, registerBuiltinNoteTemplates } from './pages.ts';
 import type { PagesService } from './pages.ts';
+import { refreshReminderHorizon } from './reminder-horizon.ts';
+import { createRemindersService } from './reminders.ts';
+import type { RemindersService } from './reminders.ts';
+import { createSettingsService } from './settings.ts';
+import type { SettingsService } from './settings.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 import { createTravelTripsService } from './travel-trips.ts';
@@ -57,6 +62,8 @@ let categories: FinanceCategoriesService;
 let transactions: FinanceTransactionsService;
 let trips: TravelTripsService;
 let dreams: DreamsService;
+let settings: SettingsService;
+let reminders: RemindersService;
 
 const TIME_ZONE = 'America/Sao_Paulo';
 
@@ -88,6 +95,8 @@ beforeEach(async () => {
   transactions = createFinanceTransactionsService(core);
   trips = createTravelTripsService(core);
   dreams = createDreamsService(core);
+  settings = createSettingsService(core);
+  reminders = createRemindersService(core);
 });
 
 afterEach(() => {
@@ -423,5 +432,71 @@ describe('resumo do dia (2.4)', () => {
     dreams.realize(ctx, dream.id, { day });
 
     expect(journal.summary(ctx, day).dreams).toEqual([{ id: dream.id, title: 'Casa de pedra' }]);
+  });
+});
+
+describe('o sino limpa a pendência do dia (2.12)', () => {
+  const DAY = '2027-01-15';
+
+  function pending(): string[] {
+    return reminders
+      .list(ctx, { limit: 100, status: 'pending' })
+      .items.filter((item) => item.entityType === 'journal_daily')
+      .flatMap((item) => (item.entityId === null ? [] : [item.entityId]));
+  }
+
+  function arm(): void {
+    settings.patch(ctx, { journal: { reminder: { enabled: true, time: '21:00' } } });
+    refreshReminderHorizon(core, ctx);
+    expect(pending()).toContain(DAY);
+  }
+
+  it('abrir o diário limpa a pendência do dia', () => {
+    arm();
+
+    journal.open(ctx, DAY);
+
+    expect(pending()).not.toContain(DAY);
+    expect(pending().length).toBeGreaterThan(0);
+  });
+
+  it('marcar o humor limpa a pendência do dia', () => {
+    arm();
+
+    journal.update(ctx, DAY, { mood: 3 });
+
+    expect(pending()).not.toContain(DAY);
+  });
+
+  it('abrir de novo o dia que já tem nota também limpa a pendência', () => {
+    journal.open(ctx, DAY);
+    const now = env.clock.now();
+    handle.db
+      .insert(remindersTable)
+      .values({
+        id: newId(),
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Como foi o dia?',
+        dueAt: now + 60_000,
+        occurrenceAt: now + 60_000,
+        entityType: 'journal_daily',
+        entityId: DAY,
+      })
+      .run();
+    expect(pending()).toContain(DAY);
+
+    journal.open(ctx, DAY);
+
+    expect(pending()).not.toContain(DAY);
+  });
+
+  it('estrela e destaque não limpam a pendência', () => {
+    arm();
+
+    journal.update(ctx, DAY, { starred: true, highlight: 'Um dia inteiro' });
+
+    expect(pending()).toContain(DAY);
   });
 });

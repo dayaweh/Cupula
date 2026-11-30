@@ -6,6 +6,8 @@ import {
   errorCodeSchema,
   focusMarkInputSchema,
   focusSchema,
+  homeFinanceSchema,
+  homeGoalsSchema,
   HOME_CARD_IDS,
   homeSettingsSchema,
   isActivityEntityType,
@@ -682,6 +684,96 @@ describe('frases (2.14, 9.2)', () => {
         .success,
     ).toBe(true);
     expect(quoteOrderInputSchema.safeParse({ ids: [ID, ID] }).success).toBe(false);
+  });
+});
+
+describe('Início — leituras dos cartões (2.2, 3.2, 5.3)', () => {
+  const budgetItem = {
+    categoryId: ID,
+    categoryName: 'Mercado',
+    budgetCents: 450_000,
+    defaultCents: 450_000,
+    monthCents: null,
+    spentCents: 324_000,
+    percent: 72,
+    thresholdReached: null,
+  };
+  const bill = {
+    day: '2026-11-30',
+    description: 'Internet',
+    amountCents: 12_000,
+    accountId: ID,
+    kind: 'expense',
+  };
+  const finance = {
+    month: '2026-11',
+    spentCents: 464_000,
+    budgetCents: 850_000,
+    categories: [budgetItem],
+    upcoming: [bill],
+  };
+  const goal = {
+    id: ID,
+    title: 'Ler 600 páginas',
+    description: null,
+    lifeAreaId: null,
+    kind: 'numeric',
+    unit: 'páginas',
+    startValue: 0,
+    targetValue: 600,
+    source: 'manual',
+    habitId: null,
+    habitMetric: null,
+    financeMetric: null,
+    financeAccountIds: [],
+    projectId: null,
+    projectRemoved: false,
+    projectCancelled: false,
+    startDay: '2026-01-01',
+    dueDay: '2026-03-31',
+    completedAt: null,
+    archivedAt: null,
+    pageId: null,
+    position: 0,
+    revision: 1,
+    habitRemoved: false,
+    financeAccountWarning: false,
+    createdAt: 1,
+    updatedAt: 1,
+    progress: { currentValue: 120, percent: 20, status: 'on_track' },
+  };
+
+  it('as finanças do mês trazem gasto, orçamento, até 3 categorias e até 3 vencimentos', () => {
+    expect(homeFinanceSchema.parse(finance)).toEqual(finance);
+    expect(
+      homeFinanceSchema.safeParse({
+        ...finance,
+        categories: Array.from({ length: 4 }, () => budgetItem),
+      }).success,
+    ).toBe(false);
+    expect(
+      homeFinanceSchema.safeParse({
+        ...finance,
+        upcoming: Array.from({ length: 4 }, () => bill),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('as finanças do mês recusam mês e valores inválidos', () => {
+    expect(homeFinanceSchema.safeParse({ ...finance, month: '2026-13' }).success).toBe(false);
+    expect(homeFinanceSchema.safeParse({ ...finance, spentCents: -1 }).success).toBe(false);
+    expect(homeFinanceSchema.safeParse({ ...finance, budgetCents: -1 }).success).toBe(false);
+    expect(homeFinanceSchema.safeParse({ ...finance, upcoming: undefined }).success).toBe(false);
+  });
+
+  it('as metas do cartão usam a lista de metas com o teto', () => {
+    expect(homeGoalsSchema.parse({ items: [goal] })).toMatchObject({ items: [{ id: ID }] });
+    expect(homeGoalsSchema.safeParse({ items: [] }).success).toBe(true);
+    expect(
+      homeGoalsSchema.safeParse({ items: Array.from({ length: LIMITS.goals + 1 }, () => goal) })
+        .success,
+    ).toBe(false);
+    expect(homeGoalsSchema.safeParse({}).success).toBe(false);
   });
 });
 
