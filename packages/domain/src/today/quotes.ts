@@ -6,34 +6,14 @@ export interface BuiltInQuote {
 
 export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
   {
-    text: 'Ao vencedor, as batatas!',
-    author: 'Machado de Assis',
-    source: 'Quincas Borba, 1891',
-  },
-  {
     text: 'A vida é uma ópera, e uma grande ópera.',
     author: 'Machado de Assis',
-    source: 'Memórias Póstumas de Brás Cubas, 1881',
-  },
-  {
-    text: 'Não tive filhos, não transmiti a nenhuma criatura o legado da nossa miséria.',
-    author: 'Machado de Assis',
-    source: 'Memórias Póstumas de Brás Cubas, 1881',
-  },
-  {
-    text: 'Marcela amou-me durante quinze meses e onze contos de réis.',
-    author: 'Machado de Assis',
-    source: 'Memórias Póstumas de Brás Cubas, 1881',
+    source: 'Dom Casmurro, 1899',
   },
   {
     text: 'O meu fim evidente era atar as duas pontas da vida, e restaurar na velhice a adolescência.',
     author: 'Machado de Assis',
     source: 'Dom Casmurro, 1899',
-  },
-  {
-    text: 'A vida sem luta é um mar morto no centro do organismo universal.',
-    author: 'Machado de Assis',
-    source: 'Memórias Póstumas de Brás Cubas, 1881',
   },
   {
     text: 'Tudo vale a pena se a alma não é pequena.',
@@ -56,6 +36,16 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Mensagem, 1934',
   },
   {
+    text: 'Deus ao mar o perigo e o abismo deu, mas nele é que espelhou o céu.',
+    author: 'Fernando Pessoa',
+    source: 'Mensagem, 1934',
+  },
+  {
+    text: 'O mito é o nada que é tudo.',
+    author: 'Fernando Pessoa',
+    source: 'Mensagem, 1934',
+  },
+  {
     text: 'O poeta é um fingidor. Finge tão completamente que chega a fingir que é dor a dor que deveras sente.',
     author: 'Fernando Pessoa',
     source: 'Autopsicografia, 1932',
@@ -66,12 +56,12 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Ode Marítima, 1915',
   },
   {
-    text: 'Não sou nada. Nunca serei nada. Não posso querer ser nada.',
+    text: 'Para ser grande, sê inteiro: nada teu exagera ou exclui.',
     author: 'Fernando Pessoa',
-    source: 'Tabacaria, 1928',
+    source: 'Odes, 1946',
   },
   {
-    text: 'Para ser grande, sê inteiro: nada teu exagera ou exclui.',
+    text: 'Vem sentar-te comigo, Lídia, à beira do rio.',
     author: 'Fernando Pessoa',
     source: 'Odes, 1946',
   },
@@ -81,14 +71,24 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Poemas de Alberto Caeiro, 1946',
   },
   {
-    text: 'Vem sentar-te comigo, Lídia, à beira do rio.',
+    text: 'O amor é uma companhia. Já não sei andar só pelos caminhos.',
     author: 'Fernando Pessoa',
-    source: 'Odes, 1946',
+    source: 'Poemas de Alberto Caeiro, 1946',
   },
   {
-    text: 'Pensar em Deus é desobedecer a Deus.',
+    text: 'Há metafísica bastante em não pensar em nada.',
     author: 'Fernando Pessoa',
-    source: 'Odes, 1946',
+    source: 'Poemas de Alberto Caeiro, 1946',
+  },
+  {
+    text: 'Sou um guardador de rebanhos. O rebanho é os meus pensamentos.',
+    author: 'Fernando Pessoa',
+    source: 'Poemas de Alberto Caeiro, 1946',
+  },
+  {
+    text: 'O meu olhar é nítido como um girassol.',
+    author: 'Fernando Pessoa',
+    source: 'Poemas de Alberto Caeiro, 1946',
   },
   {
     text: 'As armas e os barões assinalados, que da Ocidental praia Lusitana...',
@@ -101,12 +101,22 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Os Lusíadas, 1572',
   },
   {
-    text: 'Ó glória de mandar, ó vã cobiça...',
+    text: 'Cantando espalharei por toda a parte, se a tanto me ajudar o engenho e arte.',
     author: 'Luís de Camões',
     source: 'Os Lusíadas, 1572',
   },
   {
-    text: 'No mar tanta tormenta, e tanto dano, tantas vezes a morte apercebida!',
+    text: 'Esta é a ditosa pátria minha amada.',
+    author: 'Luís de Camões',
+    source: 'Os Lusíadas, 1572',
+  },
+  {
+    text: 'E também as memórias gloriosas daqueles Reis que foram dilatando a Fé, o Império, e as terras viciosas.',
+    author: 'Luís de Camões',
+    source: 'Os Lusíadas, 1572',
+  },
+  {
+    text: 'Ó glória de mandar, ó vã cobiça...',
     author: 'Luís de Camões',
     source: 'Os Lusíadas, 1572',
   },
@@ -126,17 +136,17 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Rimas, 1595',
   },
   {
-    text: 'Alma minha gentil, que te partiste tão cedo desta vida descontente.',
-    author: 'Luís de Camões',
-    source: 'Rimas, 1595',
-  },
-  {
     text: 'Busque Amor novas artes, novo engenho, para matar-me, e novas esquivanças.',
     author: 'Luís de Camões',
     source: 'Rimas, 1595',
   },
   {
-    text: 'Erros meus, má fortuna, amor ardente em minha perdição se conjuraram.',
+    text: 'Transforma-se o amador na cousa amada, por virtude do muito imaginar.',
+    author: 'Luís de Camões',
+    source: 'Rimas, 1595',
+  },
+  {
+    text: 'Eu cantarei de amor tão docemente, por uns termos em si tão concertados.',
     author: 'Luís de Camões',
     source: 'Rimas, 1595',
   },
@@ -146,7 +156,12 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Rimas, 1595',
   },
   {
-    text: 'Transforma-se o amador na cousa amada, por virtude do muito imaginar.',
+    text: 'Alma minha gentil, que te partiste tão cedo desta vida descontente.',
+    author: 'Luís de Camões',
+    source: 'Rimas, 1595',
+  },
+  {
+    text: 'Erros meus, má fortuna, amor ardente em minha perdição se conjuraram.',
     author: 'Luís de Camões',
     source: 'Rimas, 1595',
   },
@@ -161,6 +176,11 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Poesias, 1888',
   },
   {
+    text: 'Criança! não verás nenhum país como este!',
+    author: 'Olavo Bilac',
+    source: 'Poesias, 1888',
+  },
+  {
     text: 'Longe do estéril turbilhão da rua, beneditino, escreve!',
     author: 'Olavo Bilac',
     source: 'Poesias, 1888',
@@ -169,6 +189,11 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     text: 'Olha estas velhas árvores, mais belas do que as árvores novas, mais amigas.',
     author: 'Olavo Bilac',
     source: 'Poesias, 1888',
+  },
+  {
+    text: 'Salve, lindo pendão da esperança, salve, símbolo augusto da paz!',
+    author: 'Olavo Bilac',
+    source: 'Hino à Bandeira, 1906',
   },
   {
     text: 'Vozes veladas, veludosas vozes, volúpias dos violões, vozes veladas.',
@@ -181,22 +206,7 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Broquéis, 1893',
   },
   {
-    text: 'Eu, filho do carbono e do amoníaco, monstro de escuridão e rutilância.',
-    author: 'Augusto dos Anjos',
-    source: 'Eu, 1912',
-  },
-  {
-    text: 'Vês! Ninguém assistiu ao formidável enterro de tua última quimera.',
-    author: 'Augusto dos Anjos',
-    source: 'Eu, 1912',
-  },
-  {
     text: 'Ser poeta é ser mais alto, é ser maior do que os homens! Morder como quem beija!',
-    author: 'Florbela Espanca',
-    source: 'Livro de Mágoas, 1919',
-  },
-  {
-    text: 'Eu sou a que no mundo anda perdida, eu sou a que na vida não tem norte.',
     author: 'Florbela Espanca',
     source: 'Livro de Mágoas, 1919',
   },
@@ -216,16 +226,6 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Espumas Flutuantes, 1870',
   },
   {
-    text: 'Senhor Deus dos desgraçados! Dizei-me vós, Senhor Deus!',
-    author: 'Castro Alves',
-    source: 'Os Escravos, 1883',
-  },
-  {
-    text: "Existe um povo que a bandeira empresta p'ra cobrir tanta infâmia e covardia.",
-    author: 'Castro Alves',
-    source: 'Os Escravos, 1883',
-  },
-  {
     text: 'Minha terra tem palmeiras, onde canta o Sabiá.',
     author: 'Gonçalves Dias',
     source: 'Primeiros Cantos, 1846',
@@ -236,19 +236,14 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Últimos Cantos, 1851',
   },
   {
-    text: 'Meu canto de morte, guerreiros, ouvi: sou filho das selvas, nas selvas cresci.',
-    author: 'Gonçalves Dias',
-    source: 'Últimos Cantos, 1851',
-  },
-  {
     text: 'Oh! que saudades que tenho da aurora da minha vida, da minha infância querida que os anos não trazem mais!',
     author: 'Casimiro de Abreu',
     source: 'As Primaveras, 1859',
   },
   {
-    text: 'Se eu morresse amanhã, viria ao menos fechar meus olhos minha triste irmã.',
-    author: 'Álvares de Azevedo',
-    source: 'Lira dos Vinte Anos, 1853',
+    text: 'Vai-se a primeira pomba despertada...',
+    author: 'Raimundo Correia',
+    source: 'Sinfonias, 1883',
   },
   {
     text: 'Vais encontrar o mundo, disse-me meu pai, à porta do Ateneu.',
@@ -261,11 +256,6 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Os Sertões, 1902',
   },
   {
-    text: 'E naquela terra encharcada e fumegante, naquela umidade quente e lodosa, começou a minhocar, a esfervilhar, a crescer, um mundo, uma coisa viva.',
-    author: 'Aluísio Azevedo',
-    source: 'O Cortiço, 1890',
-  },
-  {
     text: 'Eu, Marília, não sou algum vaqueiro, que viva de guardar alheio gado.',
     author: 'Tomás Antônio Gonzaga',
     source: 'Marília de Dirceu, 1792',
@@ -274,11 +264,6 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     text: 'Minha bela Marília, tudo passa; a sorte deste mundo é mal segura.',
     author: 'Tomás Antônio Gonzaga',
     source: 'Marília de Dirceu, 1792',
-  },
-  {
-    text: 'Vai-se a primeira pomba despertada...',
-    author: 'Raimundo Correia',
-    source: 'Sinfonias, 1883',
   },
   {
     text: 'Pescador da barca bela, onde vais pescar com ela, tão louçã, tão gentil?',
@@ -296,13 +281,28 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Manifesto Pau-Brasil, 1924',
   },
   {
-    text: 'Só me interessa o que não é meu. Lei do homem. Lei do antropófago.',
-    author: 'Oswald de Andrade',
-    source: 'Manifesto Antropófago, 1928',
-  },
-  {
     text: 'São Paulo! comoção de minha vida...',
     author: 'Mário de Andrade',
     source: 'Pauliceia Desvairada, 1922',
+  },
+  {
+    text: 'Verdes mares bravios de minha terra natal, onde canta a jandaia nas frondes da carnaúba.',
+    author: 'José de Alencar',
+    source: 'Iracema, 1865',
+  },
+  {
+    text: 'Há anos raiou no céu fluminense uma nova estrela.',
+    author: 'José de Alencar',
+    source: 'Senhora, 1875',
+  },
+  {
+    text: 'Menina e moça me levaram de casa de minha mãe para muito longe.',
+    author: 'Bernardim Ribeiro',
+    source: 'Menina e Moça, 1554',
+  },
+  {
+    text: 'Era no tempo do rei.',
+    author: 'Manuel Antônio de Almeida',
+    source: 'Memórias de um Sargento de Milícias, 1852',
   },
 ]);

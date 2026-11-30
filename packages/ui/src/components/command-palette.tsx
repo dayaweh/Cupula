@@ -21,6 +21,7 @@ export interface CommandPaletteGroup {
   id: string;
   heading: string;
   items: readonly CommandPaletteItem[];
+  pinLast?: boolean;
 }
 
 const paletteVariants = cva(
@@ -67,7 +68,8 @@ function scoreItem(item: CommandPaletteItem, search: string): number {
 
 function rankGroups(groups: readonly CommandPaletteGroup[], search: string): CommandPaletteGroup[] {
   if (normalize(search).length === 0) return [...groups];
-  return groups
+  const ranked = groups
+    .filter((group) => group.pinLast !== true)
     .map((group) => {
       const scored = group.items
         .map((item) => ({ item, score: scoreItem(item, search) }))
@@ -78,6 +80,8 @@ function rankGroups(groups: readonly CommandPaletteGroup[], search: string): Com
     .filter((entry) => entry.scored.length > 0)
     .sort((a, b) => b.best - a.best)
     .map(({ group, scored }) => ({ ...group, items: scored.map((entry) => entry.item) }));
+  const pinned = groups.filter((group) => group.pinLast === true);
+  return [...ranked, ...pinned];
 }
 
 export function CommandPalette({

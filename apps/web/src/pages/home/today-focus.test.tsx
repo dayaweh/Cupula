@@ -49,7 +49,7 @@ describe('cartão do foco da semana', () => {
     expect(within(card).getByText('Semana 46')).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: 'Ver o foco em Tarefas' })).toHaveAttribute(
       'href',
-      '/tarefas?foco=1',
+      '/projetos/tarefas?foco=1',
     );
   });
 

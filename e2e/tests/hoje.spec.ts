@@ -733,7 +733,8 @@ test.describe('Início, diário, revisão, Meu ano, busca e importação', () =>
     await expect(card).toContainText(`Semana ${String(isoWeekOf(currentWeek))}`);
     await expect(card.getByRole('link', { name: 'Ver o foco em Tarefas' })).toBeVisible();
 
-    await page.goto('/projetos/tarefas?foco=1');
+    await card.getByRole('link', { name: 'Ver o foco em Tarefas' }).click();
+    await expect(page).toHaveURL(/\/projetos\/tarefas\?foco=1$/u);
     const filter = page.getByRole('checkbox', { name: 'Foco da semana' });
     await expect(filter).toBeChecked();
     await expect(page.getByRole('region', { name: 'Tarefas por projeto' })).toContainText(

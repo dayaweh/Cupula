@@ -157,7 +157,7 @@ export function TodayFocus() {
       }
       footer={
         <Link
-          to="/tarefas?foco=1"
+          to="/projetos/tarefas?foco=1"
           className="inline-flex min-h-11 items-center gap-1 rounded-sm text-sm font-medium text-action-ink underline decoration-line-strong underline-offset-4 hover:decoration-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           {t('home.focus.seeAll')}

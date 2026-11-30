@@ -669,9 +669,8 @@ function defineFlows(viewport: Viewport): void {
       const birthdays = page.getByRole('region', { name: 'Aniversários' });
       const birthdayItem = birthdays.getByRole('article', { name: contactName });
       await expect(birthdayItem).toBeVisible();
-      await expect(
-        birthdayItem.getByText(`${birthDayOfMonth}/${birthMonth}`, { exact: true }),
-      ).toBeVisible();
+      const birthdayLabel = `${birthDayOfMonth.padStart(2, '0')}/${birthMonth.padStart(2, '0')}`;
+      await expect(birthdayItem.getByText(birthdayLabel, { exact: true })).toBeVisible();
       await expect(birthdayItem.getByText('Faltam 3 dias')).toBeVisible();
 
       await page.goto(`/calendario?view=agenda&data=${birthdayDay}`);

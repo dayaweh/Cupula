@@ -98,6 +98,47 @@ describe('paleta: diário, revisão, Meu ano e busca em tudo (2.11)', () => {
     expect(router.state.location.search).toBe('?q=cer%C3%A2mica');
   });
 
+  it('com texto que casa um comando, o Enter abre o comando e não a busca', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('config');
+    const settings = await screen.findByRole('option', { name: /^Configurações$/ });
+    const searchAll = await screen.findByRole('option', { name: /^Buscar em tudo$/ });
+    expect(screen.getAllByRole('option').at(-1)).toBe(searchAll);
+    expect(screen.getAllByRole('option')[0]).toBe(settings);
+
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/configuracoes');
+      },
+      { timeout: 10_000 },
+    );
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('com texto sem resultado, o Enter abre a busca com o texto', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('zzzqqq');
+    const searchAll = await screen.findByRole('option', { name: /^Buscar em tudo$/ });
+    expect(screen.getAllByRole('option')).toEqual([searchAll]);
+
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/busca');
+    });
+    expect(router.state.location.search).toBe('?q=zzzqqq');
+  });
+
   it('"Buscar em tudo" não aparece com o campo vazio', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

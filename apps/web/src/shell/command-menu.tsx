@@ -270,12 +270,12 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
             {
               id: 'search-all',
               heading: t('command.searchAllGroup'),
+              pinLast: true,
               items: [
                 {
                   id: 'search-all',
                   label: t('command.searchAll'),
                   icon: <Search aria-hidden="true" />,
-                  keywords: [searchText],
                   onSelect: go(`/busca?q=${encodeURIComponent(searchText)}`),
                 },
               ],
