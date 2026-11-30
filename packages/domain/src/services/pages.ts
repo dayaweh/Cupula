@@ -32,6 +32,7 @@ import {
   financeTransactions,
   goals,
   habits,
+  journalDays,
   newId,
   noteTemplates,
   pageContents,
@@ -43,10 +44,12 @@ import {
   scoped,
   softDelete,
   restore as restoreRow,
+  specialPages,
   tagNameKey,
   tasks,
   touch,
   travelTrips,
+  weeklyReviews,
 } from '@cupula/db';
 import type {
   CalendarEvent,
@@ -59,12 +62,19 @@ import type {
 import type { Core } from '../core.ts';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '../errors.ts';
+import {
+  ConflictError,
+  DomainError,
+  IntegrityError,
+  NotFoundError,
+  ValidationError,
+} from '../errors.ts';
+import { assertRole } from '../projects/roles.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { travelRoleOf } from '../travel/access.ts';
 import { toEventSummary } from './events-occurrences.ts';
-import { resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
+import { cupolaRoleOf, resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 import { createPageLinksService } from './page-links.ts';
 import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
@@ -79,6 +89,15 @@ import { toReminder } from './reminders.ts';
 import { toTaskSummary } from './tasks.ts';
 
 const MAX_PAGES_PER_USER = 20_000;
+
+export const SPECIAL_PAGE_PERSONAL_MESSAGE = 'Diário e revisões são sempre pessoais.';
+
+export class SpecialPagePersonalError extends DomainError {
+  readonly code = 'special_page_personal';
+  constructor() {
+    super(SPECIAL_PAGE_PERSONAL_MESSAGE);
+  }
+}
 
 export const PAGE_MOVE_TYPE = 'page_move';
 export const PAGE_TRASH_TYPE = 'page_trash';
@@ -892,6 +911,14 @@ export type PageCreateServiceInput = Omit<PageCreateInput, 'doc'> & {
   readonly doc?: unknown;
 };
 
+export type PageUpdateServiceInput = PageUpdateInput & {
+  readonly cupolaId?: string | null;
+};
+
+export type PageMoveServiceInput = PageMoveInput & {
+  readonly cupolaId?: string | null;
+};
+
 export interface PagesService {
   list(ctx: Ctx, query: PageListQuery): PageList;
   listFavorites(ctx: Ctx, query: PageCursorQuery): PageList;
@@ -900,8 +927,8 @@ export interface PagesService {
   listTrash(ctx: Ctx, query: PageCursorQuery): PageList;
   get(ctx: Ctx, id: string): PageDetail;
   create(ctx: Ctx, input: PageCreateServiceInput): PageDetail;
-  update(ctx: Ctx, id: string, input: PageUpdateInput): PageSummary;
-  move(ctx: Ctx, id: string, input: PageMoveInput): PageSummary;
+  update(ctx: Ctx, id: string, input: PageUpdateServiceInput): PageSummary;
+  move(ctx: Ctx, id: string, input: PageMoveServiceInput): PageSummary;
   trash(ctx: Ctx, id: string): { trashed: number };
   restore(ctx: Ctx, id: string): PageDetail;
   saveContent(ctx: Ctx, id: string, input: PageContentSaveInput): PageContentResult;
@@ -927,6 +954,45 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
   function summaryOf(row: PageRow): PageSummary {
     const counts = childCounts(db, row.userId, [row.id]);
     return toSummary(row, counts.get(row.id) ?? 0);
+  }
+
+  function isSpecialPage(ctx: Ctx, pageId: string): boolean {
+    const mother = db
+      .select({ id: specialPages.id })
+      .from(specialPages)
+      .where(and(scoped(specialPages, ctx.userId), eq(specialPages.pageId, pageId)))
+      .get();
+    if (mother !== undefined) {
+      return true;
+    }
+    const journal = db
+      .select({ id: journalDays.id })
+      .from(journalDays)
+      .where(and(scoped(journalDays, ctx.userId), eq(journalDays.pageId, pageId)))
+      .get();
+    if (journal !== undefined) {
+      return true;
+    }
+    const review = db
+      .select({ id: weeklyReviews.id })
+      .from(weeklyReviews)
+      .where(and(scoped(weeklyReviews, ctx.userId), eq(weeklyReviews.pageId, pageId)))
+      .get();
+    return review !== undefined;
+  }
+
+  function assertScopeChangeAllowed(ctx: Ctx, pageId: string, cupolaId: string | null): void {
+    if (isSpecialPage(ctx, pageId)) {
+      throw new SpecialPagePersonalError();
+    }
+    if (cupolaId === null) {
+      return;
+    }
+    const role = cupolaRoleOf(db, cupolaId, ctx.userId);
+    if (role === null) {
+      throw new NotFoundError('Cúpula não encontrada.');
+    }
+    assertRole(role, 'editor');
   }
 
   function initialDoc(ctx: Ctx, input: PageCreateServiceInput): EditorDoc {
@@ -1211,6 +1277,10 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     update(ctx, id, input) {
       const access = resolveLivePageAccess(db, ctx.userId, id, 'write');
       const dataOwnerId = access.dataOwnerId;
+      const scopeChanging = input.cupolaId !== undefined && input.cupolaId !== access.cupolaId;
+      if (scopeChanging) {
+        assertScopeChangeAllowed(ctx, id, input.cupolaId ?? null);
+      }
       return core.mutate(
         ctx,
         {
@@ -1245,6 +1315,12 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
               ...(input.coverColor === undefined ? {} : { coverColor: input.coverColor }),
               ...(input.isFavorite === undefined ? {} : { isFavorite: input.isFavorite }),
               ...(input.isPinned === undefined ? {} : { isPinned: input.isPinned }),
+              ...(input.cupolaId === undefined
+                ? {}
+                : {
+                    cupolaId: input.cupolaId,
+                    ...(input.cupolaId === null ? {} : { parentId: null }),
+                  }),
               ...touch(ctx.now()),
             })
             .where(eq(pages.id, id))
@@ -1283,6 +1359,22 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           const access = resolveLivePageAccess(db, ctx.userId, id, 'write');
           if (access.cupolaId !== null) {
             throw new ConflictError(CUPOLA_NOTE_MOVE_MESSAGE);
+          }
+          if (input.cupolaId !== undefined && input.cupolaId !== access.cupolaId) {
+            assertScopeChangeAllowed(ctx, id, input.cupolaId);
+            const changedAt = ctx.now();
+            db.update(pages)
+              .set({
+                cupolaId: input.cupolaId,
+                parentId: null,
+                position: 0,
+                inboxedAt: null,
+                ...touch(changedAt),
+              })
+              .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
+              .run();
+            reindexSiblings(db, ctx.userId, access.page.parentId, changedAt);
+            return summaryOf(findLive(db, ctx.userId, id));
           }
           const dataOwnerId = access.dataOwnerId;
           const row = access.page;
