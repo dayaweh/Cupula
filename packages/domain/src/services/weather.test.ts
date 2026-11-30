@@ -295,6 +295,23 @@ describe('clima: busca de cidade com fila e cache (2.13 e 6.3)', () => {
     expect(fixture.waits).toEqual([]);
   });
 
+  it('pedidos simultâneos saem em série, um por segundo', async () => {
+    await Promise.all([
+      fixture.weather.searchPlaces(fixture.ctx, 'Lisboa'),
+      fixture.weather.searchPlaces(fixture.ctx, 'Porto'),
+      fixture.weather.searchPlaces(fixture.ctx, 'Roma'),
+    ]);
+    expect(fixture.fake.geocodeCalls.map((call) => call.name)).toEqual(['Lisboa', 'Porto', 'Roma']);
+    expect(fixture.waits).toEqual([1_000, 1_000]);
+  });
+
+  it('o cache não passa pela fila nem espera', async () => {
+    await fixture.weather.searchPlaces(fixture.ctx, 'Lisboa');
+    await fixture.weather.searchPlaces(fixture.ctx, 'Lisboa');
+    expect(fixture.fake.geocodeCalls).toHaveLength(1);
+    expect(fixture.waits).toEqual([]);
+  });
+
   it('guarda no máximo 50 buscas por usuário e despeja a mais antiga', async () => {
     for (let index = 0; index < 500; index += 1) {
       await fixture.weather.searchPlaces(fixture.ctx, `lugar ${index}`);

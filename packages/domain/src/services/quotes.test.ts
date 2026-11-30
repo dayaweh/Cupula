@@ -131,6 +131,24 @@ describe('frases próprias: CRUD e teto (2.14 e 6.7)', () => {
     expect(fixture.quotes.list(fixture.ctx).items.map((item) => item.position)).toEqual([0, 1, 2]);
   });
 
+  it('reordenar é atômico: uma falha no meio deixa a ordem anterior inteira', () => {
+    const first = fixture.quotes.create(fixture.ctx, { text: 'Primeira' });
+    const second = fixture.quotes.create(fixture.ctx, { text: 'Segunda' });
+    const third = fixture.quotes.create(fixture.ctx, { text: 'Terceira' });
+    fixture.handle.sqlite
+      .prepare(
+        `CREATE TRIGGER fx3_falha BEFORE UPDATE ON quotes WHEN NEW.id = '${second.id}' BEGIN SELECT RAISE(ABORT, 'falha'); END;`,
+      )
+      .run();
+
+    expect(() =>
+      fixture.quotes.reorder(fixture.ctx, { ids: [third.id, first.id, second.id] }),
+    ).toThrow();
+
+    expect(texts()).toEqual(['Primeira', 'Segunda', 'Terceira']);
+    expect(fixture.quotes.list(fixture.ctx).items.map((item) => item.position)).toEqual([0, 1, 2]);
+  });
+
   it('recusa a frase 501 com o teto de 500', () => {
     for (let index = 0; index < LIMITS.quotes; index += 1) {
       fixture.quotes.create(fixture.ctx, { text: `Frase ${String(index)}` });

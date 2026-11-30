@@ -20,7 +20,7 @@ import { addDays, dayStartMs, formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { dreamRoleOf } from '../dreams/access.ts';
-import { DomainError, IntegrityError, ValidationError } from '../errors.ts';
+import { DomainError, IntegrityError, ValidationError, isUniqueViolation } from '../errors.ts';
 import { journalStarSnapshot } from '../entities.ts';
 import { travelRoleOf } from '../travel/access.ts';
 import { journalTitle } from '../today/journal-title.ts';
@@ -101,18 +101,23 @@ export function createJournalService(core: Core, deps: JournalServiceDeps): Jour
       return existing;
     }
     const now = ctx.now();
-    const id = newId();
-    db.insert(journalDays)
-      .values({
-        id,
-        userId: ctx.userId,
-        createdAt: now,
-        updatedAt: now,
-        day,
-        starred: false,
-      })
-      .run();
-    const created = db.select().from(journalDays).where(eq(journalDays.id, id)).get();
+    try {
+      db.insert(journalDays)
+        .values({
+          id: newId(),
+          userId: ctx.userId,
+          createdAt: now,
+          updatedAt: now,
+          day,
+          starred: false,
+        })
+        .run();
+    } catch (error) {
+      if (!isUniqueViolation(error)) {
+        throw error;
+      }
+    }
+    const created = liveRow(ctx.userId, day);
     if (created === undefined) {
       throw new IntegrityError('O registro do diário não foi criado.');
     }
@@ -132,36 +137,45 @@ export function createJournalService(core: Core, deps: JournalServiceDeps): Jour
     open(ctx, day) {
       parseDay(day);
       assertNotFuture(ctx, day);
-      const row = ensureRow(ctx, day);
-      const linked = alivePage(ctx.userId, row.pageId);
-      if (linked !== null) {
+      return core.transaction(() => {
+        const row = ensureRow(ctx, day);
+        const linked = alivePage(ctx.userId, row.pageId);
+        if (linked !== null) {
+          clearJournalDailyReminder(core, ctx, day);
+          return { pageId: linked, day };
+        }
+        const mother = specialPages.ensure(ctx, 'journal');
+        const page = deps.pages.create(ctx, {
+          title: journalTitle(day),
+          parentId: mother.pageId,
+          templateRef: 'b.journal',
+        });
+        const latest = liveRow(ctx.userId, day);
+        const winner = latest === undefined ? null : alivePage(ctx.userId, latest.pageId);
+        if (winner !== null && winner !== page.id) {
+          deps.pages.trash(ctx, page.id);
+          clearJournalDailyReminder(core, ctx, day);
+          return { pageId: winner, day };
+        }
+        db.update(journalDays)
+          .set({ pageId: page.id, updatedAt: ctx.now() })
+          .where(and(eq(journalDays.userId, ctx.userId), eq(journalDays.id, row.id)))
+          .run();
+        core.mutate(
+          ctx,
+          {
+            action: 'create',
+            entityType: 'journal_open',
+            entityId: page.id,
+            summary: 'Diário aberto',
+            undoable: false,
+            snapshot: () => null,
+          },
+          () => undefined,
+        );
         clearJournalDailyReminder(core, ctx, day);
-        return { pageId: linked, day };
-      }
-      const mother = specialPages.ensure(ctx, 'journal');
-      const page = deps.pages.create(ctx, {
-        title: journalTitle(day),
-        parentId: mother.pageId,
-        templateRef: 'b.journal',
+        return { pageId: page.id, day };
       });
-      db.update(journalDays)
-        .set({ pageId: page.id, updatedAt: ctx.now() })
-        .where(and(eq(journalDays.userId, ctx.userId), eq(journalDays.id, row.id)))
-        .run();
-      core.mutate(
-        ctx,
-        {
-          action: 'create',
-          entityType: 'journal_open',
-          entityId: page.id,
-          summary: 'Diário aberto',
-          undoable: false,
-          snapshot: () => null,
-        },
-        () => undefined,
-      );
-      clearJournalDailyReminder(core, ctx, day);
-      return { pageId: page.id, day };
     },
 
     get(ctx, day) {
@@ -209,12 +223,20 @@ export function createJournalService(core: Core, deps: JournalServiceDeps): Jour
         throw new ValidationError(parsed.error.issues[0]?.message ?? 'Mês inválido.');
       }
       const rows = db
-        .select()
+        .select({ row: journalDays, alivePageId: pagesTable.id })
         .from(journalDays)
+        .leftJoin(
+          pagesTable,
+          and(
+            eq(pagesTable.id, journalDays.pageId),
+            eq(pagesTable.userId, ctx.userId),
+            isNull(pagesTable.deletedAt),
+          ),
+        )
         .where(and(scoped(journalDays, ctx.userId), like(journalDays.day, `${month}-%`)))
         .orderBy(asc(journalDays.day))
         .all();
-      return { items: rows.map((row) => toJournalDay(row, alivePage(ctx.userId, row.pageId))) };
+      return { items: rows.map((row) => toJournalDay(row.row, row.alivePageId)) };
     },
     summary(ctx, day) {
       parseDay(day);

@@ -300,22 +300,76 @@ describe('6.7-1: membro de cúpula não lê diário nem revisão', () => {
   });
 });
 
-describe('6.7-2: nota de diário, de revisão e página-mãe não vão para cúpula', () => {
-  it('PATCH /pages/:id com cupolaId responde 400 nas três e a nota continua pessoal', async () => {
+describe('6.7-2: nota de diário, de revisão e página-mãe não vão para cúpula pelo vínculo de projeto', () => {
+  it('POST e PATCH /projects com pageId respondem 400 special_page_personal e a nota continua pessoal', async () => {
     harness = await openHarness();
     const scene = await sharedScene();
     const targets = [scene.journalPageId, scene.reviewPageId, scene.motherPageId];
     for (const pageId of targets) {
-      const response = await call(current().app, `${API}/pages/${pageId}`, {
-        method: 'PATCH',
+      const response = await call(current().app, `${API}/projects`, {
+        method: 'POST',
         cookie: current().cookie,
-        json: { cupolaId: scene.cupolaId },
+        json: { cupolaId: scene.cupolaId, name: 'Reforma', pageId },
       });
       expect(response.status).toBe(400);
+      expect((await readError(response)).code).toBe('special_page_personal');
       const page = await readJson(
         await call(current().app, `${API}/pages/${pageId}`, { cookie: current().cookie }),
       );
       expect(page.cupolaId).toBeNull();
+    }
+
+    const project = await readJson(
+      await call(current().app, `${API}/projects`, {
+        method: 'POST',
+        cookie: current().cookie,
+        json: { cupolaId: scene.cupolaId, name: 'Pintura' },
+      }),
+    );
+    const patched = await call(current().app, `${API}/projects/${text(project.id)}`, {
+      method: 'PATCH',
+      cookie: current().cookie,
+      json: { baseRevision: project.revision, pageId: scene.journalPageId },
+    });
+    expect(patched.status).toBe(400);
+    expect((await readError(patched)).code).toBe('special_page_personal');
+    const journal = await readJson(
+      await call(current().app, `${API}/pages/${scene.journalPageId}`, {
+        cookie: current().cookie,
+      }),
+    );
+    expect(journal.cupolaId).toBeNull();
+  });
+});
+
+describe('A1: o vínculo de projeto não leva diário nem revisão para a cúpula', () => {
+  it('a nota especial recusada continua legível só pelo dono, nunca pelos membros da cúpula', async () => {
+    harness = await openHarness();
+    const scene = await sharedScene();
+    for (const pageId of [scene.journalPageId, scene.reviewPageId]) {
+      const refused = await call(current().app, `${API}/projects`, {
+        method: 'POST',
+        cookie: current().cookie,
+        json: { cupolaId: scene.cupolaId, name: 'Reforma', pageId },
+      });
+      expect(refused.status).toBe(400);
+      expect((await readError(refused)).code).toBe('special_page_personal');
+    }
+
+    const journal = await call(current().app, `${API}/pages/${scene.journalPageId}`, {
+      cookie: current().cookie,
+    });
+    expect(journal.status).toBe(200);
+    expect(await journal.text()).toContain('Diário: 15 de janeiro de 2027');
+
+    for (const member of [scene.editor, scene.viewer, scene.outsider]) {
+      for (const pageId of [scene.journalPageId, scene.reviewPageId]) {
+        const response = await call(current().app, `${API}/pages/${pageId}`, {
+          cookie: member.cookie,
+        });
+        expect(response.status).toBe(404);
+        expect(await response.text()).not.toContain('Segredo do mar');
+      }
     }
   });
 });

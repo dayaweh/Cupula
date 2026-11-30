@@ -34,8 +34,10 @@ import type { HabitsService } from './habits.ts';
 import { createJournalService } from './journal.ts';
 import type { JournalService } from './journal.ts';
 import { createPagesService } from './pages.ts';
+import { createSettingsService } from './settings.ts';
 import type { PagesService } from './pages.ts';
 import { createTaskFocusService } from './task-focus.ts';
+import { FocusLimitError } from './task-focus.ts';
 import type { TaskFocusService } from './task-focus.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
@@ -211,6 +213,77 @@ describe('resumo da semana (2.6)', () => {
     expect(summary.focusLeft).toEqual([]);
   });
 
+  it('conta marcações só de hábitos vivos, o mesmo conjunto do denominador', () => {
+    at('2027-01-15', '10:00');
+    const live = habits.create(ctx, {
+      title: 'Ler',
+      kind: 'check',
+      frequency: 'daily',
+      startDay: '2027-01-11',
+    });
+    const dead = habits.create(ctx, {
+      title: 'Correr',
+      kind: 'check',
+      frequency: 'daily',
+      startDay: '2027-01-11',
+    });
+    habits.setLog(ctx, live.id, '2027-01-15', 1);
+    habits.setLog(ctx, dead.id, '2027-01-12', 1);
+    habits.setLog(ctx, dead.id, '2027-01-13', 1);
+    habits.setLog(ctx, dead.id, '2027-01-14', 1);
+    habits.remove(ctx, dead.id);
+
+    const summary = weekly.summary(ctx, '2027-01-11');
+
+    expect(summary.numbers.habitMarks).toBe(1);
+    expect(summary.numbers.habitExpected).toBe(7);
+  });
+
+  it('conta como atrasada a tarefa aberta no fim da semana mesmo concluída depois', () => {
+    at('2027-01-12', '10:00');
+    const late = tasks.create(ctx, { title: 'Pagar aluguel', dueDate: '2027-01-13' });
+    const inTime = tasks.create(ctx, { title: 'Ligar para o banco', dueDate: '2027-01-13' });
+    at('2027-01-15', '10:00');
+    tasks.complete(ctx, inTime.id, { baseRevision: inTime.revision });
+    at('2027-01-20', '10:00');
+    tasks.complete(ctx, late.id, { baseRevision: late.revision });
+
+    const summary = weekly.summary(ctx, '2027-01-11');
+
+    expect(summary.numbers.tasksOverdue).toBe(1);
+  });
+
+  it('não conta evento de calendário invisível nem de fonte escondida', () => {
+    at('2027-01-15', '10:00');
+    const startAt = zonedDateTimeToInstant('2027-01-16', '15:00', TZ);
+    const hiddenCalendar = createCalendarsService(core).create(ctx, {
+      name: 'Particular',
+      palette: 'violet',
+    });
+    createCalendarsService(core).update(ctx, hiddenCalendar.id, { isVisible: false });
+    events.create(ctx, {
+      calendarId,
+      title: 'Dentista',
+      allDay: false,
+      startAt,
+      endAt: startAt + 60 * 60_000,
+      timeZone: TZ,
+    });
+    events.create(ctx, {
+      calendarId: hiddenCalendar.id,
+      title: 'Segredo',
+      allDay: false,
+      startAt,
+      endAt: startAt + 60 * 60_000,
+      timeZone: TZ,
+    });
+
+    expect(weekly.summary(ctx, '2027-01-11').numbers.events).toBe(1);
+
+    createSettingsService(core).patch(ctx, { calendar: { hiddenSources: ['events'] } });
+    expect(weekly.summary(ctx, '2027-01-11').numbers.events).toBe(0);
+  });
+
   it('soma o gasto da semana e do mês, o orçamento e as maiores despesas', () => {
     at('2027-01-15', '10:00');
     const accountId = account();
@@ -292,6 +365,38 @@ describe('resumo da semana (2.6)', () => {
     const summary = weekly.summary(ctx, '2027-01-11');
 
     expect(summary.goals).toEqual([{ id: goal.id, title: 'Ler dez livros', percent: 40 }]);
+  });
+
+  it('depois de apagar uma meta com check-in, o resumo e a conclusão continuam funcionando', () => {
+    at('2027-01-15', '10:00');
+    const kept = goals.create(ctx, {
+      title: 'Ler dez livros',
+      kind: 'numeric',
+      startValue: 0,
+      targetValue: 10,
+      startDay: '2027-01-01',
+    });
+    const removed = goals.create(ctx, {
+      title: 'Correr dez quilômetros',
+      kind: 'numeric',
+      startValue: 0,
+      targetValue: 10,
+      startDay: '2027-01-01',
+    });
+    goals.addCheckin(ctx, kept.id, { day: '2027-01-13', value: 4 });
+    goals.addCheckin(ctx, removed.id, { day: '2027-01-14', value: 6 });
+    goals.remove(ctx, removed.id);
+    at('2027-01-17', '20:00');
+
+    const summary = weekly.summary(ctx, '2027-01-11');
+    expect(summary.goals).toEqual([{ id: kept.id, title: 'Ler dez livros', percent: 40 }]);
+
+    const review = weekly.complete(ctx, '2027-01-11', {
+      answers: {},
+      keepFocus: [],
+      newFocus: [],
+    });
+    expect(review.status).toBe('done');
   });
 
   it('lista os sonhos realizados na semana', () => {
@@ -447,6 +552,46 @@ describe('concluir a revisão (2.6)', () => {
     expect(focus.list(ctx, '2027-01-11').count).toBe(2);
   });
 
+  it('concluir a revisão preserva o foco que já existia na semana seguinte', () => {
+    at('2027-01-17', '19:00');
+    const early = tasks.create(ctx, { title: 'Já marcada' });
+    focus.mark(ctx, early.id, '2027-01-18');
+    const kept = tasks.create(ctx, { title: 'Manter' });
+    focus.mark(ctx, kept.id, '2027-01-11');
+    const fresh = tasks.create(ctx, { title: 'Nova' });
+
+    weekly.complete(ctx, '2027-01-11', {
+      answers: {},
+      keepFocus: [kept.id],
+      newFocus: [fresh.id],
+    });
+
+    expect(
+      focus
+        .list(ctx, '2027-01-18')
+        .items.map((item) => item.title)
+        .sort(),
+    ).toEqual(['Já marcada', 'Manter', 'Nova']);
+  });
+
+  it('a união do foco com a semana seguinte respeita o teto de 50', () => {
+    at('2027-01-17', '19:00');
+    for (let index = 0; index < 50; index += 1) {
+      const existing = tasks.create(ctx, { title: `Já ${String(index)}` });
+      focus.mark(ctx, existing.id, '2027-01-18');
+    }
+    const fresh = tasks.create(ctx, { title: 'Nova' });
+
+    expect(() =>
+      weekly.complete(ctx, '2027-01-11', {
+        answers: {},
+        keepFocus: [],
+        newFocus: [fresh.id],
+      }),
+    ).toThrow(FocusLimitError);
+    expect(focus.list(ctx, '2027-01-18').count).toBe(50);
+  });
+
   it('desfazer a revisão reverte o foco aplicado', () => {
     at('2027-01-17', '19:00');
     const task = tasks.create(ctx, { title: 'Manter' });
@@ -530,6 +675,26 @@ describe('pular a revisão (2.6)', () => {
 
     expect(() => weekly.get(ctx, '2027-01-11')).toThrow();
     expect(weekly.pending(ctx)).toEqual({ weekStart: '2027-01-11' });
+  });
+
+  it('recusa pular uma semana já concluída e a nota continua a mesma', () => {
+    at('2027-01-17', '19:00');
+    const done = weekly.complete(ctx, '2027-01-11', {
+      answers: { highlight: 'A viagem de trem.' },
+      keepFocus: [],
+      newFocus: [],
+    });
+
+    expect(() => weekly.skip(ctx, '2027-01-11')).toThrow(
+      expect.objectContaining({ code: 'conflict' }),
+    );
+    expect(weekly.get(ctx, '2027-01-11')).toMatchObject({
+      status: 'done',
+      pageId: done.pageId,
+    });
+    expect(pages.listTrash(ctx, { limit: 10 }).items.map((item) => item.id)).not.toContain(
+      done.pageId,
+    );
   });
 
   it('semana pulada pode ser feita depois e vira done', () => {

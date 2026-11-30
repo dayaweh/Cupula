@@ -23,7 +23,7 @@ export class UnknownTableError extends Error {
 
 export class DreamImportError extends Error {
   constructor() {
-    super('A exportaÃƒÂ§ÃƒÂ£o tem um sonho invÃƒÂ¡lido.');
+    super('A exportação tem um sonho inválido.');
     this.name = 'DreamImportError';
   }
 }
@@ -424,7 +424,7 @@ function toSqlValue(cell: unknown): SqlValue {
   if (cell === null || typeof cell === 'string' || typeof cell === 'number') {
     return cell;
   }
-  throw new Error('Tipo de valor nÃƒÂ£o suportado na exportaÃƒÂ§ÃƒÂ£o');
+  throw new Error('Tipo de valor não suportado na exportação');
 }
 
 export function dumpTable(handle: DatabaseHandle, table: string): TableRow[] {

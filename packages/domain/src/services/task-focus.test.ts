@@ -186,17 +186,4 @@ describe('foco da semana (2.7)', () => {
     expect(focus.list(maria, WEEK).items.map((item) => item.id)).toEqual([task.id]);
     expect(focus.list(ctx, WEEK).items.map((item) => item.id)).toEqual([task.id]);
   });
-
-  it('carryOver leva o foco para a semana seguinte', () => {
-    const first = tasks.create(ctx, { title: 'Enviar proposta' });
-    const second = tasks.create(ctx, { title: 'Ligar para o banco' });
-    focus.mark(ctx, first.id, WEEK);
-    focus.mark(ctx, second.id, WEEK);
-
-    const next = focus.carryOver(ctx, WEEK, [first.id]);
-
-    expect(next.items.map((item) => item.id)).toEqual([first.id]);
-    expect(next.items[0]?.weekStart).toBe('2027-01-18');
-    expect(focus.list(ctx, WEEK).count).toBe(2);
-  });
 });

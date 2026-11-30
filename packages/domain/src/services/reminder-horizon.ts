@@ -79,7 +79,7 @@ import { dreamRoleOf } from '../dreams/access.ts';
 import { effectiveRange } from '../travel/dates.ts';
 import { statusOf } from '../travel/status.ts';
 import type { JobHandler } from '../scheduler.ts';
-import { weekStartOf } from '../today/week.ts';
+import { pendingWeek } from '../today/week.ts';
 import { listExceptionRowsForEvents } from './events-occurrences.ts';
 import { loadLastContactDays } from './last-contact.ts';
 import { toHabit } from './habits.ts';
@@ -1657,7 +1657,7 @@ function collectWeeklyReviewReminders(
     if (weekdayOfDay(day) !== config.weekday) {
       continue;
     }
-    const weekStart = weekStartOf(day);
+    const weekStart = pendingWeek(day);
     if (!config.enabled) {
       scanned.add(`weekly_review:${weekStart}`);
       continue;

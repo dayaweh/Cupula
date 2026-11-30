@@ -33,6 +33,7 @@ import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
 import { createProjectsService } from './projects.ts';
 import type { ProjectsService } from './projects.ts';
+import { SpecialPagePersonalError } from './pages.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
@@ -532,6 +533,49 @@ describe('nota ligada: vincular e desvincular (9.2 item 5)', () => {
       deletedAt: trashedAt,
       myRole: 'viewer',
     });
+  });
+
+  it('recusa criar o projeto com a nota do diário e a nota continua pessoal', () => {
+    const space = casa();
+    env.clock.advance(
+      zonedDateTimeToInstant('2027-01-15', '10:00', DEFAULT_TIME_ZONE) - env.clock.now(),
+    );
+    const opened = env.vault.services.journal.open(ctx, '2027-01-15');
+
+    expect(() =>
+      projects.create(ctx, { cupolaId: space.id, name: 'Reforma', pageId: opened.pageId }),
+    ).toThrow(SpecialPagePersonalError);
+    expect(pageRow(opened.pageId).cupolaId).toBeNull();
+    expect(env.vault.services.journal.get(ctx, '2027-01-15').pageId).toBe(opened.pageId);
+  });
+
+  it('recusa ligar a nota da revisão a um projeto existente', () => {
+    const space = casa();
+    const project = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
+    env.clock.advance(
+      zonedDateTimeToInstant('2027-01-17', '20:00', DEFAULT_TIME_ZONE) - env.clock.now(),
+    );
+    const review = env.vault.services.weeklyReviews.complete(ctx, '2027-01-11', {
+      answers: { highlight: 'Um domingo de sol' },
+      keepFocus: [],
+      newFocus: [],
+    });
+
+    expect(() =>
+      projects.update(ctx, project.id, project.revision, { pageId: review.pageId }),
+    ).toThrow(SpecialPagePersonalError);
+    expect(review.pageId).not.toBeNull();
+    expect(pageRow(review.pageId ?? '').cupolaId).toBeNull();
+  });
+
+  it('recusa ligar a página-mãe da coleção a um projeto', () => {
+    const space = casa();
+    const mother = env.vault.services.specialPages.ensure(ctx, 'journal');
+
+    expect(() =>
+      projects.create(ctx, { cupolaId: space.id, name: 'Reforma', pageId: mother.pageId }),
+    ).toThrow(SpecialPagePersonalError);
+    expect(pageRow(mother.pageId).cupolaId).toBeNull();
   });
 
   it('o desfazer do vínculo devolve a página a pessoal', () => {
@@ -1208,7 +1252,8 @@ describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
   function pendingKeysOf(who: Ctx): string[] {
     return reminders
       .list(who, { status: 'pending', limit: 100 })
-      .items.map((item) => `${item.entityType ?? ''}:${item.entityId ?? ''}`)
+      .items.filter((item) => item.entityType?.startsWith('project') === true)
+      .map((item) => `${item.entityType ?? ''}:${item.entityId ?? ''}`)
       .sort();
   }
 

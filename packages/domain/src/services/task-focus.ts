@@ -4,7 +4,7 @@ import { LIMITS } from '@cupula/contracts';
 import type { Focus, FocusList } from '@cupula/contracts';
 import { cupolaMembers, newId, projects, scoped, taskFocus, tasks, touch } from '@cupula/db';
 import type { CupulaDatabase, Task } from '@cupula/db';
-import { addDays, parseDay } from '../calendar-time.ts';
+import { parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { DomainError, NotFoundError, ValidationError } from '../errors.ts';
@@ -30,7 +30,6 @@ export interface TaskFocusService {
   list(ctx: Ctx, weekStart: string): FocusList;
   mark(ctx: Ctx, taskId: string, weekStart: string): Focus;
   unmark(ctx: Ctx, taskId: string, weekStart: string): void;
-  carryOver(ctx: Ctx, weekStart: string, taskIds: readonly string[]): FocusList;
 }
 
 const MISSING_TASK_MESSAGE = 'Tarefa não encontrada.';
@@ -86,25 +85,17 @@ export interface FocusWeekInput {
 export function applyFocusWeek(core: Core, ctx: Ctx, input: FocusWeekInput): void {
   const { db } = core;
   const desired = [...new Set(input.taskIds)];
-  if (desired.length > LIMITS.focusPerWeek) {
-    throw new FocusLimitError();
-  }
   const existing = db
     .select()
     .from(taskFocus)
     .where(and(scoped(taskFocus, ctx.userId), eq(taskFocus.weekStart, input.weekStart)))
     .orderBy(asc(taskFocus.createdAt), asc(taskFocus.id))
     .all();
-  const keep = new Set(desired);
-  const now = ctx.now();
-  for (const row of existing) {
-    if (!keep.has(row.taskId)) {
-      db.update(taskFocus)
-        .set({ deletedAt: now, updatedAt: now })
-        .where(and(eq(taskFocus.userId, ctx.userId), eq(taskFocus.id, row.id)))
-        .run();
-    }
+  const union = new Set([...existing.map((row) => row.taskId), ...desired]);
+  if (union.size > LIMITS.focusPerWeek) {
+    throw new FocusLimitError();
   }
+  const now = ctx.now();
   const present = new Set(existing.map((row) => row.taskId));
   for (const taskId of desired) {
     const task = readableTaskOrThrow(db, ctx.userId, taskId);
@@ -255,42 +246,6 @@ export function createTaskFocusService(core: Core): TaskFocusService {
             .run();
         },
       );
-    },
-
-    carryOver(ctx, weekStart, taskIds) {
-      assertWeekStart(weekStart);
-      const nextWeek = addDays(weekStart, 7);
-      const wanted = db
-        .select()
-        .from(taskFocus)
-        .where(
-          and(
-            scoped(taskFocus, ctx.userId),
-            eq(taskFocus.weekStart, weekStart),
-            taskIds.length === 0 ? undefined : inArray(taskFocus.taskId, [...new Set(taskIds)]),
-          ),
-        )
-        .orderBy(asc(taskFocus.createdAt), asc(taskFocus.id))
-        .all();
-      for (const row of wanted) {
-        const task = findReadableTask(ctx, row.taskId);
-        if (task.status !== 'open') {
-          continue;
-        }
-        core.mutate(
-          ctx,
-          {
-            action: 'create',
-            entityType: 'task_focus',
-            entityId: newId(),
-            summary: 'Foco da semana mantido',
-          },
-          () => {
-            ensureRow(ctx, row.taskId, nextWeek);
-          },
-        );
-      }
-      return read(ctx, nextWeek);
     },
   };
 }

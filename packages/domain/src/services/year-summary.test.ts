@@ -738,7 +738,7 @@ describe('hábitos (2.8)', () => {
 });
 
 describe('destaques (2.8)', () => {
-  it('junta o destaque das revisões feitas com os dias com estrela, por data', () => {
+  it('junta o destaque das revisões feitas com os dias com estrela e destaque não vazio, por data', () => {
     insertReview({
       weekStart: '2026-03-02',
       highlight: 'Viagem em família',
@@ -755,13 +755,13 @@ describe('destaques (2.8)', () => {
     });
     insertJournalDay({ day: '2026-05-01', starred: true });
     insertJournalDay({ day: '2026-05-02', highlight: 'Sem estrela' });
+    insertJournalDay({ day: '2026-05-03', starred: true, highlight: '   ' });
 
     const summary = service.read(ctx, 2026);
 
     expect(summary.highlights).toEqual([
       { day: '2026-01-10', text: 'Primeiro mergulho' },
       { day: '2026-03-02', text: 'Viagem em família' },
-      { day: '2026-05-01', text: '' },
     ]);
   });
 });

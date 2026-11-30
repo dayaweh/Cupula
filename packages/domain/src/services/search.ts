@@ -13,7 +13,6 @@ import {
   dreams,
   eventExceptions,
   events,
-  journalDays,
   newId,
   people,
   projectMemberAreas,
@@ -22,11 +21,10 @@ import {
   scoped,
   searchIndex,
   searchRecents,
-  specialPages,
+  tasks,
   travelPlaces,
   travelReservations,
   travelTrips,
-  weeklyReviews,
 } from '@cupula/db';
 import type { CupulaDatabase, EventException as EventExceptionRow } from '@cupula/db';
 import { addDays, dayStartMs, formatDay, weekdayOfDay } from '../calendar-time.ts';
@@ -38,6 +36,7 @@ import type { SeriesException, SeriesInput } from '../recurrence.ts';
 import { travelRoleOf } from '../travel/access.ts';
 import { boardRoleOf, dreamRoleOf } from '../dreams/access.ts';
 import { cupolaRoleOf, resolveLivePageAccess } from './page-access.ts';
+import { specialPageKindOf } from './special-page-guard.ts';
 import { userTimeZone } from './settings.ts';
 
 export interface SearchService {
@@ -354,6 +353,15 @@ export function createSearchService(core: Core): SearchService {
         .get();
       return row?.cupolaId ?? null;
     }
+    if (entityType === 'task') {
+      const row = db
+        .select({ cupolaId: projects.cupolaId })
+        .from(tasks)
+        .innerJoin(projects, eq(projects.id, tasks.projectId))
+        .where(eq(tasks.id, entityId))
+        .get();
+      return row?.cupolaId ?? null;
+    }
     if (entityType === 'travel_reservation' && tripId !== null) {
       const row = db
         .select({ cupolaId: travelTrips.cupolaId })
@@ -384,31 +392,7 @@ export function createSearchService(core: Core): SearchService {
     if (entityType !== 'page') {
       return null;
     }
-    const day = db
-      .select({ id: journalDays.id })
-      .from(journalDays)
-      .where(and(scoped(journalDays, ctx.userId), eq(journalDays.pageId, entityId)))
-      .get();
-    if (day !== undefined) {
-      return 'journal';
-    }
-    const mother = db
-      .select({ kind: specialPages.kind })
-      .from(specialPages)
-      .where(and(scoped(specialPages, ctx.userId), eq(specialPages.pageId, entityId)))
-      .get();
-    if (mother !== undefined) {
-      return mother.kind === 'journal' ? 'journal' : 'review';
-    }
-    const review = db
-      .select({ id: weeklyReviews.id })
-      .from(weeklyReviews)
-      .where(and(scoped(weeklyReviews, ctx.userId), eq(weeklyReviews.pageId, entityId)))
-      .get();
-    if (review !== undefined) {
-      return 'review';
-    }
-    return null;
+    return specialPageKindOf(db, ctx.userId, entityId);
   }
 
   return {

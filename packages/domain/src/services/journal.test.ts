@@ -244,6 +244,67 @@ describe('abrir o dia (2.3)', () => {
     expect(pages.list(ctx, { limit: 100, parentId: motherId ?? undefined }).items).toHaveLength(1);
   });
 
+  it('dois open simultâneos do mesmo dia devolvem a mesma nota', async () => {
+    const [first, second] = await Promise.all([
+      Promise.resolve().then(() => journal.open(ctx, '2026-11-10')),
+      Promise.resolve().then(() => journal.open(ctx, '2026-11-10')),
+    ]);
+
+    expect(second.pageId).toBe(first.pageId);
+    expect(
+      pages.list(ctx, { limit: 100, parentId: pages.get(ctx, first.pageId).parentId ?? undefined })
+        .items,
+    ).toHaveLength(1);
+  });
+
+  it('se outra abertura grava a nota no meio, a perdedora devolve a vencedora e não deixa nota viva', () => {
+    let inner: { pageId: string; day: string } | undefined;
+    let fired = false;
+    const racyPages: PagesService = {
+      ...pages,
+      create: (who, input) => {
+        if (!fired && input.templateRef === 'b.journal') {
+          fired = true;
+          inner = journal.open(who, '2026-11-10');
+        }
+        return pages.create(who, input);
+      },
+    };
+    const racy = createJournalService(core, { pages: racyPages, agenda });
+
+    const outer = racy.open(ctx, '2026-11-10');
+
+    expect(fired).toBe(true);
+    expect(inner).toBeDefined();
+    expect(outer.pageId).toBe(inner?.pageId);
+    const motherId = pages.get(ctx, outer.pageId).parentId ?? undefined;
+    expect(pages.list(ctx, { limit: 100, parentId: motherId }).items).toHaveLength(1);
+  });
+
+  it('duas aberturas concorrentes criam uma única coleção "Diário"', () => {
+    let fired = false;
+    const racyPages: PagesService = {
+      ...pages,
+      create: (who, input) => {
+        if (!fired && input.title === 'Diário' && input.parentId === undefined) {
+          fired = true;
+          journal.open(who, '2026-11-11');
+        }
+        return pages.create(who, input);
+      },
+    };
+    const racy = createJournalService(core, { pages: racyPages, agenda });
+
+    const ten = racy.open(ctx, '2026-11-10');
+    const eleven = journal.open(ctx, '2026-11-11');
+
+    expect(fired).toBe(true);
+    expect(pages.get(ctx, ten.pageId).parentId).toBe(pages.get(ctx, eleven.pageId).parentId);
+    expect(
+      pages.list(ctx, { limit: 100 }).items.filter((item) => item.title === 'Diário'),
+    ).toHaveLength(1);
+  });
+
   it('cada dia tem a sua nota', () => {
     const ten = journal.open(ctx, '2026-11-10');
     const eleven = journal.open(ctx, '2026-11-11');

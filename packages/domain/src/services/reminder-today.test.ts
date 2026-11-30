@@ -183,6 +183,21 @@ describe('lembrete da revisão (2.12)', () => {
     expect(pendingOf('weekly_review').map((item) => item.entityId)).not.toContain('2027-01-11');
   });
 
+  it('na segunda-feira aponta para a semana pendente que acabou, não para a que começa', () => {
+    at('2027-01-18', '10:00');
+    settings.patch(ctx, {
+      review: { reminder: { enabled: true, weekday: 1, time: '18:00' } },
+    });
+
+    refreshReminderHorizon(core, ctx);
+
+    const pending = pendingOf('weekly_review');
+    const first = pending.find(
+      (item) => item.dueAt === zonedDateTimeToInstant('2027-01-18', '18:00', TZ),
+    );
+    expect(first).toMatchObject({ entityId: '2027-01-11' });
+  });
+
   it('depois do horário do domingo, aquele domingo não ganha lembrete', () => {
     at('2027-01-17', '19:00');
 

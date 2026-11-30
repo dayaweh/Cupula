@@ -630,6 +630,8 @@ export function createYearSummaryService(
             eq(journalDays.userId, ctx.userId),
             isNull(journalDays.deletedAt),
             eq(journalDays.starred, true),
+            isNotNull(journalDays.highlight),
+            sql`trim(${journalDays.highlight}) <> ''`,
             gte(journalDays.day, from),
             lte(journalDays.day, to),
           ),

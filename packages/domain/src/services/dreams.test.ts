@@ -38,6 +38,7 @@ import type { DreamImagesService } from './dream-images.ts';
 import { createGoalsService } from './goals.ts';
 import { refreshReminderHorizon } from './reminder-horizon.ts';
 import { createRemindersService } from './reminders.ts';
+import { createSettingsService } from './settings.ts';
 import { createProjectsService } from './projects.ts';
 import { createFakeImageSearchClient } from '../test-support/dreams-fake-openverse.ts';
 
@@ -995,6 +996,9 @@ describe('correções da revisão: escopo, tetos, nota e cursor', () => {
         revision: 1,
       })
       .run();
+    createSettingsService(fixture.core).patch(fixture.ctx, {
+      review: { reminder: { enabled: false, weekday: 0, time: '18:00' } },
+    });
     refreshReminderHorizon(fixture.core, fixture.ctx);
     const reminders = createRemindersService(fixture.core);
     expect(reminders.list(fixture.ctx, { limit: 100 }).items.map((row) => row.entityType)).toEqual([

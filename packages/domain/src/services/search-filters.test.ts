@@ -96,6 +96,23 @@ describe('busca: filtros', () => {
     expect(ids('agenda', { scope: cupola.id })).toEqual([shared.id]);
   });
 
+  it('tarefa de projeto de cúpula segue o escopo do projeto', () => {
+    const cupola = services.cupolas.create(ctx, { name: 'Casa' });
+    const project = services.projects.create(ctx, {
+      cupolaId: cupola.id,
+      name: 'Reforma',
+    });
+    const task = services.tasks.create(ctx, {
+      title: 'Comprar tinta',
+      projectId: project.id,
+    });
+    const personal = services.tasks.create(ctx, { title: 'Comprar pão' });
+
+    expect(ids('comprar')).toEqual(expect.arrayContaining([task.id, personal.id]));
+    expect(ids('comprar', { scope: 'personal' })).toEqual([personal.id]);
+    expect(ids('comprar', { scope: cupola.id })).toEqual([task.id]);
+  });
+
   it('escopo de cúpula alheia devolve resultado vazio', async () => {
     const otherId = newId();
     const now = env.clock.now();

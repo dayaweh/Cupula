@@ -1179,6 +1179,13 @@ describe('exportação genérica', () => {
     expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
+  it('mantém em UTF-8 as mensagens de erro da exportação', () => {
+    expect(new DreamImportError().message).toBe('A exportação tem um sonho inválido.');
+    expect(() => loadTable(target, 'tags', [{ id: true as unknown as string }])).toThrow(
+      'Tipo de valor não suportado na exportação',
+    );
+  });
+
   it('recusa lista fechada, dia irreal, par de arquivos e geometria na importação', () => {
     const now = 1_700_000_000_000;
     const userId = insertUser(target, 'Alvo');

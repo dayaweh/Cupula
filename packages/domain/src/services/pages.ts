@@ -32,7 +32,6 @@ import {
   financeTransactions,
   goals,
   habits,
-  journalDays,
   newId,
   noteTemplates,
   pageContents,
@@ -44,12 +43,10 @@ import {
   scoped,
   softDelete,
   restore as restoreRow,
-  specialPages,
   tagNameKey,
   tasks,
   touch,
   travelTrips,
-  weeklyReviews,
 } from '@cupula/db';
 import type {
   CalendarEvent,
@@ -62,13 +59,7 @@ import type {
 import type { Core } from '../core.ts';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import {
-  ConflictError,
-  DomainError,
-  IntegrityError,
-  NotFoundError,
-  ValidationError,
-} from '../errors.ts';
+import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '../errors.ts';
 import { assertRole } from '../projects/roles.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
@@ -76,6 +67,7 @@ import { travelRoleOf } from '../travel/access.ts';
 import { toEventSummary } from './events-occurrences.ts';
 import { cupolaRoleOf, resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 import { createPageLinksService } from './page-links.ts';
+import { assertPageIsNotSpecial } from './special-page-guard.ts';
 import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
 import {
@@ -90,14 +82,7 @@ import { toTaskSummary } from './tasks.ts';
 
 const MAX_PAGES_PER_USER = 20_000;
 
-export const SPECIAL_PAGE_PERSONAL_MESSAGE = 'Diário e revisões são sempre pessoais.';
-
-export class SpecialPagePersonalError extends DomainError {
-  readonly code = 'special_page_personal';
-  constructor() {
-    super(SPECIAL_PAGE_PERSONAL_MESSAGE);
-  }
-}
+export { SPECIAL_PAGE_PERSONAL_MESSAGE, SpecialPagePersonalError } from './special-page-guard.ts';
 
 export const PAGE_MOVE_TYPE = 'page_move';
 export const PAGE_TRASH_TYPE = 'page_trash';
@@ -956,35 +941,8 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     return toSummary(row, counts.get(row.id) ?? 0);
   }
 
-  function isSpecialPage(ctx: Ctx, pageId: string): boolean {
-    const mother = db
-      .select({ id: specialPages.id })
-      .from(specialPages)
-      .where(and(scoped(specialPages, ctx.userId), eq(specialPages.pageId, pageId)))
-      .get();
-    if (mother !== undefined) {
-      return true;
-    }
-    const journal = db
-      .select({ id: journalDays.id })
-      .from(journalDays)
-      .where(and(scoped(journalDays, ctx.userId), eq(journalDays.pageId, pageId)))
-      .get();
-    if (journal !== undefined) {
-      return true;
-    }
-    const review = db
-      .select({ id: weeklyReviews.id })
-      .from(weeklyReviews)
-      .where(and(scoped(weeklyReviews, ctx.userId), eq(weeklyReviews.pageId, pageId)))
-      .get();
-    return review !== undefined;
-  }
-
   function assertScopeChangeAllowed(ctx: Ctx, pageId: string, cupolaId: string | null): void {
-    if (isSpecialPage(ctx, pageId)) {
-      throw new SpecialPagePersonalError();
-    }
+    assertPageIsNotSpecial(db, ctx.userId, pageId);
     if (cupolaId === null) {
       return;
     }

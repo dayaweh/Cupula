@@ -14,6 +14,7 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { refreshReminderHorizon } from './reminder-horizon.ts';
 import { createRemindersService } from './reminders.ts';
+import { createSettingsService } from './settings.ts';
 import {
   createFakeImageSearchClient,
   FAKE_OPENVERSE_PNG,
@@ -830,6 +831,12 @@ describe('DreamLinksService: alvo apagado não conta no impacto nem no levar de 
 });
 
 describe('DreamLinksService: a pendência do sino some na hora', () => {
+  beforeEach(() => {
+    createSettingsService(fixture.core).patch(fixture.ctx, {
+      review: { reminder: { enabled: false, weekday: 0, time: '18:00' } },
+    });
+  });
+
   function prepareFulfilledLink() {
     const dream = fixture.dreams.create(fixture.ctx, { title: 'Casa' });
     const goal = fixture.goals.create(fixture.ctx, { title: 'Meta', kind: 'boolean' });

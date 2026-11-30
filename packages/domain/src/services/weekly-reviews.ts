@@ -1,5 +1,21 @@
-import { and, asc, desc, eq, gt, gte, isNotNull, isNull, like, lt, lte, ne, or } from 'drizzle-orm';
 import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  lte,
+  ne,
+  or,
+} from 'drizzle-orm';
+import {
+  calendars,
   dreams,
   events,
   financeBudgets,
@@ -28,7 +44,7 @@ import type {
 import { addDays, dayStartMs, formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { DomainError, IntegrityError, NotFoundError } from '../errors.ts';
+import { ConflictError, DomainError, IntegrityError, NotFoundError } from '../errors.ts';
 import { reviewCompleteSnapshot, reviewSkipSnapshot } from '../entities.ts';
 import { monthFromIndex, monthIndex, monthOfDay } from '../finance/months.ts';
 import { toHabit } from './habits.ts';
@@ -145,13 +161,13 @@ export function createWeeklyReviewsService(
       .all();
     const tasksDone = new Set(completions.map((row) => row.taskId)).size;
 
-    const overdue = db
+    const overdueDue = db
       .select({ id: tasks.id })
       .from(tasks)
       .where(
         and(
           scoped(tasks, ctx.userId),
-          eq(tasks.status, 'open'),
+          ne(tasks.status, 'cancelled'),
           or(
             and(isNotNull(tasks.dueDate), lt(tasks.dueDate, nextDay)),
             and(isNotNull(tasks.dueAt), lt(tasks.dueAt, endMs)),
@@ -159,17 +175,38 @@ export function createWeeklyReviewsService(
         ),
       )
       .all();
-    const tasksOverdue = overdue.length;
+    const overdueIds = overdueDue.map((row) => row.id);
+    const finishedInTime =
+      overdueIds.length === 0
+        ? new Set<string>()
+        : new Set(
+            db
+              .select({ taskId: taskCompletions.taskId })
+              .from(taskCompletions)
+              .where(
+                and(
+                  scoped(taskCompletions, ctx.userId),
+                  inArray(taskCompletions.taskId, overdueIds),
+                  lt(taskCompletions.completedAt, endMs),
+                ),
+              )
+              .all()
+              .map((row) => row.taskId),
+          );
+    const tasksOverdue = overdueIds.filter((id) => !finishedInTime.has(id)).length;
 
     const logRows = db
       .select({ id: habitLogs.id })
       .from(habitLogs)
+      .innerJoin(habits, eq(habits.id, habitLogs.habitId))
       .where(
         and(
           scoped(habitLogs, ctx.userId),
+          scoped(habits, ctx.userId),
           gte(habitLogs.day, start),
           lte(habitLogs.day, end),
           gt(habitLogs.value, 0),
+          or(isNull(habits.archivedAt), gte(habits.archivedAt, startMs)),
         ),
       )
       .all();
@@ -185,19 +222,26 @@ export function createWeeklyReviewsService(
       habitExpected += scheduledDays(habit, start, end, timeZone).length;
     }
 
-    const eventRows = db
-      .select({ id: events.id })
-      .from(events)
-      .where(
-        and(
-          scoped(events, ctx.userId),
-          ne(events.status, 'cancelled'),
-          lt(events.startAt, endMs),
-          gt(events.endAt, startMs),
-        ),
-      )
-      .all();
-    const eventsCount = eventRows.length;
+    const hiddenSources = cachedSettings(core, ctx.userId).calendar.hiddenSources;
+    let eventsCount = 0;
+    if (!hiddenSources.includes('events')) {
+      const eventRows = db
+        .select({ id: events.id })
+        .from(events)
+        .innerJoin(calendars, eq(calendars.id, events.calendarId))
+        .where(
+          and(
+            scoped(events, ctx.userId),
+            scoped(calendars, ctx.userId),
+            eq(calendars.isVisible, true),
+            ne(events.status, 'cancelled'),
+            lt(events.startAt, endMs),
+            gt(events.endAt, startMs),
+          ),
+        )
+        .all();
+      eventsCount = eventRows.length;
+    }
 
     const dayRows = db
       .select({ day: journalDays.day, mood: journalDays.mood })
@@ -336,10 +380,13 @@ export function createWeeklyReviewsService(
       .orderBy(asc(goalCheckins.day), asc(goalCheckins.id))
       .all();
     const unique = [...new Set(ids.map((row) => row.goalId))];
+    const readings = deps.goals.readMany(ctx, unique);
     const items: ReviewSummary['goals'] = [];
     for (const id of unique) {
-      const goal = deps.goals.get(ctx, id);
-      items.push({ id: goal.id, title: goal.title, percent: goal.progress.percent });
+      const goal = readings.get(id);
+      if (goal !== undefined) {
+        items.push({ id: goal.id, title: goal.title, percent: goal.percent });
+      }
     }
     return items;
   }
@@ -662,6 +709,9 @@ export function createWeeklyReviewsService(
         },
         () => {
           const existing = liveRow(ctx.userId, weekStart);
+          if (existing !== undefined && existing.status === 'done') {
+            throw new ConflictError('Esta revisão já foi concluída.');
+          }
           const now = ctx.now();
           if (existing === undefined) {
             db.insert(weeklyReviews)

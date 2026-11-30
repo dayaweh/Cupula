@@ -1465,6 +1465,48 @@ describe('ida e volta das tabelas da fase 10 (B5)', () => {
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it('ignora weather_cache forjado na importação', async () => {
+    const { target } = await exportTodayMutated((data) => {
+      const firstDay = (data.tables['journal_days'] ?? [])[0] as
+        Record<string, unknown> | undefined;
+      const owner = firstDay?.['user_id'];
+      data.tables['weather_cache'] = [
+        {
+          id: newId(),
+          user_id: owner,
+          created_at: 1,
+          updated_at: 1,
+          latitude: -2355,
+          longitude: -4663,
+          payload_json: JSON.stringify({
+            current: { temperatureC: 30, code: 0 },
+            days: [{ day: '2027-01-15', code: 0, minC: 20, maxC: 31 }],
+          }),
+          fetched_at: 1,
+        },
+      ];
+    });
+
+    const targetDir = path.join(tempDir(), 'clima-forjado');
+    await importExport({
+      dataDir: targetDir,
+      exportDir: target.path,
+      password: PASSWORD,
+      now: target.clock.now,
+      testKdf: TEST_KDF,
+    });
+
+    const handle = await rawHandle(targetDir, PASSWORD);
+    try {
+      const row = handle.sqlite.prepare('SELECT count(*) AS n FROM weather_cache').get() as {
+        n: number;
+      };
+      expect(row.n).toBe(0);
+    } finally {
+      handle.close();
+    }
+  });
+
   it('anula a página do diário que não veio e avisa', async () => {
     const { target, fixture } = await exportTodayMutated((data) => {
       const row = (data.tables['journal_days'] ?? [])[0] as Record<string, unknown>;

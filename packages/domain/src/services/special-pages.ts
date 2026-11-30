@@ -3,6 +3,7 @@ import { newId, pages as pagesTable, scoped, specialPages, touch } from '@cupula
 import type { SpecialPageKind } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
+import { isUniqueViolation } from '../errors.ts';
 import type { PagesService } from './pages.ts';
 
 const TITLES: Readonly<Record<SpecialPageKind, string>> = {
@@ -47,22 +48,34 @@ export function createSpecialPagesService(core: Core, deps: SpecialPagesDeps): S
       const page = deps.pages.create(ctx, { title: TITLES[kind] });
       const now = ctx.now();
       if (existing === undefined) {
-        db.insert(specialPages)
-          .values({
-            id: newId(),
-            userId: ctx.userId,
-            createdAt: now,
-            updatedAt: now,
-            kind,
-            pageId: page.id,
-          })
-          .run();
-      } else {
-        db.update(specialPages)
-          .set({ pageId: page.id, ...touch(now) })
-          .where(and(eq(specialPages.userId, ctx.userId), eq(specialPages.id, existing.id)))
-          .run();
+        try {
+          db.insert(specialPages)
+            .values({
+              id: newId(),
+              userId: ctx.userId,
+              createdAt: now,
+              updatedAt: now,
+              kind,
+              pageId: page.id,
+            })
+            .run();
+          return { pageId: page.id };
+        } catch (error) {
+          if (!isUniqueViolation(error)) {
+            throw error;
+          }
+          const winner = liveRow(ctx, kind);
+          if (winner === undefined) {
+            throw error;
+          }
+          deps.pages.trash(ctx, page.id);
+          return { pageId: winner.pageId };
+        }
       }
+      db.update(specialPages)
+        .set({ pageId: page.id, ...touch(now) })
+        .where(and(eq(specialPages.userId, ctx.userId), eq(specialPages.id, existing.id)))
+        .run();
       return { pageId: page.id };
     },
   };

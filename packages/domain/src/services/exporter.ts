@@ -21,6 +21,7 @@ export const IMPORT_EXCLUDED_TABLES: readonly string[] = [
   'backups',
   'jobs',
   'search_docs',
+  'weather_cache',
 ];
 
 export const exportDataSchema = z.strictObject({

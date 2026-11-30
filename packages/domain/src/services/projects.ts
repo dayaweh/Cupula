@@ -92,6 +92,7 @@ import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import { createDayBounds } from '../agenda/day-bounds.ts';
 import type { DayBounds } from '../agenda/day-bounds.ts';
 import { resolvePendingLinks } from './page-links.ts';
+import { assertPageIsNotSpecial } from './special-page-guard.ts';
 import { createRemindersService } from './reminders.ts';
 import { toTaskSummary } from './tasks.ts';
 import { dreamRefOf } from './dream-links.ts';
@@ -801,6 +802,7 @@ export function createProjectsService(core: Core): ProjectsService {
     if (page === undefined || page.userId !== ctx.userId) {
       throw new NotFoundError(MISSING_PAGE_MESSAGE);
     }
+    assertPageIsNotSpecial(db, ctx.userId, page.id);
     if (page.deletedAt !== null) {
       throw new ConflictError(PAGE_TRASHED_MESSAGE);
     }

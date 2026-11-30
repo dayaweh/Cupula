@@ -143,15 +143,17 @@ export function createQuotesService(core: Core): QuotesService {
         ...rows.filter((row) => !chosen.has(row.id)).map((row) => row.id),
       ];
       const now = ctx.now();
-      order.forEach((id, position) => {
-        const row = byId.get(id);
-        if (row === undefined || row.position === position) {
-          return;
-        }
-        db.update(quotes)
-          .set({ position, ...touch(now) })
-          .where(and(scoped(quotes, ctx.userId), eq(quotes.id, id)))
-          .run();
+      core.transaction(() => {
+        order.forEach((id, position) => {
+          const row = byId.get(id);
+          if (row === undefined || row.position === position) {
+            return;
+          }
+          db.update(quotes)
+            .set({ position, ...touch(now) })
+            .where(and(scoped(quotes, ctx.userId), eq(quotes.id, id)))
+            .run();
+        });
       });
       return { items: liveRows(ctx).map(toQuote) };
     },

@@ -110,6 +110,26 @@ describe('revisão: pendência', () => {
     expect(pending.status).toBe(204);
     expect(await pending.text()).toBe('');
   });
+  it('pular uma semana já concluída responde 409 conflict e mantém a nota', async () => {
+    harness = await openHarness();
+    const done = await readJson(
+      await call(current().app, `${API}/reviews/${PENDING_WEEK}/complete`, {
+        method: 'POST',
+        cookie: current().cookie,
+        json: { answers: { highlight: 'O mar.' }, keepFocus: [], newFocus: [] },
+      }),
+    );
+    const skipped = await call(current().app, `${API}/reviews/${PENDING_WEEK}/skip`, {
+      method: 'POST',
+      cookie: current().cookie,
+    });
+    expect(skipped.status).toBe(409);
+    expect((await readError(skipped)).code).toBe('conflict');
+    const review = await readJson(
+      await call(current().app, `${API}/reviews/${PENDING_WEEK}`, { cookie: current().cookie }),
+    );
+    expect(review).toMatchObject({ status: 'done', pageId: text(done.pageId) });
+  });
 });
 
 describe('revisão: concluir', () => {

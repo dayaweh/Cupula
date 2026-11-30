@@ -174,7 +174,7 @@ Não entra: texto de PDF na busca; etiquetas de sentimento no humor; diário ou 
 - **`GET /search`** ganha filtros: `lifeAreaId`, `from`/`to` (dias, sobre a data de atualização do item), `scope` (`all` | `personal` | id de cúpula). O filtro de área vale para os tipos que têm área; os outros tipos somem quando a área é pedida. Resultados continuam limitados a `MAX_SEARCH_LIMIT`.
 - **Agrupamento por tipo** é do front (`/busca`), na ordem: notas, tarefas, eventos, projetos, metas, hábitos, pessoas, viagens, sonhos, finanças; cada grupo mostra 5 e "Ver mais" filtra pelo tipo.
 - **Diário e revisões** já são páginas e entram na busca normal; o tipo `page` ganha a marca `special: 'journal' | 'review' | null` no resultado para o ícone. Nunca são de cúpula (abaixo), então outro membro não os encontra.
-- **Recusa de compartilhar**: mover para cúpula (`PATCH /pages/:id` com `cupolaId`) uma nota ligada em `journal_days` ou `weekly_reviews`, ou a página-mãe de `special_pages`, responde 400 ("Diário e revisões são sempre pessoais."). A menção de uma nota de cúpula a uma nota de diário segue a regra atual de páginas pessoais (o outro membro não vê título nem conteúdo).
+- **Recusa de compartilhar**: ligar a um projeto (`POST /projects` e `PATCH /projects/:id` com `pageId`) uma nota de `journal_days` ou `weekly_reviews`, ou a página-mãe de `special_pages`, responde 400 `special_page_personal` ("Diário e revisões são sempre pessoais."). A menção de uma nota de cúpula a uma nota de diário segue a regra atual de páginas pessoais (o outro membro não vê título nem conteúdo).
 - **Buscas recentes** (`search_recents`): grava ao enviar a busca na `/busca` e ao escolher um resultado no Ctrl+K com texto digitado; único por `(user_id, query_key)` com `query_key` normalizado (minúsculas, espaços colapsados, sem acento); guarda as 10 últimas por uso; `GET /search/recents`, `DELETE /search/recents` (limpar tudo) e `DELETE /search/recents/:id`.
 
 ### 2.11 Ctrl+K e atalhos
@@ -187,7 +187,7 @@ Não entra: texto de PDF na busca; etiquetas de sentimento no humor; diário ou 
 
 - Duas fontes novas em `REMINDER_SOURCES`: `journal_daily` e `weekly_review`.
 - **`journal_daily`**: com `settings.journal.reminder.enabled`, uma ocorrência por dia no horário escolhido (padrão 21:00), **só se** o dia ainda não tem nota nem humor; abrir o diário ou marcar o humor limpa a pendência do dia.
-- **`weekly_review`**: com `settings.review.reminder.enabled` (padrão ligado), no dia da semana e hora escolhidos (padrão domingo 18:00), só se a semana corrente não tem linha em `weekly_reviews`; concluir ou pular limpa.
+- **`weekly_review`**: com `settings.review.reminder.enabled` (padrão ligado), no dia da semana e hora escolhidos (padrão domingo 18:00), só se a semana pendente daquele dia não tem linha em `weekly_reviews`; concluir ou pular limpa.
 - Ambos entram no `reminder-horizon` com a mesma janela das outras fontes e respeitam o fuso do usuário.
 
 ### 2.13 Clima
@@ -381,7 +381,7 @@ Todas com `baseColumns()` (id, `user_id`, criação, atualização e `deleted_at
 ### 6.7 Testes de segurança obrigatórios
 
 1. Membro de cúpula (qualquer papel) não lê nota de diário nem de revisão por nenhuma rota (`/pages/:id`, `/search`, backlinks, attached, `/year`, `/life-areas/:id/panel`).
-2. `PATCH /pages/:id` com `cupolaId` em nota de diário, de revisão e página-mãe responde 400.
+2. Ligar a nota de diário, de revisão ou a página-mãe a um projeto (`POST /projects` e `PATCH /projects/:id` com `pageId`) responde 400 `special_page_personal`.
 3. Importação com nota de diário marcada em cúpula é corrigida para pessoal ou recusada.
 4. `journal_days`, `weekly_reviews`, `task_focus`, `search_recents`, `quotes` de outro usuário respondem 404.
 5. `GET /weather` com "Recursos online" desligado não faz requisição (servidor falso conta zero).
