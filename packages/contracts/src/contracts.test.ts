@@ -296,6 +296,8 @@ describe('lembretes', () => {
       'travel_reservation',
       'dream_revisit',
       'dream_realized',
+      'journal_daily',
+      'weekly_review',
     ]);
     expect(reminderSourceSchema.safeParse('project').success).toBe(true);
     expect(reminderSourceSchema.safeParse('project_milestone').success).toBe(false);

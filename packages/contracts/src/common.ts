@@ -235,6 +235,17 @@ export const LIMITS = Object.freeze({
   dreamOpenversePerSecond: 1,
   dreamOpenverseCacheHours: 24,
   dreamUndoSteps: 100,
+
+  focusPerWeek: 50,
+  quotes: 500,
+  quoteText: 500,
+  quoteAuthor: 120,
+  journalHighlight: 280,
+  reviewHighlight: 500,
+  reviewQuestions: 8,
+  reviewQuestion: 120,
+  reviewAnswer: 10_000,
+  searchRecents: 10,
 });
 
 export const WEEKDAY_MIN = 0;
@@ -385,6 +396,14 @@ export const ERROR_CODES = [
   'payload_too_large',
   'integrity_error',
   'internal_error',
+  'journal_future_day',
+  'review_invalid_week',
+  'review_future_week',
+  'special_page_personal',
+  'focus_limit',
+  'focus_task_closed',
+  'online_disabled',
+  'external_unavailable',
   ...GOOGLE_ENVELOPE_ERROR_CODES,
 ] as const;
 export const errorCodeSchema = z.enum(ERROR_CODES);
@@ -403,6 +422,14 @@ export const ERROR_HTTP_STATUS: Readonly<Record<ErrorCode, number>> = Object.fre
   payload_too_large: 413,
   integrity_error: 500,
   internal_error: 500,
+  journal_future_day: 400,
+  review_invalid_week: 400,
+  review_future_week: 400,
+  special_page_personal: 400,
+  focus_limit: 400,
+  focus_task_closed: 400,
+  online_disabled: 503,
+  external_unavailable: 502,
   not_configured: 502,
   insufficient_permissions: 502,
   quota: 502,

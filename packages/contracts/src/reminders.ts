@@ -31,6 +31,8 @@ export const REMINDER_SOURCES = [
   'travel_reservation',
   'dream_revisit',
   'dream_realized',
+  'journal_daily',
+  'weekly_review',
 ] as const;
 export const reminderSourceSchema = z.enum(REMINDER_SOURCES);
 export type ReminderSource = z.infer<typeof reminderSourceSchema>;

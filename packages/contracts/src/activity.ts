@@ -128,6 +128,12 @@ export const ACTIVITY_ENTITY_TYPES = [
   'dream_board_item_delete',
   'dream_board_layout',
   'dream_board_mosaic',
+  'journal_open',
+  'journal_star',
+  'review_complete',
+  'review_skip',
+  'task_focus',
+  'task_unfocus',
 ] as const;
 export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 

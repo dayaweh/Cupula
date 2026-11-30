@@ -4,6 +4,13 @@ import type { AgendaSourceId } from './agenda.ts';
 import { passwordInputSchema } from './auth.ts';
 import { idSchema, LIMITS, timeOfDaySchema, timeZoneSchema } from './common.ts';
 import { dreamRevisitSchema } from './dreams.ts';
+import {
+  DEFAULT_REVIEW_QUESTIONS,
+  homeSettingsSchema,
+  reviewQuestionsSchema,
+  weatherPlaceSchema,
+  type HomeSettings,
+} from './today.ts';
 
 export const THEMES = ['light', 'dark', 'system'] as const;
 export const DENSITIES = ['comfortable', 'compact'] as const;
@@ -65,6 +72,69 @@ export const dreamsSettingsSchema = z.strictObject({
 });
 export type DreamsSettings = z.infer<typeof dreamsSettingsSchema>;
 
+export const journalSettingsSchema = z.strictObject({
+  reminder: z.strictObject({
+    enabled: z.boolean(),
+    time: timeOfDaySchema,
+  }),
+});
+export type JournalSettings = z.infer<typeof journalSettingsSchema>;
+
+const reviewReminderSchema = z.strictObject({
+  enabled: z.boolean(),
+  weekday: weekStartsOnSchema,
+  time: timeOfDaySchema,
+});
+
+export const reviewSettingsSchema = z.strictObject({
+  reminder: reviewReminderSchema,
+  questions: reviewQuestionsSchema,
+});
+export type ReviewSettings = z.infer<typeof reviewSettingsSchema>;
+
+export const quotesSettingsSchema = z.strictObject({
+  builtIn: z.boolean(),
+});
+export type QuotesSettings = z.infer<typeof quotesSettingsSchema>;
+
+export const weatherSettingsSchema = z.strictObject({
+  city: weatherPlaceSchema.nullable(),
+});
+export type WeatherSettings = z.infer<typeof weatherSettingsSchema>;
+
+const DEFAULT_JOURNAL_SETTINGS: JournalSettings = Object.freeze({
+  reminder: Object.freeze({ enabled: false, time: '21:00' }),
+});
+
+const DEFAULT_REVIEW_SETTINGS: ReviewSettings = Object.freeze({
+  reminder: Object.freeze({ enabled: true, weekday: 0, time: '18:00' }),
+  questions: DEFAULT_REVIEW_QUESTIONS,
+});
+
+const DEFAULT_QUOTES_SETTINGS: QuotesSettings = Object.freeze({ builtIn: true });
+
+const DEFAULT_WEATHER_SETTINGS: WeatherSettings = Object.freeze({ city: null });
+
+const DEFAULT_HOME_SETTINGS: HomeSettings = {
+  cards: [
+    { id: 'capture', visible: true },
+    { id: 'journal', visible: true },
+    { id: 'agenda', visible: true },
+    { id: 'tasks', visible: true },
+    { id: 'focus', visible: true },
+    { id: 'habits', visible: true },
+    { id: 'finance', visible: true },
+    { id: 'goals', visible: true },
+    { id: 'projects', visible: true },
+    { id: 'people', visible: true },
+    { id: 'trip', visible: true },
+    { id: 'dream', visible: true },
+    { id: 'weather', visible: true },
+    { id: 'quote', visible: true },
+    { id: 'reminders', visible: true },
+  ],
+};
+
 export const settingsSchema = z.strictObject({
   theme: themeSchema,
   density: densitySchema,
@@ -74,6 +144,11 @@ export const settingsSchema = z.strictObject({
   calendar: calendarSettingsSchema,
   online: onlineSettingsSchema.default({ enabled: true }),
   dreams: dreamsSettingsSchema.default({ revisit: 'off' }),
+  home: homeSettingsSchema.default(DEFAULT_HOME_SETTINGS),
+  journal: journalSettingsSchema.default(DEFAULT_JOURNAL_SETTINGS),
+  review: reviewSettingsSchema.default(DEFAULT_REVIEW_SETTINGS),
+  quotes: quotesSettingsSchema.default(DEFAULT_QUOTES_SETTINGS),
+  weather: weatherSettingsSchema.default(DEFAULT_WEATHER_SETTINGS),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -109,6 +184,17 @@ export const settingsPatchSchema = z.strictObject({
       revisit: dreamRevisitSchema.optional(),
     })
     .optional(),
+  home: homeSettingsSchema.optional(),
+  journal: journalSettingsSchema.optional(),
+  review: z
+    .strictObject({
+      reminder: reviewReminderSchema.optional(),
+      questions: reviewQuestionsSchema.optional(),
+    })
+    .refine((value) => Object.keys(value).length > 0, 'Informe ao menos um campo.')
+    .optional(),
+  quotes: quotesSettingsSchema.optional(),
+  weather: weatherSettingsSchema.optional(),
   password: passwordInputSchema.optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
@@ -128,4 +214,9 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   }),
   online: Object.freeze({ enabled: true }),
   dreams: Object.freeze({ revisit: 'off' }),
+  home: DEFAULT_HOME_SETTINGS,
+  journal: DEFAULT_JOURNAL_SETTINGS,
+  review: DEFAULT_REVIEW_SETTINGS,
+  quotes: DEFAULT_QUOTES_SETTINGS,
+  weather: DEFAULT_WEATHER_SETTINGS,
 });

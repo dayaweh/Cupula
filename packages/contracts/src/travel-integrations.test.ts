@@ -137,7 +137,7 @@ describe('sino — a reserva de viagem (2.3, 5.8)', () => {
     expect(REMINDER_SOURCES).toContain('travel_reservation');
     expect(REMINDER_SOURCES).toContain('dream_revisit');
     expect(REMINDER_SOURCES).toContain('dream_realized');
-    expect(REMINDER_SOURCES).toHaveLength(14);
+    expect(REMINDER_SOURCES).toHaveLength(16);
   });
 });
 
