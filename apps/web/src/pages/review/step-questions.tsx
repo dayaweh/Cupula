@@ -45,6 +45,7 @@ export function StepQuestions({ questions, answers, onChange }: StepQuestionsPro
             <Textarea
               value={value}
               rows={3}
+              maxLength={LIMITS.reviewAnswer}
               aria-label={question.text}
               className="min-h-[78px] resize-y"
               onChange={(event) => {

@@ -32,6 +32,7 @@ import {
   useMoveTask,
   useReopenTask,
   useTask,
+  useTasks,
   useUpdateTask,
 } from '../../api/agenda-hooks.ts';
 import { useCupolas } from '../../api/cupolas-hooks.ts';
@@ -55,6 +56,7 @@ import {
   updateInput,
 } from '../calendar/task-form-values.ts';
 import { todayKey } from '../calendar/task-item.tsx';
+import { weekStartOf } from '../review/week.ts';
 import { TasksFilters, type DueFilter, type StatusKindFilter } from './tasks-filters.tsx';
 import { TasksGroups, groupProjectTasks } from './tasks-groups.tsx';
 import { beforeIdForMove, siblingsOf, type TaskMoveAction } from './tasks-move.ts';
@@ -150,7 +152,11 @@ export function ProjectsTasksPage() {
 
   const flat = items.data?.pages.flatMap((page) => page.items) ?? [];
   const focusIds = new Set((focus.data?.items ?? []).map((item) => item.id));
-  const visible = focusOn ? flat.filter((task) => focusIds.has(task.id)) : flat;
+  const serverFocus = useTasks({ view: 'all', focusWeek: weekStartOf(today) }, focusOn);
+  const serverFocusIds = new Set(
+    serverFocus.data?.pages.flatMap((page) => page.items).map((task) => task.id) ?? [],
+  );
+  const visible = focusOn ? flat.filter((task) => serverFocusIds.has(task.id)) : flat;
   const groups = groupProjectTasks(visible);
   const count = visible.length;
   const hasFilters =

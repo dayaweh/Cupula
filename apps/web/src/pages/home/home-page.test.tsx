@@ -166,6 +166,22 @@ describe('Início personalizável', () => {
     expect(screen.queryByRole('group', { name: 'Cartões da Início' })).not.toBeInTheDocument();
   });
 
+  it('o atalho "Editar Início" dos Ajustes abre o modo de edição e limpa o parâmetro', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/configuracoes/inicio', { api });
+
+    await user.click(await screen.findByRole('link', { name: 'Editar Início' }));
+
+    expect(
+      await screen.findByRole('region', { name: 'Editar Início' }, { timeout: 10_000 }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
+    expect(router.state.location.search).toBe('');
+  });
+
   it('a grade é de três colunas no computador e uma no celular, com a captura ocupando a linha toda', async () => {
     const api = new FakeApi().install();
 

@@ -47,6 +47,7 @@ export const listTasks = (query: TaskListRequest, signal?: AbortSignal): Promise
       tagId: query.tagId,
       pageId: query.pageId,
       parentId: query.parentId,
+      focusWeek: query.focusWeek,
       cursor: query.cursor,
       limit: query.limit,
     },

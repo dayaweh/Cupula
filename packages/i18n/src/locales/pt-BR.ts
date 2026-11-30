@@ -289,6 +289,7 @@ export const ptBR = {
       loading: 'Carregando as finanças do mês',
       errorTitle: 'Não deu para carregar as finanças do mês',
       spent: '{spent} de {budget}',
+      spentOnly: '{spent} gastos no mês',
       spentLabel: 'Gasto do mês',
       categories: 'Mais perto do limite',
       upcoming: 'Próximos vencimentos',

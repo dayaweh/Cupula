@@ -250,6 +250,21 @@ describe('página da revisão semanal', () => {
     expect(screen.getByRole('heading', { name: 'Metas, sonhos e viagens' })).toBeInTheDocument();
   });
 
+  it('passo 4 limita cada resposta ao teto de 10.000 caracteres', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    renderReview(api);
+
+    await screen.findByRole('group', { name: 'Tarefas concluídas' }, { timeout: LAZY_TIMEOUT });
+    for (let index = 0; index < 3; index += 1) {
+      await user.click(screen.getByRole('button', { name: 'Próximo' }));
+    }
+
+    for (const label of ['O que foi bom?', 'O que travou?', 'Aprendizado', 'Destaque da semana']) {
+      expect(screen.getByLabelText(label)).toHaveAttribute('maxlength', '10000');
+    }
+  });
+
   it('pular passo avança para o próximo sem concluir nada', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
@@ -361,6 +376,28 @@ describe('página da revisão semanal', () => {
     expect(api.callsTo('POST', `/reviews/${WEEK}/complete`)).toHaveLength(1);
     expect(api.weeklyReviews[0]?.status).toBe('done');
     expect(screen.getByText('Concluída')).toBeInTheDocument();
+  });
+
+  it('passo 5 encontra tarefa aberta além das primeiras 50', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    for (let index = 1; index <= 130; index += 1) {
+      api.addTask(`Tarefa comum ${String(index)}`);
+    }
+    api.addTask('Encontrar esta tarefa no fim');
+    renderReview(api);
+
+    await screen.findByRole('group', { name: 'Tarefas concluídas' }, { timeout: LAZY_TIMEOUT });
+    await user.click(screen.getByRole('button', { name: /Próxima semana/ }));
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Buscar tarefas abertas' }),
+      'Encontrar esta',
+    );
+    expect(await screen.findByText('Encontrar esta tarefa no fim')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Adicionar Encontrar esta tarefa no fim ao foco' }),
+    ).toBeInTheDocument();
   });
 
   it('passo 5 decide manter ou soltar cada foco que sobrou', async () => {

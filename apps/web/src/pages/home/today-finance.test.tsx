@@ -57,6 +57,26 @@ describe('cartão de finanças do mês', () => {
     );
   });
 
+  it('sem orçamento definido, mostra só o gasto do mês e nenhuma barra', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Conta', 'checking');
+    const mercado = api.addFinanceCategory('Mercado', 'expense');
+    api.addFinanceTransaction('Feira', {
+      accountId: account.id,
+      categoryId: mercado.id,
+      amountCents: 32_400,
+    });
+
+    renderCard(api);
+
+    const card = await screen.findByRole('region', { name: 'Finanças do mês' });
+    expect(await within(card).findByText('R$ 324,00 gastos no mês')).toBeInTheDocument();
+    expect(within(card).queryByText(/de R\$ 0,00/)).not.toBeInTheDocument();
+    expect(
+      within(card).queryByRole('progressbar', { name: 'Gasto do mês' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('sem conta, o cartão some', async () => {
     const api = new FakeApi().install();
 

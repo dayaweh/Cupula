@@ -24,7 +24,10 @@ export function ReviewPendingBanner() {
     void listActivity(undefined, 10)
       .then((page) => {
         const entry = page.items.find(
-          (item) => item.entityType === 'review_skip' && item.undoneAt === null,
+          (item) =>
+            item.entityType === 'review_skip' &&
+            item.entityId === weekStart &&
+            item.undoneAt === null,
         );
         toast({
           tone: 'success',

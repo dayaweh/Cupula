@@ -10607,7 +10607,7 @@ export class FakeApi {
         record.completedAt = null;
         record.revision += 1;
         if (existing === undefined) this.weeklyReviews.push(record);
-        this.log('update', 'review_skip', record.id, 'Revisão pulada');
+        this.log('update', 'review_skip', weekStart, 'Revisão pulada');
         return ok(this.#reviewOutput(record));
       }
       const parsed = reviewCompleteInputSchema.safeParse(body);

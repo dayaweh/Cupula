@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ReviewPendingBanner } from './review-pending-banner.tsx';
@@ -55,6 +55,38 @@ describe('aviso da revisão pendente', () => {
       expect(api.callsTo('POST', `/activity/${entry?.id ?? ''}/undo`)).toHaveLength(1);
     });
     expect(await screen.findByText('Revisão da semana pendente')).toBeInTheDocument();
+  });
+
+  it('desfazer age sobre o pulo da semana pendente, não sobre um pulo antigo', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi().install();
+    const oldWeek = '2026-10-26';
+    const oldEntry = api.log('update', 'review_skip', oldWeek, 'Revisão pulada');
+    const log = api.log.bind(api);
+    vi.spyOn(api, 'log').mockImplementation((action, entityType, entityId, summary, undoable) => {
+      const entry = log(action, entityType, entityId, summary, undoable);
+      if (entityType === 'review_skip') {
+        const index = api.activity.indexOf(entry);
+        if (index >= 0) api.activity.splice(index, 1);
+        api.activity.push(entry);
+      }
+      return entry;
+    });
+
+    renderBanner(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Pular esta semana' }));
+    expect(await screen.findByText('Revisão pulada')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+
+    await waitFor(() => {
+      const entry = api.activity.find(
+        (item) => item.entityType === 'review_skip' && item.entityId === WEEK,
+      );
+      expect(entry).toBeDefined();
+      expect(api.callsTo('POST', `/activity/${entry?.id ?? ''}/undo`)).toHaveLength(1);
+    });
+    expect(api.callsTo('POST', `/activity/${oldEntry.id}/undo`)).toHaveLength(0);
   });
 
   it('sem revisão pendente, não mostra nada', async () => {

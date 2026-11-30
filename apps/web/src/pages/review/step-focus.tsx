@@ -4,7 +4,7 @@ import { formatNumber } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Badge, Button, Input } from '@cupula/ui';
 import { Check, Plus, Search, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTasks } from '../../api/agenda-hooks.ts';
 
 export interface StepFocusProps {
@@ -36,10 +36,18 @@ export function StepFocus({
 }: StepFocusProps) {
   const t = useT();
   const [query, setQuery] = useState('');
-  const tasks = useTasks({ view: 'all', limit: 50 });
+  const tasks = useTasks({ view: 'all', limit: 100 });
   const flat = tasks.data?.pages.flatMap((page) => page.items) ?? [];
   const leftIds = new Set(focusLeft.map((item) => item.id));
   const results = openTasks(flat, query).filter((item) => !leftIds.has(item.id));
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = tasks;
+
+  useEffect(() => {
+    if (query.trim() === '' || results.length >= 8) return;
+    if (!hasNextPage || isFetchingNextPage) return;
+    void fetchNextPage();
+  }, [query, results.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
   const selected = flat.filter((item) => picked.includes(item.id));
   const chosen = focusLeft.filter((item) => keep[item.id] !== false).length + picked.length;
 

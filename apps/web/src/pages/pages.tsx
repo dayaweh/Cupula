@@ -16,7 +16,7 @@ import {
 } from '@cupula/ui';
 import { Inbox, Pencil, SquareCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
-import { Link, useRouteError } from 'react-router';
+import { Link, useRouteError, useSearchParams } from 'react-router';
 import { useCreateTask } from '../api/agenda-hooks.ts';
 import { useErrorToast } from '../api/feedback.ts';
 import { usePatchSettings, useSettings } from '../api/hooks.ts';
@@ -217,7 +217,8 @@ export function HomePage() {
   const t = useT();
   usePageTitle(null);
   const [now] = useState(() => Date.now());
-  const [editing, setEditing] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [editing, setEditing] = useState(() => searchParams.get('editar') === 'inicio');
   const settings = useSettings();
   const patch = usePatchSettings();
   const { toast } = useToast();
@@ -230,6 +231,18 @@ export function HomePage() {
 
   const cards = settings.data?.home.cards;
   const visible = (cards ?? []).filter((card) => card.visible);
+
+  useEffect(() => {
+    if (searchParams.get('editar') !== 'inicio') return;
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('editar');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [searchParams, setSearchParams]);
 
   const finish = (next: readonly HomeCard[]) => {
     patch.mutate(

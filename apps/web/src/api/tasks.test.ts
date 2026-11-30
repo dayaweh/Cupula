@@ -88,6 +88,18 @@ describe('cliente de Tarefas: listas', () => {
     expect(detail.tagIds).toEqual([tag.id]);
   });
 
+  it('filtra pelo foco da semana pedido ao servidor', async () => {
+    const api = new FakeApi().install();
+    const focused = api.addTask('No foco');
+    api.addTask('Fora do foco');
+    api.taskFocus.push({ id: api.id(), taskId: focused.id, weekStart: '2026-11-09' });
+
+    const result = await listTasks({ view: 'all', focusWeek: '2026-11-09' });
+
+    expect(titles(result.items)).toEqual(['No foco']);
+    expect(api.callsTo('GET', '/tasks')[0]?.query.get('focusWeek')).toBe('2026-11-09');
+  });
+
   it('devolve hoje e atrasadas no bloco da Início', async () => {
     const api = new FakeApi().install();
     api.addTask('Hoje', { dueDate: '2026-11-13' });

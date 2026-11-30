@@ -70,19 +70,27 @@ export function TodayFinance() {
       }
     >
       <div className="grid gap-2">
-        <p className="text-sm font-medium text-ink">
-          {t('home.finance.spent', {
-            spent: formatCurrency(data.spentCents),
-            budget: formatCurrency(data.budgetCents),
-          })}
-        </p>
-        <Progress
-          label={t('home.finance.spentLabel')}
-          value={data.spentCents}
-          max={data.budgetCents}
-          size="sm"
-          tone={percentOf(data.spentCents, data.budgetCents) > 100 ? 'danger' : 'area'}
-        />
+        {data.budgetCents === 0 ? (
+          <p className="text-sm font-medium text-ink">
+            {t('home.finance.spentOnly', { spent: formatCurrency(data.spentCents) })}
+          </p>
+        ) : (
+          <>
+            <p className="text-sm font-medium text-ink">
+              {t('home.finance.spent', {
+                spent: formatCurrency(data.spentCents),
+                budget: formatCurrency(data.budgetCents),
+              })}
+            </p>
+            <Progress
+              label={t('home.finance.spentLabel')}
+              value={data.spentCents}
+              max={data.budgetCents}
+              size="sm"
+              tone={percentOf(data.spentCents, data.budgetCents) > 100 ? 'danger' : 'area'}
+            />
+          </>
+        )}
       </div>
 
       {data.categories.length === 0 ? null : (
