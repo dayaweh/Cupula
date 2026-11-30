@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, isNull, like, lt, ne, or } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNull, like, lt, ne, or } from 'drizzle-orm';
 import {
   calendars,
   dreams,
@@ -264,31 +264,43 @@ export function createJournalService(core: Core, deps: JournalServiceDeps): Jour
       });
 
       const completionRows = db
-        .select({
-          id: tasks.id,
-          title: tasks.title,
-          completedAt: taskCompletions.completedAt,
-        })
+        .select({ taskId: taskCompletions.taskId, id: taskCompletions.id })
         .from(taskCompletions)
-        .innerJoin(tasks, eq(tasks.id, taskCompletions.taskId))
         .where(
           and(
             scoped(taskCompletions, ctx.userId),
             gte(taskCompletions.completedAt, start),
             lt(taskCompletions.completedAt, end),
-            isNull(tasks.deletedAt),
           ),
         )
-        .orderBy(asc(taskCompletions.completedAt), asc(tasks.id))
+        .orderBy(asc(taskCompletions.completedAt), asc(taskCompletions.id))
         .all();
+      const orderedTaskIds: string[] = [];
       const seenTasks = new Set<string>();
-      const tasksDone: { readonly id: string; readonly title: string }[] = [];
       for (const row of completionRows) {
-        if (seenTasks.has(row.id)) {
+        if (seenTasks.has(row.taskId)) {
           continue;
         }
-        seenTasks.add(row.id);
-        tasksDone.push({ id: row.id, title: row.title });
+        seenTasks.add(row.taskId);
+        orderedTaskIds.push(row.taskId);
+      }
+      const titles =
+        orderedTaskIds.length === 0
+          ? new Map<string, string>()
+          : new Map(
+              db
+                .select({ id: tasks.id, title: tasks.title })
+                .from(tasks)
+                .where(and(inArray(tasks.id, orderedTaskIds), isNull(tasks.deletedAt)))
+                .all()
+                .map((row) => [row.id, row.title] as const),
+            );
+      const tasksDone: { readonly id: string; readonly title: string }[] = [];
+      for (const taskId of orderedTaskIds) {
+        const title = titles.get(taskId);
+        if (title !== undefined) {
+          tasksDone.push({ id: taskId, title });
+        }
       }
 
       const habitsDone = db

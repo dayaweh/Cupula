@@ -19,6 +19,7 @@ import {
   nonNegativeCentsSchema,
 } from './finance.ts';
 import { goalListSchema, goalStatusSchema } from './goals.ts';
+import { cupolaRoleSchema } from './cupolas.ts';
 import { lifeAreaSchema } from './life-areas.ts';
 import { isWeekStart, taskSummarySchema } from './tasks.ts';
 import { travelStatusSchema } from './travel.ts';
@@ -217,7 +218,10 @@ export const reviewCompleteInputSchema = z.strictObject({
 });
 export type ReviewCompleteInput = z.infer<typeof reviewCompleteInputSchema>;
 
-export const focusSchema = taskSummarySchema.extend({ weekStart: weekStartSchema });
+export const focusSchema = taskSummarySchema.extend({
+  weekStart: weekStartSchema,
+  myRole: cupolaRoleSchema.nullable(),
+});
 export type Focus = z.infer<typeof focusSchema>;
 
 export const focusListSchema = z.object({

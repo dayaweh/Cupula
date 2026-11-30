@@ -5,10 +5,8 @@ import { ChevronRight, Target } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useCompleteTask } from '../../api/agenda-hooks.ts';
-import { useCupolas } from '../../api/cupolas-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useFocus } from '../../api/focus-hooks.ts';
-import { useProject } from '../../api/projects-hooks.ts';
 import { startOfWeek, todayInZone } from '../goals/habit-date.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { useUserTimeZone } from './today-agenda.tsx';
@@ -27,21 +25,14 @@ function FocusRow({
   readonly onComplete: (item: Focus) => void;
 }) {
   const t = useT();
-  const cupolas = useCupolas();
-  const project = useProject(item.projectId ?? '', item.projectId !== null);
-  const role =
-    project.data === undefined
-      ? null
-      : (cupolas.data?.items.find((cupola) => cupola.id === project.data.cupolaId)?.role ?? null);
-  const reader = role === 'viewer';
-  const waiting = item.projectId !== null && project.isPending;
+  const reader = item.myRole === 'viewer';
 
   return (
     <li className="min-w-0">
       <div className="flex min-w-0 items-center gap-2">
         <Checkbox
           checked={done}
-          disabled={done || reader || waiting}
+          disabled={done || reader}
           aria-label={
             done
               ? t('home.focus.reopen', { title: item.title })

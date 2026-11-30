@@ -5,14 +5,15 @@ import {
   eq,
   gt,
   gte,
-  inArray,
   isNotNull,
   isNull,
   like,
   lt,
   lte,
   ne,
+  notExists,
   or,
+  sql,
 } from 'drizzle-orm';
 import {
   calendars,
@@ -56,7 +57,7 @@ import { reviewDocument } from '../today/review-doc.ts';
 import { createRemindersService } from './reminders.ts';
 import { createSpecialPagesService } from './special-pages.ts';
 import { cachedSettings, userTimeZone } from './settings.ts';
-import { applyFocusWeek } from './task-focus.ts';
+import { applyFocusWeek, projectRolesOf } from './task-focus.ts';
 import type { GoalsService } from './goals.ts';
 import type { PagesService } from './pages.ts';
 
@@ -141,15 +142,41 @@ export function createWeeklyReviewsService(
     return formatDay(ctx.now(), userTimeZone(db, ctx.userId));
   }
 
-  function weekNumbers(ctx: Ctx, weekStart: string): WeekNumbers {
+  function overdueCounts(
+    ctx: Ctx,
+    weekStart: string,
+    timeZone: string,
+  ): { readonly current: number; readonly previous: number } {
+    const { end } = weekRange(weekStart);
+    const currentEndMs = dayStartMs(addDays(end, 1), timeZone);
+    const currentNextDay = addDays(end, 1);
+    const previousEnd = addDays(end, -7);
+    const previousEndMs = dayStartMs(addDays(previousEnd, 1), timeZone);
+    const previousNextDay = addDays(previousEnd, 1);
+    const dueCurrent = sql`((${tasks.dueDate} is not null and ${tasks.dueDate} < ${currentNextDay}) or (${tasks.dueAt} is not null and ${tasks.dueAt} < ${currentEndMs}))`;
+    const duePrevious = sql`((${tasks.dueDate} is not null and ${tasks.dueDate} < ${previousNextDay}) or (${tasks.dueAt} is not null and ${tasks.dueAt} < ${previousEndMs}))`;
+    const unfinishedCurrent = sql`not exists (select 1 from task_completions c where c.user_id = ${ctx.userId} and c.task_id = ${tasks.id} and c.deleted_at is null and c.completed_at < ${currentEndMs})`;
+    const unfinishedPrevious = sql`not exists (select 1 from task_completions c where c.user_id = ${ctx.userId} and c.task_id = ${tasks.id} and c.deleted_at is null and c.completed_at < ${previousEndMs})`;
+    const row = db
+      .select({
+        current: sql<number>`coalesce(sum(case when ${dueCurrent} and ${unfinishedCurrent} then 1 else 0 end), 0)`,
+        previous: sql<number>`coalesce(sum(case when ${duePrevious} and ${unfinishedPrevious} then 1 else 0 end), 0)`,
+      })
+      .from(tasks)
+      .where(and(scoped(tasks, ctx.userId), ne(tasks.status, 'cancelled'), sql`(${dueCurrent})`))
+      .get();
+    return { current: row?.current ?? 0, previous: row?.previous ?? 0 };
+  }
+
+  function weekNumbers(ctx: Ctx, weekStart: string, overdue?: number): WeekNumbers {
     const timeZone = userTimeZone(db, ctx.userId);
     const { start, end } = weekRange(weekStart);
     const startMs = dayStartMs(start, timeZone);
     const endMs = dayStartMs(addDays(end, 1), timeZone);
     const nextDay = addDays(end, 1);
 
-    const completions = db
-      .select({ taskId: taskCompletions.taskId })
+    const doneRow = db
+      .select({ n: sql<number>`count(distinct ${taskCompletions.taskId})` })
       .from(taskCompletions)
       .where(
         and(
@@ -158,42 +185,40 @@ export function createWeeklyReviewsService(
           lt(taskCompletions.completedAt, endMs),
         ),
       )
-      .all();
-    const tasksDone = new Set(completions.map((row) => row.taskId)).size;
+      .get();
+    const tasksDone = doneRow?.n ?? 0;
 
-    const overdueDue = db
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(
-        and(
-          scoped(tasks, ctx.userId),
-          ne(tasks.status, 'cancelled'),
-          or(
-            and(isNotNull(tasks.dueDate), lt(tasks.dueDate, nextDay)),
-            and(isNotNull(tasks.dueAt), lt(tasks.dueAt, endMs)),
-          ),
-        ),
-      )
-      .all();
-    const overdueIds = overdueDue.map((row) => row.id);
-    const finishedInTime =
-      overdueIds.length === 0
-        ? new Set<string>()
-        : new Set(
-            db
-              .select({ taskId: taskCompletions.taskId })
-              .from(taskCompletions)
-              .where(
-                and(
-                  scoped(taskCompletions, ctx.userId),
-                  inArray(taskCompletions.taskId, overdueIds),
-                  lt(taskCompletions.completedAt, endMs),
+    let tasksOverdue = overdue;
+    if (tasksOverdue === undefined) {
+      const overdueRow = db
+        .select({ n: sql<number>`count(*)` })
+        .from(tasks)
+        .where(
+          and(
+            scoped(tasks, ctx.userId),
+            ne(tasks.status, 'cancelled'),
+            or(
+              and(isNotNull(tasks.dueDate), lt(tasks.dueDate, nextDay)),
+              and(isNotNull(tasks.dueAt), lt(tasks.dueAt, endMs)),
+            ),
+            notExists(
+              db
+                .select({ id: taskCompletions.id })
+                .from(taskCompletions)
+                .where(
+                  and(
+                    eq(taskCompletions.userId, ctx.userId),
+                    eq(taskCompletions.taskId, tasks.id),
+                    isNull(taskCompletions.deletedAt),
+                    lt(taskCompletions.completedAt, endMs),
+                  ),
                 ),
-              )
-              .all()
-              .map((row) => row.taskId),
-          );
-    const tasksOverdue = overdueIds.filter((id) => !finishedInTime.has(id)).length;
+            ),
+          ),
+        )
+        .get();
+      tasksOverdue = overdueRow?.n ?? 0;
+    }
 
     const logRows = db
       .select({ id: habitLogs.id })
@@ -343,9 +368,9 @@ export function createWeeklyReviewsService(
     return total;
   }
 
-  function previousNumbers(ctx: Ctx, weekStart: string): ReviewPrevious {
+  function previousNumbers(ctx: Ctx, weekStart: string, tasksOverdue: number): ReviewPrevious {
     const previousStart = addDays(weekStart, -7);
-    const numbers = weekNumbers(ctx, previousStart);
+    const numbers = weekNumbers(ctx, previousStart, tasksOverdue);
     const weekSpentCents = expenseTotal(weekExpenseRows(ctx, previousStart));
     const empty =
       numbers.tasksDone === 0 &&
@@ -459,7 +484,7 @@ export function createWeeklyReviewsService(
   }
 
   function focusLeftOf(ctx: Ctx, weekStart: string): ReviewSummary['focusLeft'] {
-    return db
+    const rows = db
       .select({ task: tasks, weekStart: taskFocus.weekStart })
       .from(taskFocus)
       .innerJoin(tasks, eq(tasks.id, taskFocus.taskId))
@@ -472,8 +497,17 @@ export function createWeeklyReviewsService(
         ),
       )
       .orderBy(asc(taskFocus.createdAt), asc(taskFocus.id))
-      .all()
-      .map((row) => ({ ...toTaskSummary(row.task), weekStart: row.weekStart }));
+      .all();
+    const roles = projectRolesOf(
+      db,
+      ctx.userId,
+      rows.map((row) => row.task.projectId),
+    );
+    return rows.map((row) => ({
+      ...toTaskSummary(row.task),
+      weekStart: row.weekStart,
+      myRole: row.task.projectId === null ? null : (roles.get(row.task.projectId) ?? null),
+    }));
   }
 
   function toReview(row: typeof weeklyReviews.$inferSelect): WeeklyReview {
@@ -497,7 +531,8 @@ export function createWeeklyReviewsService(
   function buildSummary(ctx: Ctx, weekStart: string): ReviewSummary {
     assertWeekStart(weekStart);
     const { end } = weekRange(weekStart);
-    const numbers = weekNumbers(ctx, weekStart);
+    const overdue = overdueCounts(ctx, weekStart, userTimeZone(db, ctx.userId));
+    const numbers = weekNumbers(ctx, weekStart, overdue.current);
     const expenses = weekExpenseRows(ctx, weekStart);
     const month = monthOfDay(end);
     const monthFirst = monthFromIndex(monthIndex(month));
@@ -526,7 +561,7 @@ export function createWeeklyReviewsService(
         events: numbers.events,
         moodAverage: numbers.moodAverage,
       },
-      previous: previousNumbers(ctx, weekStart),
+      previous: previousNumbers(ctx, weekStart, overdue.previous),
       mood: numbers.mood,
       money: {
         weekSpentCents: expenseTotal(expenses),

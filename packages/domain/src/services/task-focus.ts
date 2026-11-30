@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
-import type { Focus, FocusList } from '@cupula/contracts';
+import type { CupolaRole, Focus, FocusList } from '@cupula/contracts';
 import { cupolaMembers, newId, projects, scoped, taskFocus, tasks, touch } from '@cupula/db';
 import type { CupulaDatabase, Task } from '@cupula/db';
 import { parseDay } from '../calendar-time.ts';
@@ -80,6 +80,43 @@ export interface FocusWeekInput {
   readonly weekStart: string;
   readonly taskIds: readonly string[];
   readonly requireOpen?: boolean;
+}
+
+export function projectRolesOf(
+  db: CupulaDatabase,
+  userId: string,
+  projectIds: readonly (string | null)[],
+): Map<string, CupolaRole | null> {
+  const ids = [...new Set(projectIds.filter((id): id is string => id !== null))];
+  const roles = new Map<string, CupolaRole | null>();
+  if (ids.length === 0) {
+    return roles;
+  }
+  const rows = db
+    .select({ id: projects.id, cupolaId: projects.cupolaId })
+    .from(projects)
+    .where(and(inArray(projects.id, ids), isNull(projects.deletedAt)))
+    .all();
+  const cupolaIds = [...new Set(rows.map((row) => row.cupolaId))];
+  const members =
+    cupolaIds.length === 0
+      ? []
+      : db
+          .select({ cupolaId: cupolaMembers.cupolaId, role: cupolaMembers.role })
+          .from(cupolaMembers)
+          .where(
+            and(
+              eq(cupolaMembers.userId, userId),
+              inArray(cupolaMembers.cupolaId, cupolaIds),
+              isNull(cupolaMembers.deletedAt),
+            ),
+          )
+          .all();
+  const roleByCupola = new Map(members.map((row) => [row.cupolaId, row.role] as const));
+  for (const row of rows) {
+    roles.set(row.id, roleByCupola.get(row.cupolaId) ?? null);
+  }
+  return roles;
 }
 
 export function applyFocusWeek(core: Core, ctx: Ctx, input: FocusWeekInput): void {
@@ -183,9 +220,15 @@ export function createTaskFocusService(core: Core): TaskFocusService {
       )
       .orderBy(asc(taskFocus.createdAt), asc(taskFocus.id))
       .all();
+    const roles = projectRolesOf(
+      db,
+      ctx.userId,
+      rows.map((row) => row.task.projectId),
+    );
     const items: Focus[] = rows.map((row) => ({
       ...toTaskSummary(row.task),
       weekStart: row.weekStart,
+      myRole: row.task.projectId === null ? null : (roles.get(row.task.projectId) ?? null),
     }));
     return { items, count: items.length };
   }
@@ -202,8 +245,12 @@ export function createTaskFocusService(core: Core): TaskFocusService {
       if (task.status !== 'open') {
         throw new FocusTaskClosedError();
       }
+      const myRole =
+        task.projectId === null
+          ? null
+          : (projectRolesOf(db, ctx.userId, [task.projectId]).get(task.projectId) ?? null);
       if (liveFocus(ctx.userId, taskId, weekStart) !== undefined) {
-        return { ...toTaskSummary(task), weekStart };
+        return { ...toTaskSummary(task), weekStart, myRole };
       }
       if (countOf(ctx.userId, weekStart) >= LIMITS.focusPerWeek) {
         throw new FocusLimitError();
@@ -219,7 +266,7 @@ export function createTaskFocusService(core: Core): TaskFocusService {
         },
         () => {
           ensureRow(ctx, taskId, weekStart, id);
-          return { ...toTaskSummary(task), weekStart };
+          return { ...toTaskSummary(task), weekStart, myRole };
         },
       );
     },

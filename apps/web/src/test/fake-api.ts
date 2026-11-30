@@ -4573,9 +4573,19 @@ export class FakeApi {
       .filter((item) => item.weekStart === weekStart)
       .flatMap((item) => {
         const task = this.#aliveTask(item.taskId);
+        const project =
+          task?.projectId === null || task?.projectId === undefined
+            ? undefined
+            : this.projects.find((row) => row.id === task.projectId && row.deletedAt === null);
         return task === undefined
           ? []
-          : [{ ...this.#taskSummary(task), weekStart: item.weekStart }];
+          : [
+              {
+                ...this.#taskSummary(task),
+                weekStart: item.weekStart,
+                myRole: this.#dreamRole(project?.cupolaId ?? null),
+              },
+            ];
       });
   }
 
@@ -6929,13 +6939,15 @@ export class FakeApi {
   #tasksInView(
     view: 'today' | 'upcoming' | 'overdue' | 'no_date' | 'all',
     day: string,
-    filters: { tagId?: string; pageId?: string; parentId?: string } = {},
+    filters: { tagId?: string; pageId?: string; parentId?: string; q?: string } = {},
   ): FakeTaskRecord[] {
     const start = instantOfDay(day) ?? dayStartOf(this.now);
     const end = start + DAY_MS;
+    const needle = filters.q === undefined ? '' : searchKeyOf(filters.q);
     const candidates = this.tasks.filter((item) => {
       if (item.deletedAt !== null || item.status === 'cancelled') return false;
       if (view !== 'all' && item.status !== 'open') return false;
+      if (needle !== '' && !searchKeyOf(item.title).includes(needle)) return false;
       if (filters.tagId !== undefined && !item.tagIds.includes(filters.tagId)) return false;
       if (filters.pageId !== undefined && item.pageId !== filters.pageId) return false;
       if (filters.parentId !== undefined) {
@@ -14299,6 +14311,7 @@ export class FakeApi {
       const pageId = query.get('pageId');
       const parentId = query.get('parentId');
       const focusWeek = query.get('focusWeek');
+      const q = query.get('q');
       if (focusWeek !== null && !this.#isMonday(focusWeek)) {
         return fail(400, 'validation_error', 'A semana começa numa segunda-feira.');
       }
@@ -14314,6 +14327,7 @@ export class FakeApi {
         ...(tagId === null ? {} : { tagId }),
         ...(pageId === null ? {} : { pageId }),
         ...(parentId === null ? {} : { parentId }),
+        ...(q === null ? {} : { q }),
       })
         .filter((item) => focused === null || focused.has(item.id))
         .map((item) => this.#taskSummary(item));

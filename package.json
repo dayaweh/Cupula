@@ -30,6 +30,7 @@
     "bench:people": "node scripts/bench-people.ts",
     "bench:travel": "node scripts/bench-travel.ts",
     "bench:dreams": "node scripts/bench-dreams.ts",
+    "bench:today": "node scripts/bench-today.ts",
     "db:generate": "npm run generate -w @cupula/db",
     "check": "npm run typecheck && npm run lint && npm run test",
     "prepare": "git config core.hooksPath .githooks",

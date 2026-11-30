@@ -106,6 +106,26 @@ describe('cartão do foco da semana', () => {
     ).toBeDisabled();
   });
 
+  it('o papel vem na resposta do foco, sem um GET de projeto por linha', async () => {
+    const api = new FakeApi().install();
+    const cupola = api.addCupola('Equipe');
+    const status = api.addProjectStatus(cupola.id, 'A fazer');
+    const project = api.addProject('Projeto', { cupolaId: cupola.id, statusId: status.id });
+    for (let index = 1; index <= 3; index += 1) {
+      const task = api.addTask(`Foco ${String(index)}`, { projectId: project.id });
+      api.taskFocus.push({ id: api.id(), taskId: task.id, weekStart: WEEK });
+    }
+
+    renderCard(api);
+
+    const card = await screen.findByRole('region', { name: 'Foco da semana' });
+    expect(await within(card).findByText('Foco 3')).toBeInTheDocument();
+    const projectCalls = api.calls.filter(
+      (call) => call.method === 'GET' && call.path.startsWith('/projects/'),
+    );
+    expect(projectCalls).toEqual([]);
+  });
+
   it('sem foco, o cartão some', async () => {
     const api = new FakeApi().install();
 

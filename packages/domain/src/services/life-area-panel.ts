@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type { LifeAreaPanel } from '@cupula/contracts';
 import {
@@ -16,8 +16,6 @@ import type { CupulaDatabase } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError } from '../errors.ts';
-import { projectProgress } from '../projects/progress.ts';
-import type { ProjectProgressTask } from '../projects/progress.ts';
 import { formatDay } from '../calendar-time.ts';
 import { userTimeZone } from './settings.ts';
 import { toTaskSummary } from './tasks.ts';
@@ -115,14 +113,13 @@ export function createLifeAreaPanelService(
         .orderBy(asc(projects.createdAt), asc(projects.id))
         .limit(LIMITS.projects)
         .all();
-      const projectTasks = new Map<string, ProjectProgressTask[]>();
+      const projectCounts = new Map<string, { open: number; done: number }>();
       if (projectRows.length > 0) {
         for (const row of db
           .select({
             projectId: tasks.projectId,
             status: tasks.status,
-            parentId: tasks.parentId,
-            rrule: tasks.rrule,
+            n: sql<number>`count(*)`,
           })
           .from(tasks)
           .where(
@@ -133,23 +130,39 @@ export function createLifeAreaPanelService(
               ),
               isNull(tasks.deletedAt),
               isNull(tasks.parentId),
+              isNull(tasks.rrule),
+              ne(tasks.status, 'cancelled'),
             ),
           )
+          .groupBy(tasks.projectId, tasks.status)
           .all()) {
           if (row.projectId === null) {
             continue;
           }
-          const list = projectTasks.get(row.projectId) ?? [];
-          list.push({ status: row.status, parentId: row.parentId, rrule: row.rrule });
-          projectTasks.set(row.projectId, list);
+          const counts = projectCounts.get(row.projectId) ?? { open: 0, done: 0 };
+          if (row.status === 'done') {
+            counts.done += row.n;
+          } else if (row.status === 'open') {
+            counts.open += row.n;
+          }
+          projectCounts.set(row.projectId, counts);
         }
       }
-      const projectItems = projectRows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        status: row.statusName,
-        percent: projectProgress(projectTasks.get(row.id) ?? [], row.manualProgress).percent,
-      }));
+      const projectItems = projectRows.map((row) => {
+        const counts = projectCounts.get(row.id);
+        const total = counts === undefined ? 0 : counts.open + counts.done;
+        if (total === 0) {
+          const percent = row.manualProgress ?? 0;
+          return { id: row.id, name: row.name, status: row.statusName, percent };
+        }
+        const done = counts?.done ?? 0;
+        return {
+          id: row.id,
+          name: row.name,
+          status: row.statusName,
+          percent: Math.round((done / total) * 100),
+        };
+      });
       const attachedPageIds = new Set<string>();
       for (const row of projectRows) {
         if (row.pageId !== null) {

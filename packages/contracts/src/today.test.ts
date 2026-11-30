@@ -270,27 +270,38 @@ describe('revisão semanal (2.6, 9.2)', () => {
 });
 
 describe('foco da semana (2.7, 9.2)', () => {
+  const baseFocus = {
+    id: ID,
+    title: 'Revisar contrato',
+    dueAt: null,
+    dueDate: null,
+    priority: 'none',
+    status: 'open',
+    completedAt: null,
+    rrule: null,
+    estimateMinutes: null,
+    parentId: null,
+    position: 0,
+    pageId: null,
+    lifeAreaId: null,
+    projectId: null,
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    weekStart: '2026-11-30',
+  };
+
+  it('traz o papel do usuário no projeto, ou nulo na tarefa sem projeto', () => {
+    expect(focusSchema.safeParse({ ...baseFocus, myRole: 'viewer' }).success).toBe(true);
+    expect(focusSchema.safeParse({ ...baseFocus, myRole: 'editor' }).success).toBe(true);
+    expect(focusSchema.safeParse({ ...baseFocus, myRole: 'owner' }).success).toBe(true);
+    expect(focusSchema.safeParse({ ...baseFocus, myRole: null }).success).toBe(true);
+    expect(focusSchema.safeParse({ ...baseFocus, myRole: 'reader' }).success).toBe(false);
+    expect(focusSchema.safeParse(baseFocus).success).toBe(false);
+  });
+
   it('liga uma tarefa a uma semana que começa na segunda', () => {
-    const focus = {
-      id: ID,
-      title: 'Revisar contrato',
-      dueAt: null,
-      dueDate: null,
-      priority: 'none',
-      status: 'open',
-      completedAt: null,
-      rrule: null,
-      estimateMinutes: null,
-      parentId: null,
-      position: 0,
-      pageId: null,
-      lifeAreaId: null,
-      projectId: null,
-      revision: 1,
-      createdAt: 1,
-      updatedAt: 1,
-      weekStart: '2026-11-30',
-    };
+    const focus = { ...baseFocus, myRole: null };
     expect(focusSchema.safeParse(focus).success).toBe(true);
     expect(focusSchema.safeParse({ ...focus, weekStart: '2026-11-29' }).success).toBe(false);
     expect(focusSchema.safeParse({ ...focus, status: 'pending' }).success).toBe(false);

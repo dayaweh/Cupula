@@ -187,3 +187,25 @@ describe('foco da semana (2.7)', () => {
     expect(focus.list(ctx, WEEK).items.map((item) => item.id)).toEqual([task.id]);
   });
 });
+
+describe('papel do usuário no foco (fase 10, 9.6, B19)', () => {
+  it('tarefa sem projeto vem sem papel', () => {
+    const task = tasks.create(ctx, { title: 'Enviar proposta' });
+    focus.mark(ctx, task.id, WEEK);
+
+    expect(focus.list(ctx, WEEK).items[0]?.myRole).toBeNull();
+  });
+
+  it('tarefa de projeto de cúpula traz o papel de cada membro', () => {
+    const space = cupolas.create(ctx, { name: 'Casa' });
+    const project = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
+    const task = tasks.create(ctx, { title: 'Comprar tinta', projectId: project.id });
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, space.id, maria.userId, 'viewer');
+    focus.mark(ctx, task.id, WEEK);
+    focus.mark(maria, task.id, WEEK);
+
+    expect(focus.list(ctx, WEEK).items[0]?.myRole).toBe('owner');
+    expect(focus.list(maria, WEEK).items[0]?.myRole).toBe('viewer');
+  });
+});

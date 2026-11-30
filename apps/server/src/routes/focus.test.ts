@@ -204,6 +204,36 @@ describe('foco da semana', () => {
     );
     expect(response.status).toBe(404);
   });
+
+  it('devolve o papel do usuário em cada tarefa em foco', async () => {
+    harness = await openHarness();
+    const personal = await createTask('Terminar o capítulo');
+    await call(current().app, `${API}/tasks/${text(personal.id)}/focus`, {
+      method: 'PUT',
+      cookie: current().cookie,
+      json: { weekStart: WEEK },
+    });
+
+    const ctx = current().env.vault.ctx(current().env.grant, 'semente');
+    const cupola = current().env.vault.services.cupolas.create(ctx, { name: 'Casa' });
+    const project = current().env.vault.services.projects.create(ctx, {
+      cupolaId: cupola.id,
+      name: 'Reforma',
+    });
+    const shared = current().env.vault.services.tasks.create(ctx, {
+      title: 'Comprar tinta',
+      projectId: project.id,
+    });
+    await call(current().app, `${API}/tasks/${shared.id}/focus`, {
+      method: 'PUT',
+      cookie: current().cookie,
+      json: { weekStart: WEEK },
+    });
+
+    const items = (await focusList(WEEK)).items as { id: string; myRole: string | null }[];
+    expect(items.find((item) => item.id === personal.id)?.myRole).toBeNull();
+    expect(items.find((item) => item.id === shared.id)?.myRole).toBe('owner');
+  });
 });
 
 describe('foco da semana: teto', () => {
