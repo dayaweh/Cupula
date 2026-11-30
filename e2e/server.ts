@@ -1,5 +1,6 @@
 import { startServer } from '@cupula/server';
 import { createFakeImageSearchClient } from '../packages/domain/src/test-support/dreams-fake-openverse.ts';
+import { createFakeWeatherClient } from '../packages/domain/src/test-support/weather-fake.ts';
 import { createFakeMapTileClient } from '../packages/domain/src/test-support/travel-fake-maps.ts';
 import { createFakePlaceSearchClient } from '../packages/domain/src/test-support/travel-fake-places.ts';
 import { createFakeTravelRateClient } from '../packages/domain/src/test-support/travel-fake-rates.ts';
@@ -27,6 +28,7 @@ const maps = createFakeMapTileClient({
   style: Buffer.from(JSON.stringify(E2E_STYLE)),
 });
 const openverse = createFakeImageSearchClient();
+const weather = createFakeWeatherClient();
 
 startServer({
   external: {
@@ -34,5 +36,6 @@ startServer({
     places: places.client,
     maps: maps.client,
     images: openverse.client,
+    weather: weather.client,
   },
 });
