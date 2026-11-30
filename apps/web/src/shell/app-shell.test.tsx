@@ -177,7 +177,7 @@ describe('rotas', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: /^(Bom dia|Boa tarde|Boa noite)\.$/ }),
     ).toBeInTheDocument();
-    const card = screen.getByRole('region', { name: 'Lembretes' });
+    const card = await screen.findByRole('region', { name: 'Lembretes' });
     expect(
       await within(card).findByRole('heading', { name: 'Nenhum lembrete pendente' }),
     ).toBeInTheDocument();

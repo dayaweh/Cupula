@@ -8,7 +8,7 @@ import { renderApp } from '../test/render-app.tsx';
 describe('lembretes na Tela Inicial', () => {
   it('mostra carregamento, depois o estado vazio', async () => {
     renderApp();
-    expect(screen.getByRole('status', { name: 'Carregando lembretes' })).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'Carregando lembretes' })).toBeInTheDocument();
     expect(
       await screen.findByRole('heading', { name: 'Nenhum lembrete pendente' }),
     ).toBeInTheDocument();

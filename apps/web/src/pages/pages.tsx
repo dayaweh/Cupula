@@ -1,3 +1,4 @@
+import type { HomeCard, HomeCardId } from '@cupula/contracts';
 import { dayPeriod, formatDateLong, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
@@ -10,16 +11,27 @@ import {
   Input,
   PageHeader,
   Select,
+  cn,
   useToast,
 } from '@cupula/ui';
-import { Inbox, SquareCheck } from 'lucide-react';
+import { Inbox, Pencil, SquareCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { Link, useRouteError } from 'react-router';
 import { useCreateTask } from '../api/agenda-hooks.ts';
 import { useErrorToast } from '../api/feedback.ts';
+import { usePatchSettings, useSettings } from '../api/hooks.ts';
 import { useCreatePage } from '../api/notes-hooks.ts';
 import { useDocumentTitle } from '../shell/document-title.ts';
+import { LoadError, LoadingRows } from './query-state.tsx';
 import { RemindersCard } from './reminders-card.tsx';
+import { HomeEditor } from './home/home-editor.tsx';
+import { ReviewPendingBanner } from './home/review-pending-banner.tsx';
+import { TodayFinance } from './home/today-finance.tsx';
+import { TodayFocus } from './home/today-focus.tsx';
+import { TodayGoals } from './home/today-goals.tsx';
+import { TodayJournal } from './home/today-journal.tsx';
+import { TodayQuote } from './home/today-quote.tsx';
+import { TodayWeather } from './home/today-weather.tsx';
 import { dayKeyOf, TodayAgenda, useUserTimeZone } from './home/today-agenda.tsx';
 import { TodayDream } from './home/today-dream.tsx';
 import { TodayHabits } from './home/today-habits.tsx';
@@ -97,7 +109,12 @@ function HomeQuickCapture() {
   };
 
   return (
-    <Card padding="lg">
+    <Card
+      padding="lg"
+      role="region"
+      aria-label={t('home.cards.capture')}
+      className="grid min-w-0 gap-3"
+    >
       <form aria-label={t('home.agenda.capture.label')} onSubmit={submit} className="grid gap-3">
         <Field label={t('home.agenda.capture.label')} help={t('home.agenda.capture.hint')}>
           <Input
@@ -159,15 +176,75 @@ function HomeQuickCapture() {
   );
 }
 
+function HomeCardBody({ id }: { readonly id: HomeCardId }) {
+  switch (id) {
+    case 'capture':
+      return <HomeQuickCapture />;
+    case 'journal':
+      return <TodayJournal />;
+    case 'agenda':
+      return <TodayAgenda />;
+    case 'tasks':
+      return <TodayTasks />;
+    case 'focus':
+      return <TodayFocus />;
+    case 'habits':
+      return <TodayHabits />;
+    case 'finance':
+      return <TodayFinance />;
+    case 'goals':
+      return <TodayGoals />;
+    case 'projects':
+      return <TodayProjects />;
+    case 'people':
+      return <TodayPeople />;
+    case 'trip':
+      return <TodayTrip />;
+    case 'dream':
+      return <TodayDream />;
+    case 'weather':
+      return <TodayWeather />;
+    case 'quote':
+      return <TodayQuote />;
+    case 'reminders':
+      return <RemindersCard />;
+    default:
+      return null;
+  }
+}
+
 export function HomePage() {
   const t = useT();
   usePageTitle(null);
   const [now] = useState(() => Date.now());
+  const [editing, setEditing] = useState(false);
+  const settings = useSettings();
+  const patch = usePatchSettings();
+  const { toast } = useToast();
+  const notifyError = useErrorToast();
   const greetings = {
     morning: 'home.greeting.morning',
     afternoon: 'home.greeting.afternoon',
     evening: 'home.greeting.evening',
   } as const satisfies Record<string, MessageKey>;
+
+  const cards = settings.data?.home.cards;
+  const visible = (cards ?? []).filter((card) => card.visible);
+
+  const finish = (next: readonly HomeCard[]) => {
+    patch.mutate(
+      { home: { cards: next.map((card) => ({ id: card.id, visible: card.visible })) } },
+      {
+        onSuccess: () => {
+          setEditing(false);
+          toast({ tone: 'success', title: t('home.editor.saved') });
+        },
+        onError: (error) => {
+          notifyError(error, t('home.editor.saveFailed'));
+        },
+      },
+    );
+  };
 
   return (
     <>
@@ -176,18 +253,63 @@ export function HomePage() {
         spacing="lg"
         title={t(greetings[dayPeriod(now)])}
         description={t('home.today', { date: formatDateLong(now, { weekday: true }) })}
+        actions={
+          editing ? undefined : (
+            <Button
+              type="button"
+              variant="secondary"
+              iconStart={<Pencil aria-hidden="true" />}
+              onClick={() => {
+                setEditing(true);
+              }}
+            >
+              {t('home.editor.open')}
+            </Button>
+          )
+        }
       />
-      <div className="grid max-w-3xl gap-5">
-        <HomeQuickCapture />
-        <TodayTrip />
-        <TodayDream />
-        <TodayAgenda />
-        <TodayTasks />
-        <TodayHabits />
-        <TodayProjects />
-        <TodayPeople />
-        <RemindersCard />
-      </div>
+      {editing && cards !== undefined ? (
+        <HomeEditor
+          cards={cards}
+          saving={patch.isPending}
+          onDone={finish}
+          onCancel={() => {
+            setEditing(false);
+          }}
+        />
+      ) : settings.isPending ? (
+        <LoadingRows label={t('home.cards.loading')} rows={4} />
+      ) : settings.isError ? (
+        <LoadError
+          title={t('home.cards.errorTitle')}
+          error={settings.error}
+          onRetry={() => {
+            void settings.refetch();
+          }}
+        />
+      ) : (
+        <div className="grid gap-5">
+          <ReviewPendingBanner />
+          {visible.length === 0 ? (
+            <p className="text-md text-ink-2">{t('home.cards.empty')}</p>
+          ) : (
+            <div
+              role="group"
+              aria-label={t('home.cards.grid')}
+              className="grid grid-cols-1 gap-[18px] md:grid-cols-3"
+            >
+              {visible.map((card) => (
+                <div
+                  key={card.id}
+                  className={cn('min-w-0', card.id === 'capture' && 'md:col-span-3')}
+                >
+                  <HomeCardBody id={card.id} />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }

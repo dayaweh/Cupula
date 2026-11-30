@@ -7,8 +7,8 @@ import { todayClock } from './today-agenda.tsx';
 
 const CLOCK = todayClock(Date.now(), 'America/Sao_Paulo');
 
-function captureForm(): HTMLElement {
-  return screen.getByRole('form', { name: 'Captura rápida' });
+function captureForm(): Promise<HTMLElement> {
+  return screen.findByRole('form', { name: 'Captura rápida' });
 }
 
 describe('captura rápida da Início', () => {
@@ -17,7 +17,7 @@ describe('captura rápida da Início', () => {
     const api = new FakeApi();
     renderApp('/', { api });
 
-    const form = captureForm();
+    const form = await captureForm();
     await user.type(within(form).getByLabelText('Captura rápida'), 'Comprar café');
     await user.selectOptions(within(form).getByLabelText('Guardar em'), 'task');
     await user.click(within(form).getByLabelText('Para hoje'));
@@ -39,7 +39,7 @@ describe('captura rápida da Início', () => {
     const api = new FakeApi();
     renderApp('/', { api });
 
-    const form = captureForm();
+    const form = await captureForm();
     await user.type(within(form).getByLabelText('Captura rápida'), 'Ideia solta');
     await user.selectOptions(within(form).getByLabelText('Guardar em'), 'task');
     await user.click(within(form).getByRole('button', { name: 'Guardar' }));
@@ -57,7 +57,7 @@ describe('captura rápida da Início', () => {
     const api = new FakeApi();
     renderApp('/', { api });
 
-    const form = captureForm();
+    const form = await captureForm();
     await user.type(within(form).getByLabelText('Captura rápida'), 'Ler depois');
     await user.click(within(form).getByRole('button', { name: 'Guardar' }));
 
@@ -71,11 +71,11 @@ describe('captura rápida da Início', () => {
     expect(api.callsTo('POST', '/tasks')).toHaveLength(0);
   });
 
-  it('texto vazio não envia nada', () => {
+  it('texto vazio não envia nada', async () => {
     const api = new FakeApi();
     renderApp('/', { api });
 
-    const form = captureForm();
+    const form = await captureForm();
     expect(within(form).getByRole('button', { name: 'Guardar' })).toBeDisabled();
     expect(api.callsTo('POST', '/pages')).toHaveLength(0);
   });
