@@ -175,6 +175,47 @@ describe('cliente da Revisão: leitura', () => {
     );
     expect(summary.focusLeft.map((item) => item.id)).toEqual([focusTask.id]);
   });
+
+  it('sem dado na semana anterior a comparação vem nula', async () => {
+    const api = setup();
+    api.now = Date.UTC(2026, 10, 15, 12, 0);
+
+    const summary = await getReviewSummary('2026-11-09');
+
+    expect(summary.previous).toBeNull();
+  });
+
+  it('a comparação traz os cinco números da semana anterior', async () => {
+    const api = setup();
+    api.now = Date.UTC(2026, 10, 15, 12, 0);
+    const account = api.addFinanceAccount('Conta', 'checking');
+    const category = api.addFinanceCategory('Mercado', 'expense');
+    api.addFinanceTransaction('Feira', {
+      accountId: account.id,
+      categoryId: category.id,
+      amountCents: 2_500,
+      day: '2026-11-04',
+    });
+    const task = api.addTask('Enviar proposta', { dueDate: '2026-11-04' });
+    const done = api.tasks.find((item) => item.id === task.id);
+    if (done !== undefined) {
+      done.status = 'done';
+      done.completedAt = Date.UTC(2026, 10, 4, 10, 0);
+    }
+    api.addTask('Atrasada', { dueDate: '2026-11-05' });
+    const habit = api.addHabit('Alongar', { startDay: '2026-11-01' });
+    api.addHabitLog(habit.id, '2026-11-03', 1);
+
+    const summary = await getReviewSummary('2026-11-09');
+
+    expect(summary.previous).toEqual({
+      tasksDone: 1,
+      tasksOverdue: 1,
+      habitMarks: 1,
+      events: 0,
+      weekSpentCents: 2_500,
+    });
+  });
 });
 
 describe('cliente da Revisão: escrita', () => {

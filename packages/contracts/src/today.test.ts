@@ -304,39 +304,41 @@ describe('foco da semana (2.7, 9.2)', () => {
 });
 
 describe('resumo da revisão (2.6, 9.2)', () => {
+  const summary = {
+    weekStart: '2026-11-23',
+    weekEnd: '2026-11-29',
+    numbers: {
+      tasksDone: 4,
+      tasksOverdue: 1,
+      habitMarks: 12,
+      habitExpected: 14,
+      events: 3,
+      moodAverage: 3.5,
+    },
+    mood: [3, 4, null, 2, 5, 4, null],
+    money: {
+      weekSpentCents: 50_000,
+      monthSpentCents: 210_000,
+      monthBudgetCents: 300_000,
+      topExpenses: [
+        {
+          transactionId: ID,
+          day: '2026-11-25',
+          description: 'Mercado',
+          amountCents: 30_000,
+          categoryId: null,
+          accountId: ID,
+        },
+      ],
+    },
+    goals: [{ id: ID, title: 'Correr 100 km', percent: 40 }],
+    dreams: [{ id: ID, title: 'Casa de pedra', status: 'on_the_way' }],
+    trips: [{ id: ID, name: 'Lisboa', moment: 'started' }],
+    focusLeft: [],
+    previous: null,
+  };
+
   it('traz os números, o humor de sete dias, o dinheiro e as listas do passo 3', () => {
-    const summary = {
-      weekStart: '2026-11-23',
-      weekEnd: '2026-11-29',
-      numbers: {
-        tasksDone: 4,
-        tasksOverdue: 1,
-        habitMarks: 12,
-        habitExpected: 14,
-        events: 3,
-        moodAverage: 3.5,
-      },
-      mood: [3, 4, null, 2, 5, 4, null],
-      money: {
-        weekSpentCents: 50_000,
-        monthSpentCents: 210_000,
-        monthBudgetCents: 300_000,
-        topExpenses: [
-          {
-            transactionId: ID,
-            day: '2026-11-25',
-            description: 'Mercado',
-            amountCents: 30_000,
-            categoryId: null,
-            accountId: ID,
-          },
-        ],
-      },
-      goals: [{ id: ID, title: 'Correr 100 km', percent: 40 }],
-      dreams: [{ id: ID, title: 'Casa de pedra', status: 'on_the_way' }],
-      trips: [{ id: ID, name: 'Lisboa', moment: 'started' }],
-      focusLeft: [],
-    };
     expect(reviewSummarySchema.safeParse(summary).success).toBe(true);
     expect(reviewSummarySchema.safeParse({ ...summary, mood: [1, 2, 3] }).success).toBe(false);
     expect(reviewSummarySchema.safeParse({ ...summary, mood: [0, 1, 2, 3, 4, 5, 5] }).success).toBe(
@@ -346,6 +348,41 @@ describe('resumo da revisão (2.6, 9.2)', () => {
       reviewSummarySchema.safeParse({ ...summary, trips: [{ id: ID, name: 'X', moment: 'far' }] })
         .success,
     ).toBe(false);
+  });
+
+  it('sem dado na semana anterior a comparação é nula', () => {
+    expect(reviewSummarySchema.safeParse({ ...summary, previous: null }).success).toBe(true);
+  });
+
+  it('traz os cinco números da semana anterior', () => {
+    const previous = {
+      tasksDone: 3,
+      tasksOverdue: 2,
+      habitMarks: 9,
+      events: 1,
+      weekSpentCents: 12_500,
+    };
+    const parsed = reviewSummarySchema.safeParse({ ...summary, previous });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.previous).toEqual(previous);
+  });
+
+  it('recusa o resumo sem a comparação', () => {
+    const withoutPrevious = Object.fromEntries(
+      Object.entries(summary).filter(([key]) => key !== 'previous'),
+    );
+    expect(reviewSummarySchema.safeParse(withoutPrevious).success).toBe(false);
+  });
+
+  it('recusa número negativo na comparação', () => {
+    const previous = {
+      tasksDone: 3,
+      tasksOverdue: 2,
+      habitMarks: 9,
+      events: 1,
+      weekSpentCents: -1,
+    };
+    expect(reviewSummarySchema.safeParse({ ...summary, previous }).success).toBe(false);
   });
 });
 

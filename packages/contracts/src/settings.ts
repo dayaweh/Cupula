@@ -106,6 +106,46 @@ const DEFAULT_JOURNAL_SETTINGS: JournalSettings = Object.freeze({
   reminder: Object.freeze({ enabled: false, time: '21:00' }),
 });
 
+export const MIN_YEAR_TITLE = 2000;
+export const YEAR_TITLES_MAX = 50;
+export const YEAR_TITLE_MAX_LENGTH = 120;
+
+const yearTitleTextSchema = z
+  .string()
+  .trim()
+  .min(1, 'Escreva a frase do ano.')
+  .max(YEAR_TITLE_MAX_LENGTH, `Use no máximo ${YEAR_TITLE_MAX_LENGTH} caracteres.`);
+
+const yearTitleKeySchema = z
+  .string()
+  .regex(/^\d{4}$/, 'Ano inválido.')
+  .refine((key) => {
+    const year = Number(key);
+    return year >= MIN_YEAR_TITLE && year <= new Date().getFullYear() + 1;
+  }, 'Ano fora do intervalo.');
+
+export const yearTitlesSchema = z
+  .record(yearTitleKeySchema, yearTitleTextSchema)
+  .refine(
+    (titles) => Object.keys(titles).length <= YEAR_TITLES_MAX,
+    `Use no máximo ${YEAR_TITLES_MAX} anos.`,
+  );
+export type YearTitles = z.infer<typeof yearTitlesSchema>;
+
+export const yearSettingsSchema = z.strictObject({ titles: yearTitlesSchema });
+export type YearSettings = z.infer<typeof yearSettingsSchema>;
+
+export const yearTitlesPatchSchema = z
+  .record(yearTitleKeySchema, yearTitleTextSchema.nullable())
+  .refine(
+    (titles) => Object.keys(titles).length <= YEAR_TITLES_MAX,
+    `Use no máximo ${YEAR_TITLES_MAX} anos.`,
+  );
+export type YearTitlesPatch = z.infer<typeof yearTitlesPatchSchema>;
+
+export const yearSettingsPatchSchema = z.strictObject({ titles: yearTitlesPatchSchema });
+
+const DEFAULT_YEAR_SETTINGS: YearSettings = Object.freeze({ titles: Object.freeze({}) });
 const DEFAULT_REVIEW_SETTINGS: ReviewSettings = Object.freeze({
   reminder: Object.freeze({ enabled: true, weekday: 0, time: '18:00' }),
   questions: DEFAULT_REVIEW_QUESTIONS,
@@ -149,6 +189,7 @@ export const settingsSchema = z.strictObject({
   review: reviewSettingsSchema.default(DEFAULT_REVIEW_SETTINGS),
   quotes: quotesSettingsSchema.default(DEFAULT_QUOTES_SETTINGS),
   weather: weatherSettingsSchema.default(DEFAULT_WEATHER_SETTINGS),
+  year: yearSettingsSchema.default(DEFAULT_YEAR_SETTINGS),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -195,6 +236,7 @@ export const settingsPatchSchema = z.strictObject({
     .optional(),
   quotes: quotesSettingsSchema.optional(),
   weather: weatherSettingsSchema.optional(),
+  year: yearSettingsPatchSchema.optional(),
   password: passwordInputSchema.optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
@@ -219,4 +261,5 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   review: DEFAULT_REVIEW_SETTINGS,
   quotes: DEFAULT_QUOTES_SETTINGS,
   weather: DEFAULT_WEATHER_SETTINGS,
+  year: DEFAULT_YEAR_SETTINGS,
 });

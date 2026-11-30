@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ACTIVITY_ENTITY_TYPES,
   activityListQuerySchema,
@@ -225,6 +225,50 @@ describe('settings', () => {
     expect(settingsPatchSchema.safeParse({ backup: { dir: null, enabled: false } }).success).toBe(
       true,
     );
+  });
+
+  it('o bloco year começa sem títulos e a leitura antiga ganha o padrão', () => {
+    expect(DEFAULT_SETTINGS.year).toEqual({ titles: {} });
+    const parsed = settingsSchema.parse({ ...DEFAULT_SETTINGS, year: undefined });
+    expect(parsed.year).toEqual({ titles: {} });
+  });
+
+  it('o título de um ano vai de 1 a 120 caracteres e o patch aceita apagar com null', () => {
+    const patch = (titles: Record<string, string | null>) => ({ year: { titles } });
+    expect(
+      settingsPatchSchema.safeParse(patch({ '2026': 'Um ano de casa, mar e caderno.' })).success,
+    ).toBe(true);
+    expect(settingsPatchSchema.safeParse(patch({ '2026': 'a'.repeat(120) })).success).toBe(true);
+    expect(settingsPatchSchema.safeParse(patch({ '2026': '' })).success).toBe(false);
+    expect(settingsPatchSchema.safeParse(patch({ '2026': '   ' })).success).toBe(false);
+    expect(settingsPatchSchema.safeParse(patch({ '2026': 'a'.repeat(121) })).success).toBe(false);
+    expect(settingsPatchSchema.safeParse(patch({ '2026': null })).success).toBe(true);
+  });
+
+  it('as chaves de ano vão de 2000 até o ano corrente mais um, só dígitos', () => {
+    const patch = (key: string) => ({ year: { titles: { [key]: 'Um ano' } } });
+    const current = new Date().getFullYear();
+    expect(settingsPatchSchema.safeParse(patch('2000')).success).toBe(true);
+    expect(settingsPatchSchema.safeParse(patch(String(current + 1))).success).toBe(true);
+    expect(settingsPatchSchema.safeParse(patch('1999')).success).toBe(false);
+    expect(settingsPatchSchema.safeParse(patch(String(current + 2))).success).toBe(false);
+    expect(settingsPatchSchema.safeParse(patch('26')).success).toBe(false);
+    expect(settingsPatchSchema.safeParse(patch('2026x')).success).toBe(false);
+  });
+
+  it('aceita no máximo 50 anos', () => {
+    const titles = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [String(2000 + index), `Ano ${index}`]),
+      );
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2060-06-01T12:00:00Z'));
+    try {
+      expect(settingsPatchSchema.safeParse({ year: { titles: titles(50) } }).success).toBe(true);
+      expect(settingsPatchSchema.safeParse({ year: { titles: titles(51) } }).success).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a semana começa no domingo por padrão (decisão 11 do dono)', () => {

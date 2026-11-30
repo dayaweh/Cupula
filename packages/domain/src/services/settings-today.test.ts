@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOME_CARD_IDS } from '@cupula/contracts';
 import type { HomeSettings, WeatherPlace } from '@cupula/contracts';
 import { newId, settings as settingsTable, users } from '@cupula/db';
@@ -95,6 +95,65 @@ describe('ajustes da fase 10: os cinco blocos novos (3.2)', () => {
     expect(value.review.reminder.enabled).toBe(true);
     expect(value.quotes.builtIn).toBe(true);
     expect(value.weather.city).toBeNull();
+  });
+});
+
+describe('frases de abertura do "Meu ano" (11.29, item 3)', () => {
+  it('começa sem títulos', () => {
+    expect(settings.get(ctx).year).toEqual({ titles: {} });
+  });
+
+  it('um banco antigo sem o bloco year lê o padrão', () => {
+    storeKey('theme', 'dark');
+    expect(settings.get(ctx).year).toEqual({ titles: {} });
+  });
+
+  it('grava a frase de um ano e lê de volta', () => {
+    settings.patch(ctx, { year: { titles: { '2026': 'Um ano de casa, mar e caderno.' } } });
+    expect(settings.get(ctx).year).toEqual({
+      titles: { '2026': 'Um ano de casa, mar e caderno.' },
+    });
+  });
+
+  it('o patch troca só os anos enviados', () => {
+    settings.patch(ctx, { year: { titles: { '2025': 'Ano de mudança.' } } });
+    settings.patch(ctx, { year: { titles: { '2026': 'Ano de casa.' } } });
+    expect(settings.get(ctx).year).toEqual({
+      titles: { '2025': 'Ano de mudança.', '2026': 'Ano de casa.' },
+    });
+  });
+
+  it('enviar null apaga só aquele ano', () => {
+    settings.patch(ctx, {
+      year: { titles: { '2025': 'Ano de mudança.', '2026': 'Ano de casa.' } },
+    });
+    settings.patch(ctx, { year: { titles: { '2026': null } } });
+    expect(settings.get(ctx).year).toEqual({ titles: { '2025': 'Ano de mudança.' } });
+  });
+
+  it('recusa frase vazia ou com mais de 120 caracteres e não mexe no que estava', () => {
+    settings.patch(ctx, { year: { titles: { '2026': 'Ano de casa.' } } });
+    for (const text of ['', '   ', 'a'.repeat(121)]) {
+      expect(() => settings.patch(ctx, { year: { titles: { '2026': text } } })).toThrow(
+        ValidationError,
+      );
+    }
+    expect(settings.get(ctx).year).toEqual({ titles: { '2026': 'Ano de casa.' } });
+  });
+
+  it('recusa mais de 50 anos e não grava nada', () => {
+    const titles = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [String(2000 + index), `Ano ${index}`]),
+      );
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2060-06-01T12:00:00Z'));
+    try {
+      expect(() => settings.patch(ctx, { year: { titles: titles(51) } })).toThrow(ValidationError);
+      expect(settings.get(ctx).year).toEqual({ titles: {} });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

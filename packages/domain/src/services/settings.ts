@@ -5,8 +5,16 @@ import {
   normalizeHomeCards,
   reviewQuestionsSchema,
   settingsSchema,
+  yearSettingsSchema,
 } from '@cupula/contracts';
-import type { CalendarSettings, ReviewQuestion, Settings, SettingsPatch } from '@cupula/contracts';
+import type {
+  CalendarSettings,
+  ReviewQuestion,
+  Settings,
+  SettingsPatch,
+  YearSettings,
+  YearTitlesPatch,
+} from '@cupula/contracts';
 import { calendars, jobs, notDeleted, scoped, settings, touch, users } from '@cupula/db';
 import type { CupulaDatabase, JsonObject, JsonValue } from '@cupula/db';
 import { DEFAULT_TIME_ZONE, assertSupportedTimeZone } from '../calendar-time.ts';
@@ -36,6 +44,7 @@ const KEYS = [
   'review',
   'quotes',
   'weather',
+  'year',
 ] as const;
 type SettingKey = (typeof KEYS)[number];
 
@@ -136,6 +145,24 @@ function parseReviewQuestions(questions: readonly ReviewQuestion[]): readonly Re
   return parsed.data;
 }
 
+function mergeYearTitles(
+  current: DeepReadonly<YearSettings>,
+  patch: YearTitlesPatch,
+): YearSettings {
+  const merged: Record<string, string | null> = { ...current.titles };
+  for (const [year, text] of Object.entries(patch)) {
+    merged[year] = text;
+  }
+  const titles = Object.fromEntries(
+    Object.entries(merged).filter((entry): entry is [string, string] => entry[1] !== null),
+  );
+  const parsed = yearSettingsSchema.safeParse({ titles });
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Frase do ano inválida.');
+  }
+  return parsed.data;
+}
+
 export interface SettingsPatchOptions {
   readonly reauthenticated?: boolean;
 }
@@ -190,6 +217,7 @@ export function createSettingsService(core: Core): SettingsService {
       review: reviewPatch,
       quotes: quotesPatch,
       weather: weatherPatch,
+      year: yearPatch,
       ...simple
     } = input;
     const next: Settings = { ...current };
@@ -236,6 +264,9 @@ export function createSettingsService(core: Core): SettingsService {
       next.weather = {
         city: weatherPatch.city,
       };
+    }
+    if (yearPatch !== undefined) {
+      next.year = mergeYearTitles(current.year, yearPatch.titles);
     }
     if (backupPatch !== undefined) {
       next.backup = {

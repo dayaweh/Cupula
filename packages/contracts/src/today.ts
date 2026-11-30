@@ -220,6 +220,17 @@ export type FocusQuery = z.infer<typeof focusQuerySchema>;
 export const reviewMoodPointSchema = z.number().min(1).max(5).nullable();
 export type ReviewMoodPoint = z.infer<typeof reviewMoodPointSchema>;
 
+export const reviewPreviousSchema = z
+  .object({
+    tasksDone: z.int().min(0),
+    tasksOverdue: z.int().min(0),
+    habitMarks: z.int().min(0),
+    events: z.int().min(0),
+    weekSpentCents: nonNegativeCentsSchema,
+  })
+  .nullable();
+export type ReviewPrevious = z.infer<typeof reviewPreviousSchema>;
+
 export const reviewSummarySchema = z.object({
   weekStart: weekStartSchema,
   weekEnd: daySchema,
@@ -231,6 +242,7 @@ export const reviewSummarySchema = z.object({
     events: z.int().min(0),
     moodAverage: z.number().min(1).max(5).nullable(),
   }),
+  previous: reviewPreviousSchema,
   mood: z.array(reviewMoodPointSchema).length(7),
   money: z.object({
     weekSpentCents: nonNegativeCentsSchema,

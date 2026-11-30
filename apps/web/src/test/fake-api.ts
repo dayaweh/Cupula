@@ -295,6 +295,7 @@ import {
   type ProjectTasks,
   type Quote,
   type Reminder,
+  type ReviewPrevious,
   type RoutineDayStatus,
   type RoutineDetail,
   type RoutineStep,
@@ -4598,6 +4599,49 @@ export class FakeApi {
     return null;
   }
 
+  #reviewPrevious(weekStart: string): ReviewPrevious {
+    const start = instantOfDay(weekStart);
+    if (start === null) return null;
+    const end = start + 7 * DAY_MS;
+    const weekEnd = shiftDay(weekStart, 6);
+    const weekDays = Array.from({ length: 7 }, (_, index) => shiftDay(weekStart, index));
+    const tasksDone = this.tasks.filter(
+      (item) =>
+        item.deletedAt === null &&
+        item.status === 'done' &&
+        item.completedAt !== null &&
+        item.completedAt >= start &&
+        item.completedAt < end,
+    ).length;
+    const tasksOverdue = this.tasks.filter((item) => {
+      if (item.deletedAt !== null || item.status !== 'open') return false;
+      const due = dueOf(item);
+      return due !== null && due < end;
+    }).length;
+    let habitMarks = 0;
+    for (const habit of this.habits.filter((item) => item.deletedAt === null)) {
+      for (const day of weekDays) {
+        if (this.#habitDone(habit, this.#habitValue(habit.id, day))) habitMarks += 1;
+      }
+    }
+    const events = this.#eventFeedItems(start, end).filter((item) => {
+      const calendar = item.sourceId === null ? undefined : this.#aliveCalendar(item.sourceId);
+      return calendar === undefined || calendar.isVisible;
+    }).length;
+    const weekSpentCents = this.financeTransactions
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.kind === 'expense' &&
+          item.status === 'cleared' &&
+          item.day >= weekStart &&
+          item.day <= weekEnd,
+      )
+      .reduce((sum, item) => sum + item.amountCents, 0);
+    if (tasksDone + tasksOverdue + habitMarks + events + weekSpentCents === 0) return null;
+    return { tasksDone, tasksOverdue, habitMarks, events, weekSpentCents };
+  }
+
   #reviewSummary(weekStart: string): Reply {
     const weekEnd = shiftDay(weekStart, 6);
     const start = instantOfDay(weekStart);
@@ -4720,6 +4764,7 @@ export class FakeApi {
         moodAverage,
       },
       mood,
+      previous: this.#reviewPrevious(shiftDay(weekStart, -7)),
       money: {
         weekSpentCents: weekExpenses.reduce((sum, item) => sum + item.amountCents, 0),
         monthSpentCents,
@@ -10478,6 +10523,17 @@ export class FakeApi {
       const weatherPatch = isRecord(patch.weather) ? patch.weather : {};
       const reviewPatch = isRecord(patch.review) ? patch.review : {};
       const homePatch = isRecord(patch.home) ? patch.home : undefined;
+      const yearPatch = isRecord(patch.year) ? patch.year : {};
+      const yearTitlesPatch = isRecord(yearPatch.titles) ? yearPatch.titles : {};
+      const mergedYearTitles: Record<string, string | null> = { ...this.settings.year.titles };
+      for (const [year, text] of Object.entries(yearTitlesPatch)) {
+        if (text === null || typeof text === 'string') mergedYearTitles[year] = text;
+      }
+      const yearTitles = Object.fromEntries(
+        Object.entries(mergedYearTitles).filter(
+          (entry): entry is [string, string] => entry[1] !== null,
+        ),
+      );
       if (typeof backup.dir === 'string' && backup.dir.startsWith('\\\\')) {
         return fail(400, 'validation_error', 'A pasta de backup precisa ser um caminho absoluto.');
       }
@@ -10499,6 +10555,7 @@ export class FakeApi {
         quotes: { ...this.settings.quotes, ...quotesPatch },
         weather: { ...this.settings.weather, ...weatherPatch },
         home: homePatch ?? this.settings.home,
+        year: { titles: yearTitles },
       });
       return ok(this.settings);
     }

@@ -104,4 +104,55 @@ describe('cliente dos Ajustes: blocos novos', () => {
     ).toThrow();
     expect(api.callsTo('PATCH', '/settings')).toHaveLength(0);
   });
+
+  it('a leitura traz as frases de abertura guardadas por ano', async () => {
+    const api = setup();
+    api.settings.year = { titles: { '2025': 'Ano de casa.' } };
+
+    const settings = await getSettings();
+
+    expect(settings.year).toEqual({ titles: { '2025': 'Ano de casa.' } });
+  });
+
+  it('grava a frase de um ano e a leitura seguinte a traz', async () => {
+    setup();
+
+    const patched = await patchSettings({
+      year: { titles: { '2026': 'Um ano de casa, mar e caderno.' } },
+    });
+
+    expect(patched.year).toEqual({ titles: { '2026': 'Um ano de casa, mar e caderno.' } });
+    await expect(getSettings()).resolves.toMatchObject({
+      year: { titles: { '2026': 'Um ano de casa, mar e caderno.' } },
+    });
+  });
+
+  it('o patch troca só os anos enviados', async () => {
+    setup();
+    await patchSettings({ year: { titles: { '2025': 'Ano de mudança.' } } });
+
+    const settings = await patchSettings({ year: { titles: { '2026': 'Ano de casa.' } } });
+
+    expect(settings.year).toEqual({
+      titles: { '2025': 'Ano de mudança.', '2026': 'Ano de casa.' },
+    });
+  });
+
+  it('enviar null apaga só aquele ano', async () => {
+    setup();
+    await patchSettings({
+      year: { titles: { '2025': 'Ano de mudança.', '2026': 'Ano de casa.' } },
+    });
+
+    const settings = await patchSettings({ year: { titles: { '2026': null } } });
+
+    expect(settings.year).toEqual({ titles: { '2025': 'Ano de mudança.' } });
+  });
+
+  it('ano fora da faixa é recusado antes da chamada', () => {
+    const api = setup();
+
+    expect(() => patchSettings({ year: { titles: { '1999': 'Ano antigo.' } } })).toThrow();
+    expect(api.callsTo('PATCH', '/settings')).toHaveLength(0);
+  });
 });
