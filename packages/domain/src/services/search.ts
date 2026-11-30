@@ -1,24 +1,38 @@
-import { and, eq } from 'drizzle-orm';
-import type { SearchQuery, SearchResult } from '@cupula/contracts';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import { LIMITS } from '@cupula/contracts';
+import type {
+  SearchQuery,
+  SearchRecent,
+  SearchRecentList,
+  SearchResult,
+  SearchSpecial,
+} from '@cupula/contracts';
 import {
+  cupolas,
   dreamBoards,
   dreams,
   eventExceptions,
   events,
+  journalDays,
+  newId,
   people,
+  projectMemberAreas,
   projects,
   routines,
   scoped,
   searchIndex,
+  searchRecents,
+  specialPages,
   travelPlaces,
   travelReservations,
   travelTrips,
+  weeklyReviews,
 } from '@cupula/db';
 import type { CupulaDatabase, EventException as EventExceptionRow } from '@cupula/db';
-import { addDays, formatDay, weekdayOfDay } from '../calendar-time.ts';
+import { addDays, dayStartMs, formatDay, weekdayOfDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { NotFoundError } from '../errors.ts';
+import { NotFoundError, ValidationError } from '../errors.ts';
 import { defaultRecurrenceLimits, nextAfter } from '../recurrence.ts';
 import type { SeriesException, SeriesInput } from '../recurrence.ts';
 import { travelRoleOf } from '../travel/access.ts';
@@ -29,6 +43,32 @@ import { userTimeZone } from './settings.ts';
 export interface SearchService {
   query(ctx: Ctx, input: SearchQuery): SearchResult;
   reindex(ctx: Ctx): { indexed: number };
+  recents: SearchRecentsService;
+}
+
+export interface SearchRecentsService {
+  list(ctx: Ctx): SearchRecentList;
+  add(ctx: Ctx, query: string): SearchRecent;
+  clear(ctx: Ctx): void;
+  remove(ctx: Ctx, id: string): void;
+}
+
+const RECENT_MISSING_MESSAGE = 'Busca não encontrada.';
+const RECENT_QUERY_MESSAGE = 'Digite o que procurar.';
+
+function recentQueryKey(query: string): string {
+  return query
+    .trim()
+    .normalize('NFKC')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('pt-BR')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+function toRecent(row: { id: string; query: string; usedAt: number }): SearchRecent {
+  return { id: row.id, query: row.query, usedAt: row.usedAt };
 }
 
 const MAX_SEARCH_FETCH = 100;
@@ -230,9 +270,158 @@ export function createSearchService(core: Core): SearchService {
     return { visible: stillVisible(ctx, entityType, entityId), tripId: null };
   }
 
+  function hitRow(entityType: string, entityId: string): Record<string, unknown> | null {
+    const definition = core.registry.find(entityType);
+    return definition === undefined ? null : core.registry.rawRow(db, definition, entityId);
+  }
+
+  function areaOf(ctx: Ctx, entityType: string, entityId: string): string | null | undefined {
+    if (entityType === 'project') {
+      const row = db
+        .select({ lifeAreaId: projectMemberAreas.lifeAreaId })
+        .from(projectMemberAreas)
+        .where(
+          and(
+            eq(projectMemberAreas.projectId, entityId),
+            eq(projectMemberAreas.userId, ctx.userId),
+            isNull(projectMemberAreas.deletedAt),
+          ),
+        )
+        .get();
+      return row === undefined ? null : row.lifeAreaId;
+    }
+    const row = hitRow(entityType, entityId);
+    if (row === null || !Object.hasOwn(row, 'lifeAreaId')) {
+      return undefined;
+    }
+    return typeof row['lifeAreaId'] === 'string' ? row['lifeAreaId'] : null;
+  }
+
+  function matchesFilters(
+    ctx: Ctx,
+    entityType: string,
+    entityId: string,
+    tripId: string | null,
+    input: SearchQuery,
+  ): boolean {
+    if (input.lifeAreaId !== undefined) {
+      if (areaOf(ctx, entityType, entityId) !== input.lifeAreaId) {
+        return false;
+      }
+    }
+    if (input.from !== undefined || input.to !== undefined) {
+      const row = hitRow(entityType, entityId);
+      const updatedAt = row === null ? null : row['updatedAt'];
+      if (typeof updatedAt !== 'number') {
+        return false;
+      }
+      const timeZone = userTimeZone(db, ctx.userId);
+      if (input.from !== undefined && updatedAt < dayStartMs(input.from, timeZone)) {
+        return false;
+      }
+      if (input.to !== undefined && updatedAt >= dayStartMs(addDays(input.to, 1), timeZone)) {
+        return false;
+      }
+    }
+    if (input.scope !== undefined && input.scope !== 'all') {
+      const cupolaId = cupolaOfHit(entityType, entityId, tripId);
+      if (input.scope === 'personal') {
+        if (!isPersonalScope(entityType, cupolaId)) {
+          return false;
+        }
+      } else if (cupolaId !== input.scope) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function cupolaOfHit(entityType: string, entityId: string, tripId: string | null): string | null {
+    if (
+      entityType === 'page' ||
+      entityType === 'dream' ||
+      entityType === 'dream_board' ||
+      entityType === 'travel_trip'
+    ) {
+      const value = hitRow(entityType, entityId)?.['cupolaId'];
+      return typeof value === 'string' ? value : null;
+    }
+    if (entityType === 'project') {
+      const row = db
+        .select({ cupolaId: projects.cupolaId })
+        .from(projects)
+        .where(eq(projects.id, entityId))
+        .get();
+      return row?.cupolaId ?? null;
+    }
+    if (entityType === 'travel_reservation' && tripId !== null) {
+      const row = db
+        .select({ cupolaId: travelTrips.cupolaId })
+        .from(travelTrips)
+        .where(eq(travelTrips.id, tripId))
+        .get();
+      return row?.cupolaId ?? null;
+    }
+    return null;
+  }
+
+  function isPersonalScope(entityType: string, cupolaId: string | null): boolean {
+    if (cupolaId === null) {
+      return true;
+    }
+    if (entityType !== 'project') {
+      return false;
+    }
+    const row = db
+      .select({ isPersonal: cupolas.isPersonal })
+      .from(cupolas)
+      .where(eq(cupolas.id, cupolaId))
+      .get();
+    return row?.isPersonal === true;
+  }
+
+  function specialOfHit(ctx: Ctx, entityType: string, entityId: string): SearchSpecial | null {
+    if (entityType !== 'page') {
+      return null;
+    }
+    const day = db
+      .select({ id: journalDays.id })
+      .from(journalDays)
+      .where(and(scoped(journalDays, ctx.userId), eq(journalDays.pageId, entityId)))
+      .get();
+    if (day !== undefined) {
+      return 'journal';
+    }
+    const mother = db
+      .select({ kind: specialPages.kind })
+      .from(specialPages)
+      .where(and(scoped(specialPages, ctx.userId), eq(specialPages.pageId, entityId)))
+      .get();
+    if (mother !== undefined) {
+      return mother.kind === 'journal' ? 'journal' : 'review';
+    }
+    const review = db
+      .select({ id: weeklyReviews.id })
+      .from(weeklyReviews)
+      .where(and(scoped(weeklyReviews, ctx.userId), eq(weeklyReviews.pageId, entityId)))
+      .get();
+    if (review !== undefined) {
+      return 'review';
+    }
+    return null;
+  }
+
   return {
     query(ctx, input) {
       input.entityTypes?.forEach((type) => core.registry.get(type));
+      if (
+        typeof input.scope === 'string' &&
+        input.scope !== 'all' &&
+        input.scope !== 'personal' &&
+        cupolaRoleOf(db, input.scope, ctx.userId) === null
+      ) {
+        return { items: [] };
+      }
       const wanted = Number.isFinite(input.limit) ? Math.max(1, Math.trunc(input.limit)) : 1;
       let fetchLimit = Math.min(wanted, MAX_SEARCH_FETCH);
       let hits: ReturnType<typeof searchIndex.query> = [];
@@ -253,7 +442,11 @@ export function createSearchService(core: Core): SearchService {
           hit,
           ...hitVisibility(ctx, hit.entityType, hit.entityId),
         }));
-        visible = checked.filter((entry) => entry.visible);
+        visible = checked.filter(
+          (entry) =>
+            entry.visible &&
+            matchesFilters(ctx, entry.hit.entityType, entry.hit.entityId, entry.tripId, input),
+        );
         if (
           visible.length >= wanted ||
           hits.length < fetchLimit ||
@@ -272,6 +465,7 @@ export function createSearchService(core: Core): SearchService {
           title: hit.title,
           snippet: hit.snippet,
           tripId,
+          special: specialOfHit(ctx, hit.entityType, hit.entityId),
           day:
             hit.entityType === 'event'
               ? nextEventDay(db, ctx.userId, now, hit.entityId)
@@ -285,5 +479,89 @@ export function createSearchService(core: Core): SearchService {
     reindex(ctx) {
       return core.transaction(() => ({ indexed: reindexUser(core, ctx.userId) }));
     },
+
+    recents: {
+      list(ctx) {
+        return {
+          items: db
+            .select()
+            .from(searchRecents)
+            .where(scoped(searchRecents, ctx.userId))
+            .orderBy(desc(searchRecents.usedAt), desc(searchRecents.id))
+            .limit(LIMITS.searchRecents)
+            .all()
+            .map(toRecent),
+        };
+      },
+
+      add(ctx, input) {
+        const query = input.trim();
+        if (query.length === 0 || query.length > LIMITS.searchQuery) {
+          throw new ValidationError(RECENT_QUERY_MESSAGE);
+        }
+        const queryKey = recentQueryKey(query);
+        const now = ctx.now();
+        const existing = db
+          .select()
+          .from(searchRecents)
+          .where(and(scoped(searchRecents, ctx.userId), eq(searchRecents.queryKey, queryKey)))
+          .get();
+        const id = existing?.id ?? newId();
+        if (existing === undefined) {
+          db.insert(searchRecents)
+            .values({
+              id,
+              userId: ctx.userId,
+              createdAt: now,
+              updatedAt: now,
+              query,
+              queryKey,
+              usedAt: now,
+            })
+            .run();
+        } else {
+          db.update(searchRecents)
+            .set({ query, usedAt: now, updatedAt: now })
+            .where(and(eq(searchRecents.userId, ctx.userId), eq(searchRecents.id, id)))
+            .run();
+        }
+        const stale = db
+          .select({ id: searchRecents.id })
+          .from(searchRecents)
+          .where(eq(searchRecents.userId, ctx.userId))
+          .orderBy(desc(searchRecents.usedAt), desc(searchRecents.id))
+          .all()
+          .slice(LIMITS.searchRecents);
+        for (const row of stale) {
+          db.delete(searchRecents)
+            .where(and(eq(searchRecents.userId, ctx.userId), eq(searchRecents.id, row.id)))
+            .run();
+        }
+        return toRecent(ownRecent(ctx.userId, id));
+      },
+
+      clear(ctx) {
+        db.delete(searchRecents).where(eq(searchRecents.userId, ctx.userId)).run();
+      },
+
+      remove(ctx, id) {
+        ownRecent(ctx.userId, id);
+        db.delete(searchRecents)
+          .where(and(eq(searchRecents.userId, ctx.userId), eq(searchRecents.id, id)))
+          .run();
+      },
+    },
   };
+
+  function ownRecent(userId: string, id: string) {
+    const row = db
+      .select()
+      .from(searchRecents)
+      .where(and(eq(searchRecents.userId, userId), eq(searchRecents.id, id)))
+      .get();
+    if (row === undefined || row.deletedAt !== null) {
+      throw new NotFoundError(RECENT_MISSING_MESSAGE);
+    }
+    return row;
+  }
 }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EditorDoc } from '@cupula/contracts';
-import { dumpTable, newId } from '@cupula/db';
+import { dumpTable, newId, taskFocus, weeklyReviews } from '@cupula/db';
 import { DEFAULT_TIME_ZONE, addDays, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
 import { ValidationError } from '../errors.ts';
 import {
@@ -1083,6 +1083,92 @@ interface MutatedExport {
   readonly clock: TestClock;
 }
 
+interface TodayFixture {
+  readonly day: string;
+  readonly journalPageId: string;
+  readonly motherId: string;
+  readonly reviewPageId: string;
+  readonly cupolaId: string;
+}
+
+async function populateToday(target: OpenVault): Promise<TodayFixture> {
+  const ctx = target.ctx;
+  const { services } = target.vault;
+  const now = target.clock.now();
+  const day = formatDay(now, DEFAULT_TIME_ZONE);
+  const opened = services.journal.open(ctx, day);
+  services.journal.update(ctx, day, { mood: 4, starred: true, highlight: 'Dia de sol' });
+  const mother = services.specialPages.ensure(ctx, 'journal');
+  const reviewPage = services.pages.create(ctx, { title: 'Revisão da semana 48' });
+  const task = services.tasks.create(ctx, { title: 'Focar na mudança' });
+  const cupola = services.cupolas.create(ctx, { name: 'Casa' });
+  services.search.recents.add(ctx, 'farol');
+  services.quotes.create(ctx, { text: 'A persistência é o caminho', author: 'Provérbio' });
+
+  const handle = await rawHandle(target.dataDir);
+  try {
+    handle.db
+      .insert(weeklyReviews)
+      .values({
+        id: newId(),
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        weekStart: '2027-01-11',
+        status: 'done',
+        pageId: reviewPage.id,
+        completedAt: now,
+      })
+      .run();
+    handle.db
+      .insert(taskFocus)
+      .values({
+        id: newId(),
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        taskId: task.id,
+        weekStart: '2027-01-11',
+      })
+      .run();
+  } finally {
+    handle.close();
+  }
+
+  return {
+    day,
+    journalPageId: opened.pageId,
+    motherId: mother.pageId,
+    reviewPageId: reviewPage.id,
+    cupolaId: cupola.id,
+  };
+}
+
+async function exportTodayMutated(
+  mutate: (data: { tables: Record<string, unknown[]> }, fixture: TodayFixture) => void,
+) {
+  const original = await openVault();
+  env = original;
+  const fixture = await populateToday(original);
+  const exported = await original.vault.services.exporter.exportAll(original.ctx);
+  original.vault.close();
+  const dataPath = path.join(exported.path, EXPORT_DATA_FILE);
+  const data = JSON.parse(readFileSync(dataPath, 'utf8')) as {
+    tables: Record<string, unknown[]>;
+  };
+  mutate(data, fixture);
+  writeFileSync(dataPath, JSON.stringify(data));
+  return { target: { path: exported.path, clock: original.clock }, fixture };
+}
+
+function rowById(rows: readonly unknown[] | undefined, id: string): Record<string, unknown> {
+  const row = (rows ?? []).find((entry) => (entry as Record<string, unknown>)['id'] === id);
+  if (row === undefined) {
+    throw new Error(`linha ${id} ausente na exportação`);
+  }
+  return row as Record<string, unknown>;
+}
+
 async function exportMutated(mutate: (data: { tables: Record<string, unknown[]> }) => void) {
   const original = await openVault();
   env = original;
@@ -1275,5 +1361,170 @@ describe('ida e volta das tabelas dos Sonhos (fase 9, B6)', () => {
     const ctx = imported.ctx(grant, 'req-importado');
     expect(imported.services.dreams.today(ctx)).toBeNull();
     expect(imported.services.dreams.list(ctx, { limit: 10 }).items).toEqual([]);
+  });
+});
+
+describe('ida e volta das tabelas da fase 10 (B5)', () => {
+  it('leva o diário, a revisão, o foco, a página-mãe, as recentes e as frases', async () => {
+    env = await openVault();
+    const original = env;
+    const fixture = await populateToday(original);
+    const exported = await original.vault.services.exporter.exportAll(original.ctx);
+    original.vault.close();
+
+    const targetDir = path.join(tempDir(), 'hoje-importado');
+    const result = await importExport({
+      dataDir: targetDir,
+      exportDir: exported.path,
+      password: PASSWORD,
+      now: original.clock.now,
+      testKdf: TEST_KDF,
+    });
+    expect(result.missingFiles).toBe(0);
+
+    const imported = newVault(targetDir, original.clock);
+    const grant = await imported.login(PASSWORD);
+    const ctx = imported.ctx(grant, 'req-importado');
+    const { services } = imported;
+
+    expect(services.journal.get(ctx, fixture.day)).toMatchObject({
+      pageId: fixture.journalPageId,
+      mood: 4,
+      starred: true,
+      highlight: 'Dia de sol',
+    });
+    expect(services.pages.get(ctx, fixture.motherId).title).toBe('Diário');
+    expect(services.pages.get(ctx, fixture.reviewPageId).title).toBe('Revisão da semana 48');
+    expect(services.search.recents.list(ctx).items.map((item) => item.query)).toEqual(['farol']);
+    expect(services.quotes.list(ctx).items.map((quote) => quote.text)).toEqual([
+      'A persistência é o caminho',
+    ]);
+
+    const handle = await rawHandle(targetDir, PASSWORD);
+    try {
+      expect(dumpTable(handle, 'journal_days')).toHaveLength(1);
+      expect(dumpTable(handle, 'weekly_reviews')).toHaveLength(1);
+      expect(dumpTable(handle, 'task_focus')).toHaveLength(1);
+      expect(dumpTable(handle, 'special_pages')).toHaveLength(1);
+      expect(dumpTable(handle, 'search_recents')).toHaveLength(1);
+      expect(dumpTable(handle, 'quotes')).toHaveLength(1);
+    } finally {
+      handle.close();
+    }
+  });
+
+  it('recusa nota de diário marcada em cúpula na importação', async () => {
+    const { target, fixture } = await exportTodayMutated((data, fixed) => {
+      const row = rowById(data.tables['pages'], fixed.journalPageId);
+      row['cupola_id'] = fixed.cupolaId;
+    });
+
+    await expect(
+      importExport({
+        dataDir: path.join(tempDir(), 'diario-em-cupula'),
+        exportDir: target.path,
+        password: PASSWORD,
+        now: target.clock.now,
+        testKdf: TEST_KDF,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(fixture.journalPageId).not.toBe('');
+  });
+
+  it('recusa página-mãe em cúpula na importação', async () => {
+    const { target } = await exportTodayMutated((data, fixed) => {
+      const row = rowById(data.tables['pages'], fixed.motherId);
+      row['cupola_id'] = fixed.cupolaId;
+    });
+
+    await expect(
+      importExport({
+        dataDir: path.join(tempDir(), 'mae-em-cupula'),
+        exportDir: target.path,
+        password: PASSWORD,
+        now: target.clock.now,
+        testKdf: TEST_KDF,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('recusa nota de revisão marcada em cúpula na importação', async () => {
+    const { target } = await exportTodayMutated((data, fixed) => {
+      const row = rowById(data.tables['pages'], fixed.reviewPageId);
+      row['cupola_id'] = fixed.cupolaId;
+    });
+
+    await expect(
+      importExport({
+        dataDir: path.join(tempDir(), 'revisao-em-cupula'),
+        exportDir: target.path,
+        password: PASSWORD,
+        now: target.clock.now,
+        testKdf: TEST_KDF,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('anula a página do diário que não veio e avisa', async () => {
+    const { target, fixture } = await exportTodayMutated((data) => {
+      const row = (data.tables['journal_days'] ?? [])[0] as Record<string, unknown>;
+      row['page_id'] = newId();
+    });
+    const warnings: { message: string; fields?: Record<string, string | number | boolean> }[] = [];
+    const targetDir = path.join(tempDir(), 'diario-sem-pagina');
+    await importExport({
+      dataDir: targetDir,
+      exportDir: target.path,
+      password: PASSWORD,
+      now: target.clock.now,
+      testKdf: TEST_KDF,
+      logger: {
+        info: () => undefined,
+        warn: (message, fields) => {
+          warnings.push({ message, ...(fields === undefined ? {} : { fields }) });
+        },
+        error: () => undefined,
+      },
+    });
+
+    expect(warnings.some((entry) => entry.fields?.['detachedJournalDays'] === 1)).toBe(true);
+    const imported = newVault(targetDir, target.clock);
+    const grant = await imported.login(PASSWORD);
+    const ctx = imported.ctx(grant, 'req-importado');
+    expect(imported.services.journal.get(ctx, fixture.day)).toMatchObject({
+      pageId: null,
+      mood: 4,
+    });
+  });
+
+  it('descarta o foco de tarefa que não veio e avisa', async () => {
+    const { target } = await exportTodayMutated((data) => {
+      const row = (data.tables['task_focus'] ?? [])[0] as Record<string, unknown>;
+      row['task_id'] = newId();
+    });
+    const warnings: { message: string; fields?: Record<string, string | number | boolean> }[] = [];
+    const targetDir = path.join(tempDir(), 'foco-sem-tarefa');
+    await importExport({
+      dataDir: targetDir,
+      exportDir: target.path,
+      password: PASSWORD,
+      now: target.clock.now,
+      testKdf: TEST_KDF,
+      logger: {
+        info: () => undefined,
+        warn: (message, fields) => {
+          warnings.push({ message, ...(fields === undefined ? {} : { fields }) });
+        },
+        error: () => undefined,
+      },
+    });
+
+    expect(warnings.some((entry) => entry.fields?.['droppedTaskFocus'] === 1)).toBe(true);
+    const handle = await rawHandle(targetDir, PASSWORD);
+    try {
+      expect(dumpTable(handle, 'task_focus')).toEqual([]);
+    } finally {
+      handle.close();
+    }
   });
 });

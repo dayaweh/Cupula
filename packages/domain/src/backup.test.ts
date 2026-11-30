@@ -170,6 +170,13 @@ describe('backup', () => {
     handle.sqlite.exec('DROP TABLE search_docs');
     handle.sqlite.exec('ALTER TABLE activity_log DROP COLUMN undoable');
     for (const table of [
+      'weather_cache',
+      'weekly_reviews',
+      'task_focus',
+      'special_pages',
+      'search_recents',
+      'quotes',
+      'journal_days',
       'dream_board_items',
       'dream_links',
       'dream_boards',

@@ -19,6 +19,8 @@ import type {
   PlaceSearchClient,
   TravelRateClient,
 } from '../external/index.ts';
+import { createOpenMeteoWeatherClient } from '../external/open-meteo.ts';
+import type { WeatherClient } from '../external/open-meteo.ts';
 import { googleEndpointsFromEnv } from '../google/endpoints.ts';
 import type { GoogleEndpoints } from '../google/endpoints.ts';
 import { builtinNoteTemplateDoc } from '../note-templates.ts';
@@ -28,6 +30,14 @@ import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
 import { createAgendaService } from './agenda.ts';
 import type { AgendaService } from './agenda.ts';
+import { createJournalService } from './journal.ts';
+import type { JournalService } from './journal.ts';
+import { createQuotesService } from './quotes.ts';
+import type { QuotesService } from './quotes.ts';
+import { createSpecialPagesService } from './special-pages.ts';
+import type { SpecialPagesService } from './special-pages.ts';
+import { createWeatherService } from './weather.ts';
+import type { WeatherService } from './weather.ts';
 import { createDreamBoardsService } from './dream-boards.ts';
 import type { DreamBoardsService } from './dream-boards.ts';
 import { createDreamImagesService } from './dream-images.ts';
@@ -174,6 +184,10 @@ export interface Services {
   readonly notifications: NotificationsService;
   readonly files: FilesService;
   readonly search: SearchService;
+  readonly specialPages: SpecialPagesService;
+  readonly journal: JournalService;
+  readonly weather: WeatherService;
+  readonly quotes: QuotesService;
   readonly backups: BackupsService;
   readonly exporter: ExporterService;
   readonly pages: PagesService;
@@ -251,6 +265,7 @@ export interface TravelExternalClients {
   readonly places?: PlaceSearchClient | undefined;
   readonly maps?: MapTileClient | undefined;
   readonly images?: ImageSearchClient | undefined;
+  readonly weather?: WeatherClient | undefined;
 }
 
 export interface CreateServicesOptions {
@@ -368,6 +383,13 @@ export function createServices(
     saveContent: (ctx, pageId, input) => pages.saveContent(ctx, pageId, input),
     pageDetail: (ctx, pageId) => pages.get(ctx, pageId),
   });
+  const agenda = createAgendaService(core);
+  const specialPages = createSpecialPagesService(core, { pages });
+  const journal = createJournalService(core, { pages, agenda });
+  const weather = createWeatherService(core, {
+    client: external.weather ?? createOpenMeteoWeatherClient(),
+  });
+  const quotes = createQuotesService(core);
 
   const financeBudgets = createFinanceBudgetsService(core);
   const goals = createGoalsService(core);
@@ -422,6 +444,10 @@ export function createServices(
     notifications: createNotificationsService(core),
     files: createFilesService(core),
     search: createSearchService(core),
+    specialPages,
+    journal,
+    weather,
+    quotes,
     backups: createBackupsService(core),
     exporter: createExporterService(core),
     pages,
@@ -483,7 +509,7 @@ export function createServices(
         googleMotor.mirrorService.assertScopeEditable(ctx, eventId, scope);
       },
     }),
-    agenda: createAgendaService(core),
+    agenda,
     googleAccounts: {
       ...accounts,
       syncNow: (ctx) => googleMotor.syncNow(ctx),
@@ -656,6 +682,7 @@ export type {
   GoogleMirrorService,
   GoogleMotorService,
   HabitsService,
+  JournalService,
   LifeAreasService,
   LifeWheelService,
   LinksService,
@@ -669,9 +696,11 @@ export type {
   PeopleService,
   PersonImportService,
   PersonMentionsService,
+  QuotesService,
   RemindersService,
   SearchService,
   SettingsService,
+  SpecialPagesService,
   TagsService,
   TravelChecklistsService,
   TravelCompanionsService,
@@ -682,4 +711,5 @@ export type {
   TravelPlacesService,
   TravelReservationsService,
   TravelTripsService,
+  WeatherService,
 };

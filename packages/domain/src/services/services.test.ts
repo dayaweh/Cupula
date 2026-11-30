@@ -34,6 +34,7 @@ import {
 } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createFakeImageSearchClient } from '../test-support/dreams-fake-openverse.ts';
+import { createFakeWeatherClient } from '../test-support/weather-fake.ts';
 import { createCupula } from '../vault.ts';
 import { linkTitleKey } from './links.ts';
 import { JOB_KINDS } from './index.ts';
@@ -671,7 +672,7 @@ describe('lembretes e notificações', () => {
 
 describe('preferências', () => {
   it('devolve os padrões e aplica alterações parciais', () => {
-    expect(services.settings.get(ctx)).toEqual({
+    expect(services.settings.get(ctx)).toMatchObject({
       theme: 'system',
       density: 'comfortable',
       locale: 'pt-BR',
@@ -1337,5 +1338,56 @@ describe('serviços da fase 9 registrados em createServices', () => {
     } finally {
       setup.vault.close();
     }
+  });
+});
+
+describe('serviços da fase 10 registrados em createServices', () => {
+  it('expõe a página-mãe e o diário de hoje', () => {
+    const mother = services.specialPages.ensure(ctx, 'journal');
+    expect(services.pages.get(ctx, mother.pageId).title).toBe('Diário');
+
+    const today = formatDay(env.clock.now(), 'America/Sao_Paulo');
+    const opened = services.journal.open(ctx, today);
+    expect(services.journal.get(ctx, today).pageId).toBe(opened.pageId);
+    expect(services.pages.get(ctx, opened.pageId).parentId).toBe(mother.pageId);
+  });
+
+  it('injeta o cliente de clima no serviço de clima', async () => {
+    const fake = createFakeWeatherClient();
+    const vault = createCupula({
+      dataDir: tempDir(),
+      now: env.clock.now,
+      testKdf: TEST_KDF,
+      external: { weather: fake.client },
+    });
+    const grant = await vault.setup(PASSWORD);
+    const weatherCtx = vault.ctx(grant, 'req-clima');
+    try {
+      vault.services.settings.patch(weatherCtx, {
+        weather: {
+          city: {
+            name: 'São Paulo',
+            admin: 'São Paulo',
+            country: 'Brasil',
+            latitude: -23.5505,
+            longitude: -46.6333,
+            timeZone: 'America/Sao_Paulo',
+          },
+        },
+      });
+      const weather = await vault.services.weather.read(weatherCtx);
+      expect(weather?.current.temperatureC).toBe(23.4);
+      expect(fake.forecastCalls).toEqual([
+        { latitude: -23.55, longitude: -46.63, timeZone: 'America/Sao_Paulo' },
+      ]);
+    } finally {
+      vault.close();
+    }
+  });
+
+  it('expõe as frases próprias e a frase do dia', () => {
+    const own = services.quotes.create(ctx, { text: 'Devagar se vai longe', author: 'Ditado' });
+    expect(services.quotes.list(ctx).items).toEqual([own]);
+    expect(services.quotes.today(ctx)).not.toBeNull();
   });
 });

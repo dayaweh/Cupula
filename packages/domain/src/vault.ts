@@ -72,6 +72,7 @@ import {
   seedPersonalCupola,
   sessions,
   settleDreamImport,
+  settleTodayImport,
   softDelete,
   touch,
   UnknownTableError,
@@ -1567,6 +1568,23 @@ function assertImportedOwners(handle: DatabaseHandle): void {
   }
 }
 
+function assertPersonalTodayPages(handle: DatabaseHandle): void {
+  const row = handle.sqlite
+    .prepare(
+      `SELECT count(*) AS n FROM "pages" p
+        WHERE p."cupola_id" is not null
+          AND (EXISTS (SELECT 1 FROM "journal_days" j WHERE j."page_id" = p."id")
+            OR EXISTS (SELECT 1 FROM "weekly_reviews" w WHERE w."page_id" = p."id")
+            OR EXISTS (SELECT 1 FROM "special_pages" s WHERE s."page_id" = p."id"))`,
+    )
+    .get();
+  if (readCount(row) > 0) {
+    throw new ValidationError(
+      'A exportação tem uma página de diário ou revisão marcada em cúpula.',
+    );
+  }
+}
+
 export class Vault {
   readonly dataDir: string;
   readonly #now: Clock;
@@ -1940,6 +1958,7 @@ export class Vault {
             }
             assertImportedUsers(core.handle);
             assertImportedOwners(core.handle);
+            assertPersonalTodayPages(core.handle);
             let settled: { droppedLinks: number };
             try {
               settled = settleDreamImport(core.handle);
@@ -1953,6 +1972,18 @@ export class Vault {
               this.#logger.warn('Ligações de sonho sem alvo foram descartadas na importação.', {
                 droppedLinks: settled.droppedLinks,
               });
+            }
+            const todaySettled = settleTodayImport(core.handle);
+            const todayDetached =
+              todaySettled.detachedJournalDays +
+              todaySettled.detachedWeeklyReviews +
+              todaySettled.droppedSpecialPages +
+              todaySettled.droppedTaskFocus;
+            if (todayDetached > 0) {
+              this.#logger.warn(
+                'Ligações do diário, da revisão e do foco sem alvo foram ajustadas na importação.',
+                { ...todaySettled },
+              );
             }
             if (exportedCircles.length === 0) {
               const everyone = core.db
