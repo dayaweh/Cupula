@@ -1,0 +1,2581 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Início · hoje · Cúpula</title>
+    <meta
+      name="description"
+      content="Protótipo da Início da fase 10: os quinze cartões, o aviso da revisão e o modo Editar Início."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+    <script src="prancha.js" defer></script>
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-cupula" viewBox="0 0 24 24">
+          <path d="M4 17.5a8 8 0 0 1 16 0z" />
+          <path d="M2.5 20.5h19" />
+          <path d="M12 9.5V5.5" />
+        </symbol>
+        <symbol id="i-casa" viewBox="0 0 24 24">
+          <path d="M3.5 11 12 4l8.5 7" />
+          <path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5h4v5h3.5a1 1 0 0 0 1-1V9.5" />
+        </symbol>
+        <symbol id="i-calendario" viewBox="0 0 24 24">
+          <path d="M7 5.5h10a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8.5a3 3 0 0 1 3-3z" />
+          <path d="M4 10h16" />
+          <path d="M8.5 3.5v4" />
+          <path d="M15.5 3.5v4" />
+        </symbol>
+        <symbol id="i-nota" viewBox="0 0 24 24">
+          <path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" />
+          <path d="M14.5 3.5V8H19" />
+          <path d="M9 13h6" />
+          <path d="M9 16.5h4" />
+        </symbol>
+        <symbol id="i-diario" viewBox="0 0 24 24">
+          <path d="M5.5 5A2.5 2.5 0 0 1 8 2.5h11V19H8a2.5 2.5 0 0 0-2.5 2.5z" />
+          <path d="M5.5 5v16.5" />
+          <path
+            d="M12.1 9.4c-.9-1.5-3-0.7-3 1 0 1.3 2.2 2.9 3 3.4.8-.5 3-2.1 3-3.4 0-1.7-2.1-2.5-3-1z"
+          />
+        </symbol>
+        <symbol id="i-meta" viewBox="0 0 24 24">
+          <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z" />
+          <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+          <path d="M12 12h.01" />
+        </symbol>
+        <symbol id="i-moeda" viewBox="0 0 24 24">
+          <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+          <path
+            d="M14.6 9.4c-.5-.8-1.5-1.3-2.6-1.3-1.5 0-2.6.8-2.6 2 0 1.2 1 1.6 2.6 2s2.6.8 2.6 2c0 1.2-1.1 2-2.6 2-1.2 0-2.2-.5-2.7-1.4"
+          />
+          <path d="M12 6.3V8" />
+          <path d="M12 16v1.7" />
+        </symbol>
+        <symbol id="i-pasta" viewBox="0 0 24 24">
+          <path
+            d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.2h8a1.5 1.5 0 0 1 1.5 1.5v7.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"
+          />
+        </symbol>
+        <symbol id="i-pessoas" viewBox="0 0 24 24">
+          <path d="M9 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+          <path d="M3.5 19c.5-3 2.7-4.5 5.5-4.5s5 1.5 5.5 4.5" />
+          <path d="M17 11.7a2.2 2.2 0 1 0 0-4.4" />
+          <path d="M16.5 14.3c2.2.1 3.7 1.4 4 3.7" />
+        </symbol>
+        <symbol id="i-aviao" viewBox="0 0 24 24">
+          <path d="M20.5 3.5 3.5 10.5l6.5 2.5 2.5 6.5z" />
+          <path d="M10 13 20.5 3.5" />
+        </symbol>
+        <symbol id="i-sonhos" viewBox="0 0 24 24">
+          <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />
+          <path d="M17 3.5v3.5" />
+          <path d="M15.25 5.25h3.5" />
+        </symbol>
+        <symbol id="i-busca" viewBox="0 0 24 24">
+          <path d="M11 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z" />
+          <path d="M16 16l4 4" />
+        </symbol>
+        <symbol id="i-sol" viewBox="0 0 24 24">
+          <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+          <path d="M12 3v2" />
+          <path d="M12 19v2" />
+          <path d="M3 12h2" />
+          <path d="M19 12h2" />
+          <path d="M5.6 5.6 7 7" />
+          <path d="M17 17l1.4 1.4" />
+          <path d="M5.6 18.4 7 17" />
+          <path d="M17 7l1.4-1.4" />
+        </symbol>
+        <symbol id="i-lua" viewBox="0 0 24 24">
+          <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
+        </symbol>
+        <symbol id="i-sistema" viewBox="0 0 24 24">
+          <path
+            d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5z"
+          />
+          <path d="M9 20h6" />
+          <path d="M12 16v4" />
+        </symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24">
+          <path d="M4 7h16" />
+          <path d="M4 12h16" />
+          <path d="M4 17h10" />
+        </symbol>
+        <symbol id="i-painel" viewBox="0 0 24 24">
+          <path d="M6.5 4.5h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z" />
+          <path d="M9.5 4.5v15" />
+        </symbol>
+        <symbol id="i-mais" viewBox="0 0 24 24">
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </symbol>
+        <symbol id="i-menos" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+        </symbol>
+        <symbol id="i-seta" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+          <path d="M13 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-seta-esq" viewBox="0 0 24 24">
+          <path d="M19 12H5" />
+          <path d="M11 6l-6 6 6 6" />
+        </symbol>
+        <symbol id="i-gota" viewBox="0 0 24 24">
+          <path d="M12 3.5c3.5 4 6 7 6 10a6 6 0 0 1-12 0c0-3 2.5-6 6-10z" />
+        </symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24">
+          <path d="M9 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-copiar" viewBox="0 0 24 24">
+          <path d="M10.5 8.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z" />
+          <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+        </symbol>
+        <symbol id="i-presente" viewBox="0 0 24 24">
+          <path d="M5.5 9h13a1 1 0 0 1 1 1v2.5h-15V10a1 1 0 0 1 1-1z" />
+          <path d="M5.5 12.5V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6.5" />
+          <path d="M12 9v11" />
+          <path d="M12 9C10 9 8 8 8 6.5S10 4.5 12 9c2-4.5 4-3 4-2.5S14 9 12 9z" />
+        </symbol>
+        <symbol id="i-mensagem" viewBox="0 0 24 24">
+          <path
+            d="M6.5 4.5h11a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5v-3.5h-.5A2.5 2.5 0 0 1 4 14V7a2.5 2.5 0 0 1 2.5-2.5z"
+          />
+        </symbol>
+        <symbol id="i-desce" viewBox="0 0 24 24">
+          <path d="M12 5v14" />
+          <path d="M6 13l6 6 6-6" />
+        </symbol>
+        <symbol id="i-sobe" viewBox="0 0 24 24">
+          <path d="M12 19V5" />
+          <path d="M6 11l6-6 6 6" />
+        </symbol>
+        <symbol id="i-clima" viewBox="0 0 24 24">
+          <path d="M8.5 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+          <path d="M8.5 2v1.5" />
+          <path d="M3 8.5h1.5" />
+          <path d="M4.6 4.6l1 1" />
+          <path d="M12.4 4.6l-1 1" />
+          <path d="M9 20h8.5a3.5 3.5 0 0 0 .5-6.95 5 5 0 0 0-9.6 1.3A3 3 0 0 0 9 20z" />
+        </symbol>
+        <symbol id="i-dica" viewBox="0 0 24 24">
+          <path d="M9 18h6" />
+          <path d="M10 21h4" />
+          <path
+            d="M12 3.5a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2v.1h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3.5z"
+          />
+        </symbol>
+        <symbol id="i-relogio" viewBox="0 0 24 24">
+          <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+          <path d="M12 7.5V12l3 2" />
+        </symbol>
+        <symbol id="i-tag" viewBox="0 0 24 24">
+          <path d="M3.5 12.5v-7a2 2 0 0 1 2-2h7l8 8a2 2 0 0 1 0 2.8l-6.2 6.2a2 2 0 0 1-2.8 0z" />
+          <path d="M8.5 8.5h.01" />
+        </symbol>
+        <symbol id="i-fechar" viewBox="0 0 24 24">
+          <path d="M6 6l12 12" />
+          <path d="M18 6 6 18" />
+        </symbol>
+        <symbol id="i-elo" viewBox="0 0 24 24">
+          <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+          <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+        </symbol>
+        <symbol id="i-entrar" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+          <path d="M13 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-hash" viewBox="0 0 24 24">
+          <path d="M5 9h14" />
+          <path d="M5 15h14" />
+          <path d="M10 4 8 20" />
+          <path d="M16 4l-2 16" />
+        </symbol>
+        <symbol id="i-revisao" viewBox="0 0 24 24">
+          <path d="M4.5 11.5a7.5 7.5 0 1 0 2.2-5.3" />
+          <path d="M4.5 4.5v4.2h4.2" />
+          <path d="M9 12.2 11.2 14.4 15.5 9.6" />
+        </symbol>
+        <symbol id="i-estrela" viewBox="0 0 24 24">
+          <path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.8-5.1 2.8 1-5.7-4.1-4 5.7-.8z" />
+        </symbol>
+        <symbol id="i-coracao" viewBox="0 0 24 24">
+          <path
+            d="M12 20.5C10 18.8 4.5 14.9 4.5 10.7A4.2 4.2 0 0 1 12 8a4.2 4.2 0 0 1 7.5 2.7c0 4.2-5.5 8.1-7.5 9.8z"
+          />
+        </symbol>
+        <symbol id="i-alca" viewBox="0 0 24 24">
+          <circle cx="9" cy="7" r="1.4" />
+          <circle cx="15" cy="7" r="1.4" />
+          <circle cx="9" cy="12" r="1.4" />
+          <circle cx="15" cy="12" r="1.4" />
+          <circle cx="9" cy="17" r="1.4" />
+          <circle cx="15" cy="17" r="1.4" />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 24 24">
+          <path d="m5.5 12.5 4.2 4.2L18.5 7.5" />
+        </symbol>
+        <symbol id="i-exportar" viewBox="0 0 24 24">
+          <path d="M12 4v10" />
+          <path d="m8 10 4 4 4-4" />
+          <path d="M5 16.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-2.5" />
+        </symbol>
+        <symbol id="i-imagem" viewBox="0 0 24 24">
+          <rect x="3.5" y="5" width="17" height="14" rx="2" />
+          <circle cx="9" cy="10" r="1.5" />
+          <path d="m6 17 4.5-4 3 2.5 2.5-2 3 3.5" />
+        </symbol>
+        <symbol id="i-sino" viewBox="0 0 24 24">
+          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+          <path d="M10 20.5a2 2 0 0 0 4 0" />
+        </symbol>
+        <symbol id="i-ajustar" viewBox="0 0 24 24">
+          <path d="M4 7h9" />
+          <path d="M17 7h3" />
+          <circle cx="15" cy="7" r="2" />
+          <path d="M4 17h3" />
+          <path d="M11 17h9" />
+          <circle cx="9" cy="17" r="2" />
+        </symbol>
+        <symbol id="i-humor-1" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.4 16.4c1.6-2.2 5.6-2.2 7.2 0" />
+        </symbol>
+        <symbol id="i-humor-2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 16c1.4-1.5 5-1.5 6.4 0" />
+        </symbol>
+        <symbol id="i-humor-3" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 15.8h6.4" />
+        </symbol>
+        <symbol id="i-humor-4" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 14.8c1.4 1.8 5 1.8 6.4 0" />
+        </symbol>
+        <symbol id="i-humor-5" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8 14c1.6 3 6.4 3 8 0" />
+        </symbol>
+        <symbol id="i-tempo-nublado" viewBox="0 0 24 24">
+          <path d="M7 18h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 12.3 2.9 2.9 0 0 0 7 18z" />
+        </symbol>
+        <symbol id="i-tempo-chuva" viewBox="0 0 24 24">
+          <path d="M7 15.5h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 9.8 2.9 2.9 0 0 0 7 15.5z" />
+          <path d="M8.5 18v2.5" />
+          <path d="M12 18.5v2.5" />
+          <path d="M15.5 18v2.5" />
+        </symbol>
+        <symbol id="i-tempo-garoa" viewBox="0 0 24 24">
+          <path d="M7 15.5h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 9.8 2.9 2.9 0 0 0 7 15.5z" />
+          <path d="M9 18.5v1.5" />
+          <path d="M12 19v1.5" />
+          <path d="M15 18.5v1.5" />
+        </symbol>
+        <symbol id="i-tempo-trovao" viewBox="0 0 24 24">
+          <path d="M7 14.5h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 8.8 2.9 2.9 0 0 0 7 14.5z" />
+          <path d="m12.6 15.5-2.1 3.3h2.4l-1 2.2" />
+        </symbol>
+        <symbol id="i-tempo-neve" viewBox="0 0 24 24">
+          <path d="M7 14.5h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 8.8 2.9 2.9 0 0 0 7 14.5z" />
+          <path d="M9 18.5h.01" />
+          <path d="M12 20h.01" />
+          <path d="M15 18.5h.01" />
+        </symbol>
+        <symbol id="i-tempo-nevoa" viewBox="0 0 24 24">
+          <path d="M7 14.5h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 8.8 2.9 2.9 0 0 0 7 14.5z" />
+          <path d="M5 17.5h14" />
+          <path d="M7 20.5h10" />
+        </symbol>
+        <symbol id="i-tempo-pancadas" viewBox="0 0 24 24">
+          <path d="M4 7.5h1.5" />
+          <path d="M5.2 4.7l1 1" />
+          <path d="M10.5 4.5a3 3 0 0 1 2.4 4.8" />
+          <path d="M8.5 14.5H17a3.3 3.3 0 0 0 .3-6.6 4.6 4.6 0 0 0-8.9 1.2 2.8 2.8 0 0 0 .1 5.4z" />
+          <path d="M10 17v2" />
+          <path d="M14 17.5v2" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="pagina">
+      <header class="abertura-prancha">
+        <h1>Início, o dia e a semana</h1>
+        <p class="abertura-prancha__linha">
+          A prancha de aprovação da Início da fase 10: quinze cartões na ordem do contrato, o aviso
+          da revisão pendente e o modo Editar Início. Os mesmos tokens, fontes e cores por área do
+          Ateliê.
+        </p>
+        <p class="abertura-prancha__dados num">
+          Pista P · 30/11/2026 · 1 Início e 2 Editar Início · claro, escuro e 360 px
+        </p>
+        <nav class="indice" aria-label="Telas desta prancha">
+          <a href="#amostra-01">Início</a>
+          <a href="#amostra-01-escuro">Início no escuro</a>
+          <a href="#amostra-01-360">Início em 360</a>
+          <a href="#amostra-02">Editar Início</a>
+          <a href="diario.html">Diário</a>
+          <a href="revisao.html">Revisão semanal</a>
+          <a href="meu-ano.html">Meu ano</a>
+        </nav>
+      </header>
+
+      <main id="principal">
+        <div class="pranchas">
+          <figure class="amostra" id="amostra-01" data-modelo>
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">01</span>
+              <span class="amostra__nome">Início</span>
+              <span class="amostra__meta">claro · 1280 px · rota /</span>
+            </figcaption>
+            <div class="palco">
+              <div class="tela" data-tema="claro">
+                <div class="app">
+                  <aside class="lateral" aria-label="Barra lateral">
+                    <div class="lateral__topo">
+                      <a class="marca" href="index.html" aria-label="Cúpula, ir para o início">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        <span>Cúpula</span>
+                      </a>
+                      <button
+                        class="btn-icone so-mesa"
+                        type="button"
+                        aria-label="Recolher barra lateral"
+                        title="Recolher barra lateral"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-painel" />
+                        </svg>
+                      </button>
+                      <button class="btn-icone so-celular" type="button" aria-label="Fechar menu">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-fechar" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    <button
+                      class="busca-atalho"
+                      type="button"
+                      aria-label="Buscar e abrir a paleta de comandos (Ctrl+K)"
+                    >
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-busca" />
+                      </svg>
+                      <span>Buscar ou comandar</span>
+                      <kbd>Ctrl K</kbd>
+                    </button>
+
+                    <nav aria-label="Áreas">
+                      <ul class="areas">
+                        <li>
+                          <a class="area" data-area="neutro" href="index.html" aria-current="page">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-casa" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Início</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="calendario" href="#" title="Calendário">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-calendario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Calendário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="#" title="Anotações">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-nota" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Anotações</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="diario.html" title="Diário">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-diario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Diário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="metas" href="#" title="Metas e Hábitos">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-meta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Metas e Hábitos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="financas" href="#" title="Finanças">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-moeda" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Finanças</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="neutro" href="#" title="Projetos">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pasta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Projetos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="pessoas" href="#" title="Pessoas">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pessoas" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Pessoas</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="viagens" href="#" title="Viagens">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-aviao" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Viagens</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="sonhos" href="#" title="Quadro dos Sonhos">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sonhos" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Quadro dos Sonhos</span>
+                          </a>
+                        </li>
+                      </ul>
+                    </nav>
+
+                    <div class="lateral__pe">
+                      <span class="avatar" data-area="metas" aria-hidden="true">D</span>
+                      <div class="lateral__quem">
+                        <strong>Dã</strong>
+                        <span>
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-cupula" />
+                          </svg>
+                          Tudo salvo neste aparelho
+                        </span>
+                      </div>
+                    </div>
+                  </aside>
+
+                  <div class="palco-app">
+                    <header class="barra barra--linha">
+                      <button
+                        class="btn-icone so-celular"
+                        type="button"
+                        aria-label="Abrir menu"
+                        aria-expanded="false"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-menu" />
+                        </svg>
+                      </button>
+                      <span class="barra__marca so-celular">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        Cúpula
+                      </span>
+                      <p class="barra__migalha">
+                        <strong>Início</strong>
+                        <span class="so-mesa">·</span>
+                        <span class="so-mesa">semana 49</span>
+                      </p>
+                      <div class="barra__acoes">
+                        <button class="btn-icone" type="button" aria-label="Buscar">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-busca" />
+                          </svg>
+                        </button>
+                        <div class="tema" role="group" aria-label="Tema de cor">
+                          <button
+                            type="button"
+                            data-tema-escolha="claro"
+                            aria-pressed="true"
+                            aria-label="Claro"
+                            title="Claro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sol" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            data-tema-escolha="sistema"
+                            aria-pressed="false"
+                            aria-label="Seguir o sistema"
+                            title="Seguir o sistema"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sistema" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            data-tema-escolha="escuro"
+                            aria-pressed="false"
+                            aria-label="Escuro"
+                            title="Escuro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-lua" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </header>
+
+                    <main class="conteudo">
+                      <div class="hoje">
+                        <div class="abertura">
+                          <div>
+                            <h1>Bom dia, Dã</h1>
+                            <p class="abertura__data">
+                              <strong>Segunda-feira</strong>, 30 de novembro de 2026
+                            </p>
+                          </div>
+                          <div class="abertura__acoes">
+                            <a class="btn btn--calmo" href="#amostra-02">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-ajustar" />
+                              </svg>
+                              Editar Início
+                            </a>
+                          </div>
+                        </div>
+
+                        <section class="faixa-revisao" aria-label="Revisão da semana pendente">
+                          <span class="faixa-revisao__selo" aria-hidden="true">
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-revisao" />
+                            </svg>
+                          </span>
+                          <div class="faixa-revisao__texto">
+                            <strong>Revisão da semana pendente</strong>
+                            <span class="num">
+                              Semana 48 · 23 a 29 de novembro · leva uns 12 minutos
+                            </span>
+                          </div>
+                          <div class="faixa-revisao__acoes">
+                            <button class="btn btn--calmo btn--p" type="button">
+                              Pular esta semana
+                            </button>
+                            <a class="btn btn--p" href="revisao.html">Fazer agora</a>
+                          </div>
+                        </section>
+
+                        <div class="inicio-grade">
+                          <section
+                            class="cartao cartao--captura"
+                            data-area="neutro"
+                            aria-label="Captura rápida"
+                          >
+                            <form class="captura" role="search">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-mais" />
+                              </svg>
+                              <input
+                                class="captura__campo"
+                                type="text"
+                                name="captura"
+                                placeholder="Anote qualquer coisa…"
+                                aria-label="Anote qualquer coisa"
+                                autocomplete="off"
+                              />
+                              <div class="captura__tipos" role="group" aria-label="Guardar como">
+                                <button type="button" aria-pressed="true">Nota</button>
+                                <button type="button" aria-pressed="false">Tarefa</button>
+                                <button type="button" aria-pressed="false">Ideia</button>
+                              </div>
+                              <kbd title="Atalho para focar aqui">/</kbd>
+                              <button class="btn btn--p" type="submit">Guardar</button>
+                            </form>
+                          </section>
+
+                          <section
+                            class="cartao cartao--diario"
+                            data-area="notas"
+                            aria-label="Diário de hoje"
+                          >
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-diario" />
+                                </svg>
+                              </span>
+                              <h2>Diário de hoje</h2>
+                              <span class="cartao__nota num">30/11</span>
+                            </div>
+                            <p class="diario-dia">Segunda-feira, 30 de novembro</p>
+                            <div class="humor" role="radiogroup" aria-label="Humor de hoje">
+                              <label>
+                                <input type="radio" name="humor-cartao" value="1" />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-1" />
+                                </svg>
+                                <span>péssimo</span>
+                              </label>
+                              <label>
+                                <input type="radio" name="humor-cartao" value="2" />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-2" />
+                                </svg>
+                                <span>ruim</span>
+                              </label>
+                              <label>
+                                <input type="radio" name="humor-cartao" value="3" />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-3" />
+                                </svg>
+                                <span>ok</span>
+                              </label>
+                              <label>
+                                <input type="radio" name="humor-cartao" value="4" checked />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                                <span>bom</span>
+                              </label>
+                              <label>
+                                <input type="radio" name="humor-cartao" value="5" />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-5" />
+                                </svg>
+                                <span>ótimo</span>
+                              </label>
+                            </div>
+                            <div class="diario-estrela">
+                              <button class="estrela" type="button" aria-pressed="true">
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                                Com estrela
+                              </button>
+                              <a class="link" href="diario.html">
+                                Abrir diário
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                            <p class="diario-destaque">
+                              “Segunda de recomeço. Arrumei a mesa antes de abrir o computador.”
+                            </p>
+                          </section>
+
+                          <section
+                            class="cartao"
+                            data-area="calendario"
+                            aria-label="Agenda de hoje"
+                          >
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-calendario" />
+                                </svg>
+                              </span>
+                              <h2>Agenda de hoje</h2>
+                              <span class="cartao__nota num">3</span>
+                              <a class="cartao__ir" href="#" aria-label="Abrir calendário">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                            <ol class="agenda-mini">
+                              <li class="agenda-mini__feito">
+                                <span class="agenda-mini__hora num">09:00</span>
+                                <span class="agenda-mini__marca" aria-hidden="true"></span>
+                                <div>
+                                  <div class="agenda-mini__titulo">Escrever o diário</div>
+                                  <div class="agenda-mini__meta">Em casa · 20 min</div>
+                                </div>
+                              </li>
+                              <li class="agenda-mini__proximo">
+                                <span class="agenda-mini__hora num">11:30</span>
+                                <span class="agenda-mini__marca" aria-hidden="true"></span>
+                                <div>
+                                  <div class="agenda-mini__titulo">
+                                    Alinhamento com o Studio Marés
+                                  </div>
+                                  <div class="agenda-mini__meta">
+                                    Chamada de vídeo · 45 min · em 2 h
+                                  </div>
+                                </div>
+                              </li>
+                              <li>
+                                <span class="agenda-mini__hora num">19:30</span>
+                                <span class="agenda-mini__marca" aria-hidden="true"></span>
+                                <div>
+                                  <div class="agenda-mini__titulo">Aula de cerâmica</div>
+                                  <div class="agenda-mini__meta">Ateliê da Rua Fidalga · torno</div>
+                                </div>
+                              </li>
+                            </ol>
+                            <div class="cartao__pe">
+                              <a class="link" href="#">
+                                Ver a semana
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                              <span class="cartao__nota num">Semana 49</span>
+                            </div>
+                          </section>
+
+                          <section
+                            class="cartao"
+                            data-area="calendario"
+                            aria-label="Tarefas do dia"
+                          >
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-check" />
+                                </svg>
+                              </span>
+                              <h2>Tarefas do dia</h2>
+                              <span class="cartao__nota num">1 de 4</span>
+                            </div>
+                            <ul class="lista-marcar">
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" checked />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">
+                                      Enviar proposta revisada ao Studio Marés
+                                    </span>
+                                    <span class="lista-marcar__meta">Projetos · até 11h</span>
+                                  </span>
+                                </label>
+                              </li>
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">
+                                      Pagar a fatura do cartão
+                                    </span>
+                                    <span class="lista-marcar__meta">Finanças · até sexta</span>
+                                  </span>
+                                  <span class="lista-marcar__lado num">R$ 812,40</span>
+                                </label>
+                              </li>
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo"
+                                      >Comprar esmalte celadon</span
+                                    >
+                                    <span class="lista-marcar__meta">Ateliê · antes da aula</span>
+                                  </span>
+                                </label>
+                              </li>
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">
+                                      Responder o e-mail da contadora
+                                    </span>
+                                    <span class="lista-marcar__meta">Finanças</span>
+                                  </span>
+                                </label>
+                              </li>
+                            </ul>
+                            <div class="cartao__pe">
+                              <a class="link" href="#">
+                                Ver tarefas
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                          </section>
+
+                          <section class="cartao" data-area="metas" aria-label="Foco da semana">
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-meta" />
+                                </svg>
+                              </span>
+                              <h2>Foco da semana</h2>
+                              <span class="cartao__nota num">4 de 5</span>
+                            </div>
+                            <p class="foco-topo num">Semana 49 · 30/11 a 06/12</p>
+                            <ul class="lista-marcar">
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">
+                                      Fechar o orçamento do Studio Marés
+                                    </span>
+                                    <span class="lista-marcar__meta">Projetos · até quarta</span>
+                                  </span>
+                                </label>
+                              </li>
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">
+                                      Terminar o capítulo 4 do livro
+                                    </span>
+                                    <span class="lista-marcar__meta">Metas · 20 páginas</span>
+                                  </span>
+                                </label>
+                              </li>
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">
+                                      Treinar 8 km no sábado
+                                    </span>
+                                    <span class="lista-marcar__meta">Metas · meia maratona</span>
+                                  </span>
+                                </label>
+                              </li>
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" checked />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">
+                                      Escolher as fotos da viagem a Paraty
+                                    </span>
+                                    <span class="lista-marcar__meta">Viagens · feita</span>
+                                  </span>
+                                </label>
+                              </li>
+                            </ul>
+                            <div class="cartao__pe">
+                              <a class="link" href="#">
+                                Ver o foco em Tarefas
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                          </section>
+
+                          <section class="cartao" data-area="metas" aria-label="Hábitos">
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-gota" />
+                                </svg>
+                              </span>
+                              <h2>Hábitos</h2>
+                              <span class="cartao__nota num">2 de 3</span>
+                            </div>
+                            <div class="agua-mini">
+                              <div class="agua-mini__topo">
+                                <span>Água</span>
+                                <span class="num"><strong>1.250</strong> / 2.000 ml</span>
+                              </div>
+                              <div
+                                class="trilho"
+                                role="progressbar"
+                                aria-label="Água de hoje, em mililitros"
+                                aria-valuemin="0"
+                                aria-valuemax="2000"
+                                aria-valuenow="1250"
+                                data-area="calendario"
+                              >
+                                <div class="trilho__valor" style="--valor: 62.5%"></div>
+                              </div>
+                            </div>
+                            <ul class="lista-marcar">
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" checked />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">Meditar 10 minutos</span>
+                                    <span class="lista-marcar__meta">Sequência de 12 dias</span>
+                                  </span>
+                                </label>
+                              </li>
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" checked />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo">Ler 20 páginas</span>
+                                    <span class="lista-marcar__meta">Sequência de 5 dias</span>
+                                  </span>
+                                </label>
+                              </li>
+                              <li>
+                                <label>
+                                  <input class="caixa" type="checkbox" />
+                                  <span class="lista-marcar__texto">
+                                    <span class="lista-marcar__titulo"
+                                      >Caminhada de 30 minutos</span
+                                    >
+                                    <span class="lista-marcar__meta">3 de 5 na semana</span>
+                                  </span>
+                                </label>
+                              </li>
+                            </ul>
+                            <div class="cartao__pe">
+                              <a class="link" href="#">
+                                Ver hábitos
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                              <span class="cartao__nota num">2 de 3</span>
+                            </div>
+                          </section>
+
+                          <section class="cartao" data-area="financas" aria-label="Finanças do mês">
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-moeda" />
+                                </svg>
+                              </span>
+                              <h2>Finanças do mês</h2>
+                              <span class="cartao__nota">novembro</span>
+                              <a class="cartao__ir" href="#" aria-label="Abrir finanças">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                            <div class="financas-resumo">
+                              <div class="financas-resumo__topo">
+                                <strong class="num">R$ 3.240 de R$ 4.500</strong>
+                                <span class="num">72%</span>
+                              </div>
+                              <div
+                                class="trilho"
+                                role="progressbar"
+                                aria-label="Orçamento de novembro usado"
+                                aria-valuemin="0"
+                                aria-valuemax="100"
+                                aria-valuenow="72"
+                              >
+                                <div class="trilho__valor" style="--valor: 72%"></div>
+                              </div>
+                              <ul class="categorias" aria-label="Categorias perto do limite">
+                                <li data-area="financas">
+                                  <span>Mercado</span>
+                                  <span class="num categorias__alerta">94%</span>
+                                  <div class="trilho trilho--fino">
+                                    <div class="trilho__valor" style="--valor: 94%"></div>
+                                  </div>
+                                </li>
+                                <li data-area="metas">
+                                  <span>Restaurantes</span>
+                                  <span class="num categorias__alerta">87%</span>
+                                  <div class="trilho trilho--fino">
+                                    <div class="trilho__valor" style="--valor: 87%"></div>
+                                  </div>
+                                </li>
+                                <li data-area="calendario">
+                                  <span>Transporte</span>
+                                  <span class="num">81%</span>
+                                  <div class="trilho trilho--fino">
+                                    <div class="trilho__valor" style="--valor: 81%"></div>
+                                  </div>
+                                </li>
+                              </ul>
+                              <ul class="vencimentos" aria-label="Próximos vencimentos">
+                                <li>
+                                  <span class="vencimentos__dia num">03<small>dez</small></span>
+                                  <span class="vencimentos__nome">Internet</span>
+                                  <b class="num">R$ 119,90</b>
+                                </li>
+                                <li>
+                                  <span class="vencimentos__dia num">05<small>dez</small></span>
+                                  <span class="vencimentos__nome">Fatura do cartão</span>
+                                  <b class="num">R$ 812,40</b>
+                                </li>
+                                <li>
+                                  <span class="vencimentos__dia num">06<small>dez</small></span>
+                                  <span class="vencimentos__nome">Jornal</span>
+                                  <b class="num">R$ 39,90</b>
+                                </li>
+                              </ul>
+                            </div>
+                          </section>
+
+                          <section class="cartao" data-area="metas" aria-label="Metas em andamento">
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-meta" />
+                                </svg>
+                              </span>
+                              <h2>Metas em andamento</h2>
+                              <span class="cartao__nota num">3 ativas</span>
+                              <a class="cartao__ir" href="#" aria-label="Abrir metas">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                            <ul class="metas">
+                              <li data-area="notas">
+                                <div
+                                  class="anel"
+                                  role="img"
+                                  aria-label="Ler 24 livros em 2026: 71% concluído"
+                                >
+                                  <svg viewBox="0 0 48 48" aria-hidden="true">
+                                    <circle class="anel__trilho" cx="24" cy="24" r="20" />
+                                    <circle
+                                      class="anel__valor"
+                                      cx="24"
+                                      cy="24"
+                                      r="20"
+                                      stroke-dasharray="125.66"
+                                      stroke-dashoffset="36.44"
+                                    />
+                                  </svg>
+                                  <span class="num" aria-hidden="true">71%</span>
+                                </div>
+                                <div class="metas__texto">
+                                  <strong>Ler 24 livros em 2026</strong>
+                                  <span class="num">17 de 24 · até 31/12/2026</span>
+                                </div>
+                              </li>
+                              <li data-area="metas">
+                                <div
+                                  class="anel"
+                                  role="img"
+                                  aria-label="Meia maratona em março: 56% concluído"
+                                >
+                                  <svg viewBox="0 0 48 48" aria-hidden="true">
+                                    <circle class="anel__trilho" cx="24" cy="24" r="20" />
+                                    <circle
+                                      class="anel__valor"
+                                      cx="24"
+                                      cy="24"
+                                      r="20"
+                                      stroke-dasharray="125.66"
+                                      stroke-dashoffset="55.29"
+                                    />
+                                  </svg>
+                                  <span class="num" aria-hidden="true">56%</span>
+                                </div>
+                                <div class="metas__texto">
+                                  <strong>Meia maratona em março</strong>
+                                  <span class="num">semana 9 de 16 · até 21/03/2027</span>
+                                </div>
+                              </li>
+                              <li data-area="financas">
+                                <div
+                                  class="anel"
+                                  role="img"
+                                  aria-label="Reserva de emergência: 61% concluído"
+                                >
+                                  <svg viewBox="0 0 48 48" aria-hidden="true">
+                                    <circle class="anel__trilho" cx="24" cy="24" r="20" />
+                                    <circle
+                                      class="anel__valor"
+                                      cx="24"
+                                      cy="24"
+                                      r="20"
+                                      stroke-dasharray="125.66"
+                                      stroke-dashoffset="49.01"
+                                    />
+                                  </svg>
+                                  <span class="num" aria-hidden="true">61%</span>
+                                </div>
+                                <div class="metas__texto">
+                                  <strong>Reserva de emergência</strong>
+                                  <span class="num">R$ 18.400 de R$ 30.000 · até 30/06/2027</span>
+                                </div>
+                              </li>
+                            </ul>
+                          </section>
+
+                          <section class="cartao" data-area="neutro" aria-label="Projetos">
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-pasta" />
+                                </svg>
+                              </span>
+                              <h2>Projetos</h2>
+                              <span class="cartao__nota num">3 abertos</span>
+                              <a class="cartao__ir" href="#" aria-label="Abrir projetos">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                            <ul class="projetos">
+                              <li>
+                                <span class="projetos__nome">Site do Studio Marés</span>
+                                <span class="projetos__meta num">64%</span>
+                                <div class="trilho trilho--fino" data-area="calendario">
+                                  <div class="trilho__valor" style="--valor: 64%"></div>
+                                </div>
+                              </li>
+                              <li>
+                                <span class="projetos__nome">Livro de receitas da família</span>
+                                <span class="projetos__meta num">38%</span>
+                                <div class="trilho trilho--fino" data-area="notas">
+                                  <div class="trilho__valor" style="--valor: 38%"></div>
+                                </div>
+                              </li>
+                              <li>
+                                <span class="projetos__nome">Reforma da cozinha</span>
+                                <span class="projetos__meta num">82%</span>
+                                <div class="trilho trilho--fino" data-area="metas">
+                                  <div class="trilho__valor" style="--valor: 82%"></div>
+                                </div>
+                              </li>
+                            </ul>
+                            <div class="cartao__pe">
+                              <span class="cartao__nota">2 prazos nesta semana</span>
+                            </div>
+                          </section>
+
+                          <section class="cartao" data-area="pessoas" aria-label="Pessoas">
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-pessoas" />
+                                </svg>
+                              </span>
+                              <h2>Pessoas</h2>
+                              <a class="cartao__ir" href="#" aria-label="Abrir pessoas">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                            <ul class="pessoas">
+                              <li data-area="pessoas">
+                                <span class="avatar" aria-hidden="true">HP</span>
+                                <div class="pessoas__texto">
+                                  <strong>Helena Prado</strong>
+                                  <span class="num">Aniversário em 12/12 · 35 anos</span>
+                                </div>
+                                <button
+                                  class="btn-icone"
+                                  type="button"
+                                  aria-label="Lembrar do aniversário de Helena Prado"
+                                >
+                                  <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                    <use href="#i-presente" />
+                                  </svg>
+                                </button>
+                              </li>
+                              <li data-area="viagens">
+                                <span class="avatar" aria-hidden="true">TA</span>
+                                <div class="pessoas__texto">
+                                  <strong>Tomás Albuquerque</strong>
+                                  <span>Sem contato há 12 dias</span>
+                                </div>
+                                <button
+                                  class="btn-icone"
+                                  type="button"
+                                  aria-label="Enviar mensagem para Tomás Albuquerque"
+                                >
+                                  <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                    <use href="#i-mensagem" />
+                                  </svg>
+                                </button>
+                              </li>
+                              <li data-area="notas">
+                                <span class="avatar" aria-hidden="true">DR</span>
+                                <div class="pessoas__texto">
+                                  <strong>Dona Ruth</strong>
+                                  <span>Sem contato há 38 dias</span>
+                                </div>
+                                <button
+                                  class="btn-icone"
+                                  type="button"
+                                  aria-label="Ligar para Dona Ruth"
+                                >
+                                  <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                    <use href="#i-mensagem" />
+                                  </svg>
+                                </button>
+                              </li>
+                              <li data-area="pessoas">
+                                <span class="avatar" aria-hidden="true">M</span>
+                                <div class="pessoas__texto">
+                                  <strong>Mãe</strong>
+                                  <span>Combinado: ligar amanhã</span>
+                                </div>
+                                <button
+                                  class="btn-icone"
+                                  type="button"
+                                  aria-label="Lembrar de ligar para a mãe"
+                                >
+                                  <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                    <use href="#i-relogio" />
+                                  </svg>
+                                </button>
+                              </li>
+                            </ul>
+                          </section>
+
+                          <section
+                            class="cartao cartao--viagem"
+                            data-area="viagens"
+                            aria-label="Próxima viagem"
+                          >
+                            <svg
+                              class="viagem__capa"
+                              viewBox="0 0 480 240"
+                              preserveAspectRatio="xMidYMid slice"
+                              role="img"
+                              aria-label="Aquarela de Paraty: casario colonial, mar e morros ao fundo"
+                            >
+                              <defs>
+                                <filter id="aq-paraty" x="-20%" y="-30%" width="140%" height="160%">
+                                  <feTurbulence
+                                    type="fractalNoise"
+                                    baseFrequency="0.012 0.02"
+                                    numOctaves="3"
+                                    seed="8"
+                                    result="t"
+                                  />
+                                  <feDisplacementMap
+                                    in="SourceGraphic"
+                                    in2="t"
+                                    scale="22"
+                                    xChannelSelector="R"
+                                    yChannelSelector="G"
+                                    result="d"
+                                  />
+                                  <feGaussianBlur in="d" stdDeviation="5" />
+                                </filter>
+                              </defs>
+                              <rect class="ag-base" width="100%" height="100%" />
+                              <g filter="url(#aq-paraty)">
+                                <ellipse class="ag-nevoa" cx="260" cy="26" rx="330" ry="92" />
+                                <ellipse class="ag-nevoa" cx="110" cy="86" rx="190" ry="44" />
+                                <circle class="ag-sol" cx="394" cy="54" r="34" />
+                                <path
+                                  class="ag-salvia"
+                                  d="M-20 132c70-42 160-48 244-18 64 22 146 16 276-22v54H-20z"
+                                />
+                                <path class="ag-agua" d="M-20 166h520v90H-20z" />
+                                <g class="ag-pessego">
+                                  <rect x="46" y="112" width="52" height="58" rx="3" />
+                                  <rect x="106" y="104" width="44" height="66" rx="3" />
+                                  <rect x="158" y="118" width="58" height="52" rx="3" />
+                                  <rect x="224" y="108" width="48" height="62" rx="3" />
+                                  <rect x="280" y="120" width="56" height="50" rx="3" />
+                                  <rect x="344" y="112" width="62" height="58" rx="3" />
+                                </g>
+                                <g class="ag-rosa">
+                                  <rect x="56" y="128" width="10" height="14" />
+                                  <rect x="76" y="128" width="10" height="14" />
+                                  <rect x="116" y="122" width="8" height="12" />
+                                  <rect x="132" y="122" width="8" height="12" />
+                                  <rect x="170" y="132" width="10" height="14" />
+                                  <rect x="190" y="132" width="10" height="14" />
+                                  <rect x="236" y="124" width="8" height="12" />
+                                  <rect x="252" y="124" width="8" height="12" />
+                                  <rect x="356" y="128" width="10" height="14" />
+                                  <rect x="378" y="128" width="10" height="14" />
+                                </g>
+                                <path class="ag-ambar" d="M38 114l34-20 34 20z" />
+                                <path class="ag-ambar" d="M98 106l30-20 30 20z" />
+                                <path class="ag-ambar" d="M150 120l37-20 38 20z" />
+                                <path class="ag-ambar" d="M216 110l32-20 32 20z" />
+                                <path class="ag-ambar" d="M272 122l32-20 32 20z" />
+                                <path class="ag-ambar" d="M336 114l39-22 39 22z" />
+                                <path class="ag-nevoa" d="M316 196c12 8 32 8 44 0z" />
+                              </g>
+                            </svg>
+                            <div class="viagem__texto">
+                              <div class="viagem__linha">
+                                <h2>Paraty</h2>
+                                <span class="num">faltam 12 dias</span>
+                              </div>
+                              <p class="viagem__meta num">12 a 15 de dezembro · 4 dias</p>
+                              <div class="viagem__pe">
+                                <span class="selo" data-area="viagens" aria-hidden="true">
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-aviao" />
+                                  </svg>
+                                </span>
+                                <span>Mala 7 de 12 · reservada</span>
+                                <a class="link" href="#">Ver viagem</a>
+                              </div>
+                            </div>
+                          </section>
+
+                          <section
+                            class="cartao cartao--sonho"
+                            data-area="sonhos"
+                            aria-label="Do Quadro dos Sonhos"
+                          >
+                            <svg
+                              class="sonho__capa"
+                              viewBox="0 0 480 360"
+                              preserveAspectRatio="xMidYMid slice"
+                              role="img"
+                              aria-label="Aquarela de uma casa de pedra perto do mar, com o sol baixo"
+                            >
+                              <defs>
+                                <filter
+                                  id="aq-sonho-hoje"
+                                  x="-25%"
+                                  y="-40%"
+                                  width="150%"
+                                  height="180%"
+                                >
+                                  <feTurbulence
+                                    type="fractalNoise"
+                                    baseFrequency="0.011 0.02"
+                                    numOctaves="3"
+                                    seed="8"
+                                    result="t"
+                                  />
+                                  <feDisplacementMap
+                                    in="SourceGraphic"
+                                    in2="t"
+                                    scale="26"
+                                    xChannelSelector="R"
+                                    yChannelSelector="G"
+                                    result="d"
+                                  />
+                                  <feGaussianBlur in="d" stdDeviation="8" />
+                                </filter>
+                              </defs>
+                              <rect class="ag-base" width="100%" height="100%" />
+                              <g filter="url(#aq-sonho-hoje)">
+                                <ellipse class="ag-lavanda" cx="180" cy="26" rx="310" ry="100" />
+                                <ellipse class="ag-rosa" cx="74" cy="120" rx="190" ry="60" />
+                                <circle class="ag-sol" cx="122" cy="100" r="44" />
+                                <ellipse class="ag-nevoa" cx="230" cy="202" rx="340" ry="58" />
+                                <path class="ag-agua" d="M-20 205h520v155H-20z" />
+                                <path
+                                  class="ag-salvia"
+                                  d="M300 360V198c0-29 22-46 58-52 44-8 82 4 142-2v216z"
+                                />
+                                <path class="ag-pessego" d="M330 198h100v94H330z" />
+                                <path class="ag-ambar" d="m318 200 62-48 62 48z" />
+                                <rect class="ag-rosa" x="370" y="226" width="24" height="42" />
+                                <rect class="ag-nevoa" x="344" y="214" width="18" height="20" />
+                                <rect class="ag-nevoa" x="400" y="214" width="18" height="20" />
+                              </g>
+                            </svg>
+                            <div class="sonho__texto">
+                              <p class="sonho__frase">
+                                Acordar numa casa de pedra, com o mar ao fundo e a manhã inteira
+                                pela frente.
+                              </p>
+                              <div class="sonho__pe">
+                                <span class="selo" data-area="sonhos" aria-hidden="true">
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-sonhos" />
+                                  </svg>
+                                </span>
+                                <span>Quadro dos Sonhos · 2027</span>
+                                <a class="link" href="#">Ver quadro</a>
+                              </div>
+                            </div>
+                          </section>
+
+                          <section
+                            class="cartao cartao--clima"
+                            data-area="calendario"
+                            aria-label="Clima"
+                          >
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-clima" />
+                                </svg>
+                              </span>
+                              <h2>Clima</h2>
+                              <span class="cartao__nota">São Paulo</span>
+                            </div>
+                            <div class="clima">
+                              <div class="clima__topo">
+                                <svg
+                                  class="icone clima__icone"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-clima" />
+                                </svg>
+                                <div class="clima__agora">
+                                  <span class="clima__grau num">24°</span>
+                                  <div class="clima__condicao">
+                                    <strong>Parcialmente nublado</strong>
+                                    <span class="num">mín. 18° · máx. 27°</span>
+                                  </div>
+                                </div>
+                              </div>
+                              <div class="clima__dias">
+                                <div class="clima__dia">
+                                  <span>hoje</span>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-clima" />
+                                  </svg>
+                                  <strong class="num">27°</strong>
+                                  <span class="num">18°</span>
+                                </div>
+                                <div class="clima__dia">
+                                  <span>ter</span>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-tempo-chuva" />
+                                  </svg>
+                                  <strong class="num">25°</strong>
+                                  <span class="num">17°</span>
+                                </div>
+                                <div class="clima__dia">
+                                  <span>qua</span>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-tempo-nublado" />
+                                  </svg>
+                                  <strong class="num">23°</strong>
+                                  <span class="num">16°</span>
+                                </div>
+                                <div class="clima__dia">
+                                  <span>qui</span>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-tempo-garoa" />
+                                  </svg>
+                                  <strong class="num">21°</strong>
+                                  <span class="num">15°</span>
+                                </div>
+                              </div>
+                              <div class="clima__detalhes">
+                                <span>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-clima" />
+                                  </svg>
+                                  Vento 12 km/h
+                                </span>
+                                <span>Umidade 68%</span>
+                                <span>Nascer 05:12 · pôr 18:46</span>
+                              </div>
+                              <p class="clima__atualizado">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-relogio" />
+                                </svg>
+                                Atualizado há 2 horas · chuva leve depois das 17h
+                              </p>
+                            </div>
+                            <div class="cartao__pe">
+                              <a class="link" href="#">
+                                Ver previsão completa
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                              <span class="cartao__nota">4 dias</span>
+                            </div>
+                          </section>
+
+                          <section
+                            class="cartao cartao--frase"
+                            data-area="sonhos"
+                            aria-label="Frase do dia"
+                          >
+                            <figure class="frase">
+                              <blockquote>
+                                <p>Tudo vale a pena se a alma não é pequena.</p>
+                              </blockquote>
+                              <figcaption>Fernando Pessoa · Mensagem, 1934</figcaption>
+                            </figure>
+                          </section>
+
+                          <section class="cartao" data-area="notas" aria-label="Lembretes">
+                            <div class="cartao__topo">
+                              <span class="cartao__selo" aria-hidden="true">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-sino" />
+                                </svg>
+                              </span>
+                              <h2>Lembretes</h2>
+                              <span class="cartao__nota num">3</span>
+                            </div>
+                            <ul class="lembretes">
+                              <li>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-sino" />
+                                </svg>
+                                <div class="lembretes__texto">
+                                  Pagar a conta de luz
+                                  <span>Finanças · vence hoje</span>
+                                </div>
+                                <span class="lembretes__quando num">18:00</span>
+                              </li>
+                              <li>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-sino" />
+                                </svg>
+                                <div class="lembretes__texto">
+                                  Ligar para a mãe
+                                  <span>Pessoas · combinado no domingo</span>
+                                </div>
+                                <span class="lembretes__quando num">amanhã</span>
+                              </li>
+                              <li>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-sino" />
+                                </svg>
+                                <div class="lembretes__texto">
+                                  Revisão da semana
+                                  <span>Domingo às 18h · pode desligar</span>
+                                </div>
+                                <span class="lembretes__quando num">06/12</span>
+                              </li>
+                            </ul>
+                          </section>
+                        </div>
+                      </div>
+                    </main>
+                  </div>
+                </div>
+
+                <nav class="barra-inferior" aria-label="Navegação rápida">
+                  <a href="index.html" aria-current="page">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-casa" />
+                    </svg>
+                    <span>Início</span>
+                  </a>
+                  <a href="diario.html">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-diario" />
+                    </svg>
+                    <span>Diário</span>
+                  </a>
+                  <a class="barra-inferior__mais" href="#captura" aria-label="Nova anotação">
+                    <svg class="icone icone--g" aria-hidden="true" focusable="false">
+                      <use href="#i-mais" />
+                    </svg>
+                  </a>
+                  <a href="#">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-calendario" />
+                    </svg>
+                    <span>Agenda</span>
+                  </a>
+                  <button type="button" aria-expanded="false">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-menu" />
+                    </svg>
+                    <span>Menu</span>
+                  </button>
+                </nav>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              A Início inteira em 1280 px: o aviso da semana 48 acima dos cartões e os quinze
+              cartões na ordem do contrato. O cartão do diário sempre aparece se estiver visível; os
+              outros somem quando estão vazios.
+            </p>
+          </figure>
+
+          <figure class="amostra" id="amostra-01-escuro" data-clone="escuro" data-tema="escuro">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">01</span>
+              <span class="amostra__nome">Início</span>
+              <span class="amostra__meta">escuro · 1280 px</span>
+            </figcaption>
+            <div class="palco"></div>
+          </figure>
+
+          <figure class="amostra amostra--fina" id="amostra-01-360" data-clone="360" data-compacto>
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">01</span>
+              <span class="amostra__nome">Início</span>
+              <span class="amostra__meta">claro · 360 px</span>
+            </figcaption>
+            <div class="palco"></div>
+          </figure>
+
+          <figure class="amostra" id="amostra-02">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">02</span>
+              <span class="amostra__nome">Editar Início</span>
+              <span class="amostra__meta">claro · 1280 px · rota /?editar</span>
+            </figcaption>
+            <div class="palco">
+              <div class="tela" data-tema="claro">
+                <div class="app">
+                  <aside class="lateral" aria-label="Barra lateral">
+                    <div class="lateral__topo">
+                      <a class="marca" href="index.html" aria-label="Cúpula, ir para o início">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        <span>Cúpula</span>
+                      </a>
+                      <button
+                        class="btn-icone so-mesa"
+                        type="button"
+                        aria-label="Recolher barra lateral"
+                        title="Recolher barra lateral"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-painel" />
+                        </svg>
+                      </button>
+                      <button class="btn-icone so-celular" type="button" aria-label="Fechar menu">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-fechar" />
+                        </svg>
+                      </button>
+                    </div>
+                    <button class="busca-atalho" type="button" aria-label="Buscar (Ctrl+K)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-busca" />
+                      </svg>
+                      <span>Buscar ou comandar</span>
+                      <kbd>Ctrl K</kbd>
+                    </button>
+                    <nav aria-label="Áreas">
+                      <ul class="areas">
+                        <li>
+                          <a class="area" data-area="neutro" href="index.html" aria-current="page">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-casa" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Início</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="calendario" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-calendario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Calendário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-nota" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Anotações</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="diario.html">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-diario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Diário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="metas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-meta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Metas e Hábitos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="financas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-moeda" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Finanças</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="neutro" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pasta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Projetos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="pessoas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pessoas" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Pessoas</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="viagens" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-aviao" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Viagens</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="sonhos" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sonhos" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Quadro dos Sonhos</span>
+                          </a>
+                        </li>
+                      </ul>
+                    </nav>
+                    <div class="lateral__pe">
+                      <span class="avatar" data-area="metas" aria-hidden="true">D</span>
+                      <div class="lateral__quem">
+                        <strong>Dã</strong>
+                        <span>
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-cupula" />
+                          </svg>
+                          Tudo salvo neste aparelho
+                        </span>
+                      </div>
+                    </div>
+                  </aside>
+
+                  <div class="palco-app">
+                    <header class="barra barra--linha">
+                      <button
+                        class="btn-icone so-celular"
+                        type="button"
+                        aria-label="Abrir menu"
+                        aria-expanded="false"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-menu" />
+                        </svg>
+                      </button>
+                      <span class="barra__marca so-celular">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        Cúpula
+                      </span>
+                      <p class="barra__migalha">
+                        <strong>Editar Início</strong>
+                        <span class="so-mesa">·</span>
+                        <span class="so-mesa">15 cartões</span>
+                      </p>
+                      <div class="barra__acoes">
+                        <button class="btn-icone" type="button" aria-label="Buscar">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-busca" />
+                          </svg>
+                        </button>
+                        <div class="tema" role="group" aria-label="Tema de cor">
+                          <button
+                            type="button"
+                            aria-pressed="true"
+                            aria-label="Claro"
+                            title="Claro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sol" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed="false"
+                            aria-label="Seguir o sistema"
+                            title="Seguir o sistema"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sistema" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed="false"
+                            aria-label="Escuro"
+                            title="Escuro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-lua" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </header>
+
+                    <main class="conteudo">
+                      <div class="editor">
+                        <div class="editor__cabecalho">
+                          <div>
+                            <h1>Editar Início</h1>
+                            <p>
+                              Arraste pela alça ou use as setas para mudar a ordem. Desligue o que
+                              não quer ver. A revisão pendente não entra nesta lista.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div class="editor__lista" role="list" aria-label="Cartões da Início">
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Captura rápida"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="neutro" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-mais" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Captura rápida</span>
+                            <span class="editor-linha__modo">no topo</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                disabled
+                                aria-label="Captura rápida já está no topo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Captura rápida para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Diário de hoje"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="notas" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-diario" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Diário de hoje</span>
+                            <span class="editor-linha__modo">sempre visível</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Diário de hoje para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Diário de hoje para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Agenda"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="calendario" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-calendario" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Agenda</span>
+                            <span class="editor-linha__modo">some sem eventos</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Agenda para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Agenda para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Tarefas"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="calendario" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-check" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Tarefas</span>
+                            <span class="editor-linha__modo">some sem tarefas</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Tarefas para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Tarefas para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Foco da semana"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="metas" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-meta" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Foco da semana</span>
+                            <span class="editor-linha__modo">some sem foco</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Foco da semana para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Foco da semana para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Hábitos"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="metas" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-gota" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Hábitos</span>
+                            <span class="editor-linha__modo">some sem hábitos</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Hábitos para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Hábitos para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha editor-linha--arrastando" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Finanças do mês"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="financas" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-moeda" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Finanças do mês</span>
+                            <span class="editor-linha__modo">some sem conta</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Finanças do mês para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Finanças do mês para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha editor-linha--alvo" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Metas em andamento"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="metas" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-meta" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Metas em andamento</span>
+                            <span class="editor-linha__modo">some sem meta</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Metas em andamento para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Metas em andamento para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Projetos"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="neutro" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pasta" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Projetos</span>
+                            <span class="editor-linha__modo">some sem projeto</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Projetos para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Projetos para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Pessoas"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="pessoas" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pessoas" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Pessoas</span>
+                            <span class="editor-linha__modo">some sem pessoas</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Pessoas para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Pessoas para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Viagem"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="viagens" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-aviao" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Viagem</span>
+                            <span class="editor-linha__modo">some sem viagem</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Viagem para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Viagem para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Sonho"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="sonhos" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sonhos" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Sonho</span>
+                            <span class="editor-linha__modo">some sem sonho</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Sonho para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Sonho para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha editor-linha--oculta" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Clima"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="calendario" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-clima" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Clima</span>
+                            <span class="editor-linha__modo">some sem dado</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Clima para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Clima para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Frase do dia"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="sonhos" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sonhos" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Frase do dia</span>
+                            <span class="editor-linha__modo">some sem frase</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Frase do dia para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Frase do dia para baixo"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+
+                          <div class="editor-linha" role="listitem">
+                            <button
+                              class="editavel__alca"
+                              type="button"
+                              aria-label="Arrastar Lembretes"
+                              aria-roledescription="alça de arrastar"
+                            >
+                              <svg class="icone icone--pontos" aria-hidden="true" focusable="false">
+                                <use href="#i-alca" />
+                              </svg>
+                            </button>
+                            <span class="selo" data-area="notas" aria-hidden="true">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sino" />
+                              </svg>
+                            </span>
+                            <span class="editor-linha__nome">Lembretes</span>
+                            <span class="editor-linha__modo">some sem lembrete</span>
+                            <label class="interruptor">
+                              <input type="checkbox" role="switch" checked />
+                              <span>Mostrar</span>
+                            </label>
+                            <span class="editor-linha__botoes">
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                aria-label="Mover Lembretes para cima"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-sobe" />
+                                </svg>
+                              </button>
+                              <button
+                                class="btn-icone"
+                                type="button"
+                                disabled
+                                aria-label="Lembretes já está no fim"
+                              >
+                                <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                  <use href="#i-desce" />
+                                </svg>
+                              </button>
+                            </span>
+                          </div>
+                        </div>
+
+                        <p class="editor__status" aria-live="polite">
+                          Finanças do mês movida para a posição 7 de 15. 14 cartões visíveis.
+                        </p>
+
+                        <div class="editor__pe">
+                          <button class="btn btn--calmo btn--p" type="button">
+                            Restaurar padrão
+                          </button>
+                          <a class="btn btn--fantasma btn--p" href="index.html">Cancelar</a>
+                          <button class="btn btn--p" type="button">Concluir</button>
+                        </div>
+                      </div>
+                    </main>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              Cada cartão vira uma linha com alça, interruptor "Mostrar" e as setas. O modo de
+              edição não carrega os dados dos cartões: só nomes, ícones e a condição de aparecer.
+              "Concluir" grava de uma vez; "Cancelar" descarta; "Restaurar padrão" volta à ordem da
+              seção 1 do contrato.
+            </p>
+          </figure>
+        </div>
+      </main>
+
+      <footer class="rodape-pagina">
+        <p>
+          Protótipo estático da pista P. Tokens e fontes importados de
+          <code>../atelie/tokens.css</code>. Nenhuma requisição externa; as aquarelas e o grão são
+          SVG local.
+        </p>
+        <p class="num">30/11/2026 · fase 10</p>
+      </footer>
+    </div>
+  </body>
+</html>

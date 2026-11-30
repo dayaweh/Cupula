@@ -1,0 +1,1442 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Meu ano · hoje · Cúpula</title>
+    <meta
+      name="description"
+      content="Protótipo do Meu ano da fase 10: os números por área, os sonhos, as viagens, o humor, a escrita, os destaques e a imagem exportada."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+    <script src="prancha.js" defer></script>
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-cupula" viewBox="0 0 24 24">
+          <path d="M4 17.5a8 8 0 0 1 16 0z" />
+          <path d="M2.5 20.5h19" />
+          <path d="M12 9.5V5.5" />
+        </symbol>
+        <symbol id="i-casa" viewBox="0 0 24 24">
+          <path d="M3.5 11 12 4l8.5 7" />
+          <path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5h4v5h3.5a1 1 0 0 0 1-1V9.5" />
+        </symbol>
+        <symbol id="i-calendario" viewBox="0 0 24 24">
+          <path d="M7 5.5h10a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8.5a3 3 0 0 1 3-3z" />
+          <path d="M4 10h16" />
+          <path d="M8.5 3.5v4" />
+          <path d="M15.5 3.5v4" />
+        </symbol>
+        <symbol id="i-nota" viewBox="0 0 24 24">
+          <path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" />
+          <path d="M14.5 3.5V8H19" />
+          <path d="M9 13h6" />
+          <path d="M9 16.5h4" />
+        </symbol>
+        <symbol id="i-diario" viewBox="0 0 24 24">
+          <path d="M5.5 5A2.5 2.5 0 0 1 8 2.5h11V19H8a2.5 2.5 0 0 0-2.5 2.5z" />
+          <path d="M5.5 5v16.5" />
+          <path
+            d="M12.1 9.4c-.9-1.5-3-.7-3 1 0 1.3 2.2 2.9 3 3.4.8-.5 3-2.1 3-3.4 0-1.7-2.1-2.5-3-1z"
+          />
+        </symbol>
+        <symbol id="i-meta" viewBox="0 0 24 24">
+          <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z" />
+          <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+          <path d="M12 12h.01" />
+        </symbol>
+        <symbol id="i-moeda" viewBox="0 0 24 24">
+          <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+          <path
+            d="M14.6 9.4c-.5-.8-1.5-1.3-2.6-1.3-1.5 0-2.6.8-2.6 2 0 1.2 1 1.6 2.6 2s2.6.8 2.6 2c0 1.2-1.1 2-2.6 2-1.2 0-2.2-.5-2.7-1.4"
+          />
+          <path d="M12 6.3V8" />
+          <path d="M12 16v1.7" />
+        </symbol>
+        <symbol id="i-pasta" viewBox="0 0 24 24">
+          <path
+            d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.2h8a1.5 1.5 0 0 1 1.5 1.5v7.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"
+          />
+        </symbol>
+        <symbol id="i-pessoas" viewBox="0 0 24 24">
+          <path d="M9 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+          <path d="M3.5 19c.5-3 2.7-4.5 5.5-4.5s5 1.5 5.5 4.5" />
+          <path d="M17 11.7a2.2 2.2 0 1 0 0-4.4" />
+          <path d="M16.5 14.3c2.2.1 3.7 1.4 4 3.7" />
+        </symbol>
+        <symbol id="i-aviao" viewBox="0 0 24 24">
+          <path d="M20.5 3.5 3.5 10.5l6.5 2.5 2.5 6.5z" />
+          <path d="M10 13 20.5 3.5" />
+        </symbol>
+        <symbol id="i-sonhos" viewBox="0 0 24 24">
+          <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />
+          <path d="M17 3.5v3.5" />
+          <path d="M15.25 5.25h3.5" />
+        </symbol>
+        <symbol id="i-busca" viewBox="0 0 24 24">
+          <path d="M11 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z" />
+          <path d="M16 16l4 4" />
+        </symbol>
+        <symbol id="i-sol" viewBox="0 0 24 24">
+          <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+          <path d="M12 3v2" />
+          <path d="M12 19v2" />
+          <path d="M3 12h2" />
+          <path d="M19 12h2" />
+          <path d="M5.6 5.6 7 7" />
+          <path d="M17 17l1.4 1.4" />
+          <path d="M5.6 18.4 7 17" />
+          <path d="M17 7l1.4-1.4" />
+        </symbol>
+        <symbol id="i-lua" viewBox="0 0 24 24">
+          <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
+        </symbol>
+        <symbol id="i-sistema" viewBox="0 0 24 24">
+          <path
+            d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5z"
+          />
+          <path d="M9 20h6" />
+          <path d="M12 16v4" />
+        </symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24">
+          <path d="M4 7h16" />
+          <path d="M4 12h16" />
+          <path d="M4 17h10" />
+        </symbol>
+        <symbol id="i-painel" viewBox="0 0 24 24">
+          <path d="M6.5 4.5h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z" />
+          <path d="M9.5 4.5v15" />
+        </symbol>
+        <symbol id="i-mais" viewBox="0 0 24 24">
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </symbol>
+        <symbol id="i-seta" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+          <path d="M13 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-seta-esq" viewBox="0 0 24 24">
+          <path d="M19 12H5" />
+          <path d="M11 6l-6 6 6 6" />
+        </symbol>
+        <symbol id="i-gota" viewBox="0 0 24 24">
+          <path d="M12 3.5c3.5 4 6 7 6 10a6 6 0 0 1-12 0c0-3 2.5-6 6-10z" />
+        </symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24">
+          <path d="M9 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-relogio" viewBox="0 0 24 24">
+          <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+          <path d="M12 7.5V12l3 2" />
+        </symbol>
+        <symbol id="i-fechar" viewBox="0 0 24 24">
+          <path d="M6 6l12 12" />
+          <path d="M18 6 6 18" />
+        </symbol>
+        <symbol id="i-revisao" viewBox="0 0 24 24">
+          <path d="M4.5 11.5a7.5 7.5 0 1 0 2.2-5.3" />
+          <path d="M4.5 4.5v4.2h4.2" />
+          <path d="M9 12.2 11.2 14.4 15.5 9.6" />
+        </symbol>
+        <symbol id="i-estrela" viewBox="0 0 24 24">
+          <path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.8-5.1 2.8 1-5.7-4.1-4 5.7-.8z" />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 24 24">
+          <path d="m5.5 12.5 4.2 4.2L18.5 7.5" />
+        </symbol>
+        <symbol id="i-sino" viewBox="0 0 24 24">
+          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+          <path d="M10 20.5a2 2 0 0 0 4 0" />
+        </symbol>
+        <symbol id="i-ajustar" viewBox="0 0 24 24">
+          <path d="M4 7h9" />
+          <path d="M17 7h3" />
+          <circle cx="15" cy="7" r="2" />
+          <path d="M4 17h3" />
+          <path d="M11 17h9" />
+          <circle cx="9" cy="17" r="2" />
+        </symbol>
+        <symbol id="i-coracao" viewBox="0 0 24 24">
+          <path
+            d="M12 20.5C10 18.8 4.5 14.9 4.5 10.7A4.2 4.2 0 0 1 12 8a4.2 4.2 0 0 1 7.5 2.7c0 4.2-5.5 8.1-7.5 9.8z"
+          />
+        </symbol>
+        <symbol id="i-dica" viewBox="0 0 24 24">
+          <path d="M9 18h6" />
+          <path d="M10 21h4" />
+          <path
+            d="M12 3.5a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2v.1h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3.5z"
+          />
+        </symbol>
+        <symbol id="i-exportar" viewBox="0 0 24 24">
+          <path d="M12 4v10" />
+          <path d="m8 10 4 4 4-4" />
+          <path d="M5 16.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-2.5" />
+        </symbol>
+        <symbol id="i-imagem" viewBox="0 0 24 24">
+          <rect x="3.5" y="5" width="17" height="14" rx="2" />
+          <circle cx="9" cy="10" r="1.5" />
+          <path d="m6 17 4.5-4 3 2.5 2.5-2 3 3.5" />
+        </symbol>
+        <symbol id="i-humor-1" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.4 16.4c1.6-2.2 5.6-2.2 7.2 0" />
+        </symbol>
+        <symbol id="i-humor-2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 16c1.4-1.5 5-1.5 6.4 0" />
+        </symbol>
+        <symbol id="i-humor-3" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 15.8h6.4" />
+        </symbol>
+        <symbol id="i-humor-4" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 14.8c1.4 1.8 5 1.8 6.4 0" />
+        </symbol>
+        <symbol id="i-humor-5" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8 14c1.6 3 6.4 3 8 0" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="pagina">
+      <header class="abertura-prancha">
+        <h1>Meu ano, em retrospectiva</h1>
+        <p class="abertura-prancha__linha">
+          O ano em andamento até 30 de novembro, com os números por área, os sonhos realizados, as
+          viagens, as metas, as sequências de hábitos, o dinheiro, o humor mês a mês, a escrita e os
+          destaques. A imagem exportada vai em duas proporções, sem link público.
+        </p>
+        <p class="abertura-prancha__dados num">
+          Pista P · 30/11/2026 · 6 Meu ano e 7 imagem exportada · claro e escuro
+        </p>
+        <nav class="indice" aria-label="Telas desta prancha">
+          <a href="#amostra-06">Meu ano</a>
+          <a href="#amostra-06-escuro">Meu ano no escuro</a>
+          <a href="#amostra-07">Imagem exportada</a>
+          <a href="index.html">Início</a>
+          <a href="diario.html">Diário</a>
+          <a href="revisao.html">Revisão semanal</a>
+        </nav>
+      </header>
+
+      <main id="principal">
+        <div class="pranchas">
+          <figure class="amostra" id="amostra-06" data-modelo>
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">06</span>
+              <span class="amostra__nome">Meu ano</span>
+              <span class="amostra__meta">claro · 1280 px · rota /meu-ano/2026</span>
+            </figcaption>
+            <div class="palco">
+              <div class="tela" data-tema="claro">
+                <div class="app">
+                  <aside class="lateral" aria-label="Barra lateral">
+                    <div class="lateral__topo">
+                      <a class="marca" href="index.html" aria-label="Cúpula, ir para o início">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        <span>Cúpula</span>
+                      </a>
+                      <button
+                        class="btn-icone so-mesa"
+                        type="button"
+                        aria-label="Recolher barra lateral"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-painel" />
+                        </svg>
+                      </button>
+                      <button class="btn-icone so-celular" type="button" aria-label="Fechar menu">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-fechar" />
+                        </svg>
+                      </button>
+                    </div>
+                    <button class="busca-atalho" type="button" aria-label="Buscar (Ctrl+K)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-busca" />
+                      </svg>
+                      <span>Buscar ou comandar</span>
+                      <kbd>Ctrl K</kbd>
+                    </button>
+                    <nav aria-label="Áreas">
+                      <ul class="areas">
+                        <li>
+                          <a class="area" data-area="neutro" href="index.html">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-casa" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Início</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="calendario" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-calendario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Calendário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-nota" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Anotações</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="diario.html">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-diario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Diário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="metas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-meta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Metas e Hábitos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="financas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-moeda" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Finanças</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="neutro" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pasta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Projetos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="pessoas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pessoas" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Pessoas</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="viagens" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-aviao" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Viagens</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="sonhos" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sonhos" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Quadro dos Sonhos</span>
+                          </a>
+                        </li>
+                      </ul>
+                    </nav>
+                    <div class="lateral__pe">
+                      <span class="avatar" data-area="metas" aria-hidden="true">D</span>
+                      <div class="lateral__quem">
+                        <strong>Dã</strong>
+                        <span>
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-cupula" />
+                          </svg>
+                          Tudo salvo neste aparelho
+                        </span>
+                      </div>
+                    </div>
+                  </aside>
+
+                  <div class="palco-app">
+                    <header class="barra barra--linha">
+                      <button
+                        class="btn-icone so-celular"
+                        type="button"
+                        aria-label="Abrir menu"
+                        aria-expanded="false"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-menu" />
+                        </svg>
+                      </button>
+                      <span class="barra__marca so-celular">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        Cúpula
+                      </span>
+                      <p class="barra__migalha">
+                        <a href="diario.html">Diário</a>
+                        <span class="so-mesa">/</span>
+                        <strong class="so-mesa">Meu ano</strong>
+                      </p>
+                      <div class="barra__acoes">
+                        <button class="btn-icone" type="button" aria-label="Buscar">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-busca" />
+                          </svg>
+                        </button>
+                        <div class="tema" role="group" aria-label="Tema de cor">
+                          <button
+                            type="button"
+                            data-tema-escolha="claro"
+                            aria-pressed="true"
+                            aria-label="Claro"
+                            title="Claro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sol" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            data-tema-escolha="sistema"
+                            aria-pressed="false"
+                            aria-label="Seguir o sistema"
+                            title="Seguir o sistema"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sistema" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            data-tema-escolha="escuro"
+                            aria-pressed="false"
+                            aria-label="Escuro"
+                            title="Escuro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-lua" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </header>
+
+                    <main class="conteudo">
+                      <div class="pagina-app">
+                        <div class="ano-capa">
+                          <div class="ano-capa__texto">
+                            <h1>Meu ano</h1>
+                            <div class="ano-capa__numero num">2026</div>
+                            <p class="ano-capa__linha">Um ano de casa, mar e caderno.</p>
+                            <div class="ano-capa__meta num">
+                              <span>até 30 de novembro</span>
+                              <span>214 tarefas concluídas</span>
+                              <span>188 dias de diário</span>
+                              <span>2 viagens</span>
+                            </div>
+                          </div>
+                          <div class="ano-capa__acoes">
+                            <a class="btn" href="#amostra-07">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-exportar" />
+                              </svg>
+                              Exportar imagem
+                            </a>
+                            <p>PNG história ou quadrada. Sem link, sem envio.</p>
+                          </div>
+                        </div>
+
+                        <section class="ano-secao" aria-labelledby="ano-areas">
+                          <div class="ano-secao__topo">
+                            <h2 id="ano-areas">Por área</h2>
+                            <span class="num">1/jan a 30/nov · 6 áreas</span>
+                          </div>
+                          <div class="tabela-areas">
+                            <table>
+                              <caption class="so-leitor">
+                                Números do ano de 2026 por área da vida: tarefas concluídas, metas
+                                concluídas, marcações de hábito, sonhos realizados, viagens feitas,
+                                projetos fechados e a média da Roda da Vida.
+                              </caption>
+                              <thead>
+                                <tr>
+                                  <th scope="col">Área</th>
+                                  <th scope="col">Tarefas</th>
+                                  <th scope="col">Metas</th>
+                                  <th scope="col">Hábitos</th>
+                                  <th scope="col">Sonhos</th>
+                                  <th scope="col">Viagens</th>
+                                  <th scope="col">Projetos</th>
+                                  <th scope="col">Roda</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                <tr data-area="metas">
+                                  <th scope="row">
+                                    <span class="selo" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-coracao" />
+                                      </svg>
+                                    </span>
+                                    Saúde
+                                  </th>
+                                  <td><strong>42</strong></td>
+                                  <td>1</td>
+                                  <td>412</td>
+                                  <td>1</td>
+                                  <td>—</td>
+                                  <td>—</td>
+                                  <td>
+                                    <span class="roda"><i style="--valor: 78%"></i>7,8</span>
+                                  </td>
+                                </tr>
+                                <tr data-area="financas">
+                                  <th scope="row">
+                                    <span class="selo" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-moeda" />
+                                      </svg>
+                                    </span>
+                                    Finanças
+                                  </th>
+                                  <td><strong>28</strong></td>
+                                  <td>1</td>
+                                  <td>—</td>
+                                  <td>—</td>
+                                  <td>—</td>
+                                  <td>—</td>
+                                  <td>
+                                    <span class="roda"><i style="--valor: 72%"></i>7,2</span>
+                                  </td>
+                                </tr>
+                                <tr data-area="neutro">
+                                  <th scope="row">
+                                    <span class="selo" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-pasta" />
+                                      </svg>
+                                    </span>
+                                    Carreira
+                                  </th>
+                                  <td><strong>61</strong></td>
+                                  <td>1</td>
+                                  <td>—</td>
+                                  <td>1</td>
+                                  <td>—</td>
+                                  <td>3</td>
+                                  <td>
+                                    <span class="roda"><i style="--valor: 81%"></i>8,1</span>
+                                  </td>
+                                </tr>
+                                <tr data-area="notas">
+                                  <th scope="row">
+                                    <span class="selo" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-diario" />
+                                      </svg>
+                                    </span>
+                                    Estudos
+                                  </th>
+                                  <td><strong>18</strong></td>
+                                  <td>1</td>
+                                  <td>508</td>
+                                  <td>1</td>
+                                  <td>—</td>
+                                  <td>—</td>
+                                  <td>
+                                    <span class="roda"><i style="--valor: 74%"></i>7,4</span>
+                                  </td>
+                                </tr>
+                                <tr data-area="pessoas">
+                                  <th scope="row">
+                                    <span class="selo" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-pessoas" />
+                                      </svg>
+                                    </span>
+                                    Relacionamentos
+                                  </th>
+                                  <td><strong>24</strong></td>
+                                  <td>—</td>
+                                  <td>96</td>
+                                  <td>1</td>
+                                  <td>1</td>
+                                  <td>—</td>
+                                  <td>
+                                    <span class="roda"><i style="--valor: 76%"></i>7,6</span>
+                                  </td>
+                                </tr>
+                                <tr data-area="viagens">
+                                  <th scope="row">
+                                    <span class="selo" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-aviao" />
+                                      </svg>
+                                    </span>
+                                    Lazer
+                                  </th>
+                                  <td><strong>41</strong></td>
+                                  <td>—</td>
+                                  <td>268</td>
+                                  <td>1</td>
+                                  <td>1</td>
+                                  <td>—</td>
+                                  <td>
+                                    <span class="roda"><i style="--valor: 71%"></i>7,1</span>
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        </section>
+
+                        <section class="ano-secao" aria-labelledby="ano-ficou">
+                          <div class="ano-secao__topo">
+                            <h2 id="ano-ficou">O que ficou</h2>
+                            <span>sonhos, viagens e metas</span>
+                          </div>
+                          <div class="ano-tres">
+                            <section class="ano-bloco" aria-label="Sonhos realizados">
+                              <h3>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-sonhos" />
+                                </svg>
+                                Sonhos realizados
+                                <span class="num">3 de 5</span>
+                              </h3>
+                              <ul class="ano-lista">
+                                <li>
+                                  <span
+                                    class="ano-lista__miniatura"
+                                    data-cena="serra"
+                                    aria-hidden="true"
+                                  ></span>
+                                  <span class="ano-lista__texto">
+                                    <strong>Curso de cerâmica</strong>
+                                    <span>Saúde</span>
+                                  </span>
+                                  <span class="ano-lista__data num">26/11</span>
+                                </li>
+                                <li>
+                                  <span
+                                    class="ano-lista__miniatura"
+                                    data-cena="horta"
+                                    aria-hidden="true"
+                                  ></span>
+                                  <span class="ano-lista__texto">
+                                    <strong>Horta na varanda</strong>
+                                    <span>Lazer</span>
+                                  </span>
+                                  <span class="ano-lista__data num">04/05</span>
+                                </li>
+                                <li>
+                                  <span
+                                    class="ano-lista__miniatura"
+                                    data-cena="trem"
+                                    aria-hidden="true"
+                                  ></span>
+                                  <span class="ano-lista__texto">
+                                    <strong>Viagem de trem pela Serra</strong>
+                                    <span>Lazer</span>
+                                  </span>
+                                  <span class="ano-lista__data num">09/08</span>
+                                </li>
+                              </ul>
+                            </section>
+
+                            <section class="ano-bloco" aria-label="Viagens feitas">
+                              <h3>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-aviao" />
+                                </svg>
+                                Viagens
+                                <span class="num">2</span>
+                              </h3>
+                              <ul class="ano-lista">
+                                <li>
+                                  <span
+                                    class="ano-lista__miniatura"
+                                    data-cena="lisboa"
+                                    aria-hidden="true"
+                                  ></span>
+                                  <span class="ano-lista__texto">
+                                    <strong>Lisboa</strong>
+                                    <span>7 dias · sozinha</span>
+                                  </span>
+                                  <span class="ano-lista__data num">12–19/03</span>
+                                </li>
+                                <li>
+                                  <span
+                                    class="ano-lista__miniatura"
+                                    data-cena="serra"
+                                    aria-hidden="true"
+                                  ></span>
+                                  <span class="ano-lista__texto">
+                                    <strong>Chapada dos Veadeiros</strong>
+                                    <span>7 dias · com Helena</span>
+                                  </span>
+                                  <span class="ano-lista__data num">18–24/07</span>
+                                </li>
+                              </ul>
+                              <p class="ano-lista__nota">Próxima: Paraty em 12 dias.</p>
+                            </section>
+
+                            <section class="ano-bloco" aria-label="Metas concluídas">
+                              <h3>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-meta" />
+                                </svg>
+                                Metas concluídas
+                                <span class="num">3 de 4</span>
+                              </h3>
+                              <ul class="ano-lista">
+                                <li>
+                                  <span class="selo" data-area="notas" aria-hidden="true">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                  </span>
+                                  <span class="ano-lista__texto">
+                                    <strong>Ler 12 livros no semestre</strong>
+                                    <span>Estudos</span>
+                                  </span>
+                                  <span class="ano-lista__data num">30/06</span>
+                                </li>
+                                <li>
+                                  <span class="selo" data-area="metas" aria-hidden="true">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                  </span>
+                                  <span class="ano-lista__texto">
+                                    <strong>Correr 5 km sem parar</strong>
+                                    <span>Saúde</span>
+                                  </span>
+                                  <span class="ano-lista__data num">17/04</span>
+                                </li>
+                                <li>
+                                  <span class="selo" data-area="metas" aria-hidden="true">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                  </span>
+                                  <span class="ano-lista__texto">
+                                    <strong>Montar a horta</strong>
+                                    <span>Lazer</span>
+                                  </span>
+                                  <span class="ano-lista__data num">04/05</span>
+                                </li>
+                              </ul>
+                            </section>
+                          </div>
+                        </section>
+
+                        <section class="ano-secao" aria-labelledby="ano-ritmo">
+                          <div class="ano-secao__topo">
+                            <h2 id="ano-ritmo">Ritmo e dinheiro</h2>
+                            <span>sequências e o ano em reais</span>
+                          </div>
+                          <div class="ano-duas">
+                            <section class="ano-bloco" aria-label="Maiores sequências de hábitos">
+                              <h3>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-gota" />
+                                </svg>
+                                Maiores sequências
+                                <span>dias seguidos</span>
+                              </h3>
+                              <div class="sequencias">
+                                <div class="sequencia">
+                                  <span class="sequencia__n num">47</span>
+                                  <span class="sequencia__texto">
+                                    <strong>Meditar 10 minutos</strong>
+                                    <span>Saúde · de 02/01 a 17/02</span>
+                                  </span>
+                                </div>
+                                <div class="sequencia">
+                                  <span class="sequencia__n num">31</span>
+                                  <span class="sequencia__texto">
+                                    <strong>Ler antes de dormir</strong>
+                                    <span>Estudos · de 05/08 a 04/09</span>
+                                  </span>
+                                </div>
+                                <div class="sequencia">
+                                  <span class="sequencia__n num">22</span>
+                                  <span class="sequencia__texto">
+                                    <strong>Caminhada de 30 minutos</strong>
+                                    <span>Saúde · de 12/10 a 02/11</span>
+                                  </span>
+                                </div>
+                              </div>
+                            </section>
+
+                            <section class="ano-bloco" aria-label="Finanças do ano">
+                              <h3>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-moeda" />
+                                </svg>
+                                Finanças do ano
+                                <span>só as suas</span>
+                              </h3>
+                              <dl class="financas-ano">
+                                <div>
+                                  <dt>Receitas</dt>
+                                  <dd class="num">R$ 96.400</dd>
+                                </div>
+                                <div>
+                                  <dt>Despesas</dt>
+                                  <dd class="num">R$ 61.280</dd>
+                                </div>
+                                <div>
+                                  <dt>Saldo</dt>
+                                  <dd class="num">R$ 35.120</dd>
+                                </div>
+                              </dl>
+                              <ul
+                                class="financas-topo"
+                                aria-label="Três maiores categorias de despesa"
+                              >
+                                <li>
+                                  <span>Moradia</span>
+                                  <div class="trilho">
+                                    <div class="trilho__valor" style="--valor: 100%"></div>
+                                  </div>
+                                  <b class="num">R$ 21.600</b>
+                                </li>
+                                <li>
+                                  <span>Mercado</span>
+                                  <div class="trilho">
+                                    <div class="trilho__valor" style="--valor: 53%"></div>
+                                  </div>
+                                  <b class="num">R$ 11.480</b>
+                                </li>
+                                <li>
+                                  <span>Transporte</span>
+                                  <div class="trilho">
+                                    <div class="trilho__valor" style="--valor: 27%"></div>
+                                  </div>
+                                  <b class="num">R$ 5.940</b>
+                                </li>
+                              </ul>
+                            </section>
+                          </div>
+                        </section>
+
+                        <section class="ano-secao" aria-labelledby="ano-humor">
+                          <div class="ano-secao__topo">
+                            <h2 id="ano-humor">Humor</h2>
+                            <span>média por mês e distribuição de 1 a 5</span>
+                          </div>
+                          <div class="ano-duas">
+                            <section class="ano-bloco" aria-label="Humor mês a mês">
+                              <h3>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                                Média por mês
+                                <span class="num">200 dias com registro</span>
+                              </h3>
+                              <div
+                                class="humor-ano"
+                                role="img"
+                                aria-label="Humor médio por mês: janeiro 3,6; fevereiro 3,4; março 3,8; abril 4,0; maio 3,9; junho 3,7; julho 4,2; agosto 4,1; setembro 3,8; outubro 3,9; novembro 3,7; dezembro ainda sem registro."
+                              >
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 3.6"></i></div>
+                                  <span class="humor-mes__valor num">3,6</span>
+                                  <span class="humor-mes__rotulo">jan</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 3.4"></i></div>
+                                  <span class="humor-mes__valor num">3,4</span>
+                                  <span class="humor-mes__rotulo">fev</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 3.8"></i></div>
+                                  <span class="humor-mes__valor num">3,8</span>
+                                  <span class="humor-mes__rotulo">mar</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 4"></i></div>
+                                  <span class="humor-mes__valor num">4,0</span>
+                                  <span class="humor-mes__rotulo">abr</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 3.9"></i></div>
+                                  <span class="humor-mes__valor num">3,9</span>
+                                  <span class="humor-mes__rotulo">mai</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 3.7"></i></div>
+                                  <span class="humor-mes__valor num">3,7</span>
+                                  <span class="humor-mes__rotulo">jun</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 4.2"></i></div>
+                                  <span class="humor-mes__valor num">4,2</span>
+                                  <span class="humor-mes__rotulo">jul</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 4.1"></i></div>
+                                  <span class="humor-mes__valor num">4,1</span>
+                                  <span class="humor-mes__rotulo">ago</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 3.8"></i></div>
+                                  <span class="humor-mes__valor num">3,8</span>
+                                  <span class="humor-mes__rotulo">set</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 3.9"></i></div>
+                                  <span class="humor-mes__valor num">3,9</span>
+                                  <span class="humor-mes__rotulo">out</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i style="--humor: 3.7"></i></div>
+                                  <span class="humor-mes__valor num">3,7</span>
+                                  <span class="humor-mes__rotulo">nov</span>
+                                </div>
+                                <div class="humor-mes">
+                                  <div class="humor-mes__barra"><i class="vazio"></i></div>
+                                  <span class="humor-mes__valor">—</span>
+                                  <span class="humor-mes__rotulo">dez</span>
+                                </div>
+                              </div>
+                              <p class="humor-anual__nota">
+                                Julho foi o mês mais alto; fevereiro, o mais baixo. Dezembro ainda
+                                não começou.
+                              </p>
+                            </section>
+
+                            <section class="ano-bloco" aria-label="Distribuição do humor">
+                              <h3>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-3" />
+                                </svg>
+                                Distribuição
+                                <span class="num">200 dias</span>
+                              </h3>
+                              <ul class="distribuicao">
+                                <li>
+                                  <span class="distribuicao__rosto">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-humor-1" />
+                                    </svg>
+                                    péssimo
+                                  </span>
+                                  <div class="distribuicao__trilho">
+                                    <i style="--valor: 3%"></i>
+                                  </div>
+                                  <b>6 · 3%</b>
+                                </li>
+                                <li>
+                                  <span class="distribuicao__rosto">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-humor-2" />
+                                    </svg>
+                                    ruim
+                                  </span>
+                                  <div class="distribuicao__trilho">
+                                    <i style="--valor: 11%"></i>
+                                  </div>
+                                  <b>22 · 11%</b>
+                                </li>
+                                <li>
+                                  <span class="distribuicao__rosto">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-humor-3" />
+                                    </svg>
+                                    ok
+                                  </span>
+                                  <div class="distribuicao__trilho">
+                                    <i style="--valor: 27%"></i>
+                                  </div>
+                                  <b>54 · 27%</b>
+                                </li>
+                                <li>
+                                  <span class="distribuicao__rosto">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-humor-4" />
+                                    </svg>
+                                    bom
+                                  </span>
+                                  <div class="distribuicao__trilho">
+                                    <i style="--valor: 39%"></i>
+                                  </div>
+                                  <b>78 · 39%</b>
+                                </li>
+                                <li>
+                                  <span class="distribuicao__rosto">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-humor-5" />
+                                    </svg>
+                                    ótimo
+                                  </span>
+                                  <div class="distribuicao__trilho">
+                                    <i style="--valor: 20%"></i>
+                                  </div>
+                                  <b>40 · 20%</b>
+                                </li>
+                              </ul>
+                              <p class="humor-anual__nota">
+                                A maior parte dos dias ficou entre bom e ok. Os dias ótimos se
+                                concentraram nas férias e nas semanas de cerâmica.
+                              </p>
+                            </section>
+                          </div>
+                        </section>
+
+                        <section class="ano-secao" aria-labelledby="ano-escrita">
+                          <div class="ano-secao__topo">
+                            <h2 id="ano-escrita">Escrita</h2>
+                            <span>o que ficou no papel</span>
+                          </div>
+                          <div class="ano-bloco">
+                            <div class="escrita-numeros escrita-numeros--linha">
+                              <div>
+                                <strong class="num">188</strong>
+                                <span>dias com diário<small>de 334 dias até hoje</small></span>
+                              </div>
+                              <div>
+                                <strong class="num">41</strong>
+                                <span>revisões feitas<small>de 48 semanas</small></span>
+                              </div>
+                              <div>
+                                <strong class="num">63</strong>
+                                <span
+                                  >notas escritas<small>sem contar diário e revisões</small></span
+                                >
+                              </div>
+                            </div>
+                          </div>
+                        </section>
+
+                        <section class="ano-secao" aria-labelledby="ano-destaques">
+                          <div class="ano-secao__topo">
+                            <h2 id="ano-destaques">Destaques</h2>
+                            <span>estrelas do diário e revisões · 6</span>
+                          </div>
+                          <div class="destaques-lista">
+                            <article class="destaque">
+                              <div class="destaque__data num">
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                                16 de fevereiro · diário
+                              </div>
+                              <p>
+                                O primeiro dia na mesa nova, com a janela aberta e o café ainda
+                                quente.
+                              </p>
+                            </article>
+                            <article class="destaque destaque--revisao">
+                              <div class="destaque__data destaque__data--revisao num">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-revisao" />
+                                </svg>
+                                22 de março · revisão da semana 12
+                              </div>
+                              <p>Lisboa: andar sem mapa e deixar o dia decidir.</p>
+                            </article>
+                            <article class="destaque">
+                              <div class="destaque__data num">
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                                04 de maio · diário
+                              </div>
+                              <p>
+                                A horta finalmente saiu do papel: manjericão, tomilho e uma alegria
+                                boba.
+                              </p>
+                            </article>
+                            <article class="destaque destaque--revisao">
+                              <div class="destaque__data destaque__data--revisao num">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-revisao" />
+                                </svg>
+                                09 de agosto · revisão da semana 32
+                              </div>
+                              <p>
+                                A viagem de trem pela Serra, com o caderno no colo e sem pressa de
+                                chegar.
+                              </p>
+                            </article>
+                            <article class="destaque">
+                              <div class="destaque__data num">
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                                26 de novembro · diário
+                              </div>
+                              <p>A tigela que saiu inteira na aula de cerâmica.</p>
+                            </article>
+                            <article class="destaque">
+                              <div class="destaque__data num">
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                                30 de novembro · diário
+                              </div>
+                              <p>
+                                Segunda de recomeço. Arrumei a mesa antes de abrir o computador.
+                              </p>
+                            </article>
+                          </div>
+                        </section>
+                      </div>
+                    </main>
+                  </div>
+                </div>
+
+                <nav class="barra-inferior" aria-label="Navegação rápida">
+                  <a href="index.html">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-casa" />
+                    </svg>
+                    <span>Início</span>
+                  </a>
+                  <a href="diario.html">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-diario" />
+                    </svg>
+                    <span>Diário</span>
+                  </a>
+                  <a class="barra-inferior__mais" href="index.html" aria-label="Nova anotação">
+                    <svg class="icone icone--g" aria-hidden="true" focusable="false">
+                      <use href="#i-mais" />
+                    </svg>
+                  </a>
+                  <a href="#">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-calendario" />
+                    </svg>
+                    <span>Agenda</span>
+                  </a>
+                  <button type="button" aria-expanded="false">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-menu" />
+                    </svg>
+                    <span>Menu</span>
+                  </button>
+                </nav>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              O ano em andamento até 30 de novembro. A tabela por área usa as seis áreas da Roda da
+              Vida; as listas mostram o que ficou; o humor tem média por mês e distribuição 1–5; os
+              destaques juntam estrelas do diário e "Destaque da semana" das revisões, em ordem de
+              data.
+            </p>
+          </figure>
+
+          <figure class="amostra" id="amostra-06-escuro" data-clone="escuro" data-tema="escuro">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">06</span>
+              <span class="amostra__nome">Meu ano</span>
+              <span class="amostra__meta">escuro · 1280 px</span>
+            </figcaption>
+            <div class="palco"></div>
+          </figure>
+
+          <figure class="amostra amostra--mesa" id="amostra-07">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">07</span>
+              <span class="amostra__nome">Imagem exportada do Meu ano</span>
+              <span class="amostra__meta">claro · as duas variantes</span>
+            </figcaption>
+            <div class="exportacao-mesa">
+              <figure class="exportacao">
+                <div class="exportacao__moldura exportacao__moldura--historia">
+                  <div
+                    class="arte arte--historia"
+                    role="img"
+                    aria-label="Imagem vertical do Meu ano de 2026: 214 tarefas, 188 dias de diário, 41 revisões, 63 notas, 5 sonhos, 2 viagens, 4 metas e 1.284 hábitos; três destaques e o humor mês a mês."
+                  >
+                    <div class="arte__marca">
+                      <svg class="icone" aria-hidden="true" focusable="false">
+                        <use href="#i-cupula" />
+                      </svg>
+                      Cúpula · Meu ano
+                    </div>
+                    <div class="arte__ano num">2026</div>
+                    <p class="arte__linha">Um ano de casa, mar e caderno.</p>
+                    <div class="arte__numeros">
+                      <div class="arte-numero">
+                        <b class="num">214</b><span>tarefas concluídas</span>
+                      </div>
+                      <div class="arte-numero">
+                        <b class="num">188</b><span>dias de diário</span>
+                      </div>
+                      <div class="arte-numero">
+                        <b class="num">41</b><span>revisões feitas</span>
+                      </div>
+                      <div class="arte-numero">
+                        <b class="num">63</b><span>notas escritas</span>
+                      </div>
+                      <div class="arte-numero">
+                        <b class="num">5</b><span>sonhos realizados</span>
+                      </div>
+                      <div class="arte-numero"><b class="num">2</b><span>viagens feitas</span></div>
+                      <div class="arte-numero">
+                        <b class="num">4</b><span>metas concluídas</span>
+                      </div>
+                      <div class="arte-numero">
+                        <b class="num">1.284</b><span>hábitos marcados</span>
+                      </div>
+                    </div>
+                    <div class="arte__regua">
+                      <div
+                        class="arte__humor"
+                        role="img"
+                        aria-label="Humor médio por mês, de janeiro a novembro, entre 3,4 e 4,2; dezembro ainda sem registro."
+                      >
+                        <i style="--humor: 3.6"></i>
+                        <i style="--humor: 3.4"></i>
+                        <i style="--humor: 3.8"></i>
+                        <i style="--humor: 4"></i>
+                        <i style="--humor: 3.9"></i>
+                        <i style="--humor: 3.7"></i>
+                        <i style="--humor: 4.2"></i>
+                        <i style="--humor: 4.1"></i>
+                        <i style="--humor: 3.8"></i>
+                        <i style="--humor: 3.9"></i>
+                        <i style="--humor: 3.7"></i>
+                        <i class="vazio"></i>
+                      </div>
+                      <div class="arte__humor-rotulos" aria-hidden="true">
+                        <span>J</span><span>F</span><span>M</span><span>A</span><span>M</span
+                        ><span>J</span><span>J</span><span>A</span><span>S</span><span>O</span
+                        ><span>N</span><span>D</span>
+                      </div>
+                      <div class="arte__destaques">
+                        <div class="arte-destaque">
+                          <time datetime="2026-03-22">22/03</time>
+                          <p>Lisboa: andar sem mapa e deixar o dia decidir.</p>
+                        </div>
+                        <div class="arte-destaque">
+                          <time datetime="2026-08-09">09/08</time>
+                          <p>A viagem de trem pela Serra, com o caderno no colo.</p>
+                        </div>
+                        <div class="arte-destaque">
+                          <time datetime="2026-11-26">26/11</time>
+                          <p>A tigela que saiu inteira na aula de cerâmica.</p>
+                        </div>
+                      </div>
+                      <div class="arte__pe">
+                        <span>30 de novembro de 2026</span>
+                        <span>feito no Cúpula</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <figcaption class="exportacao__rotulo">
+                  <strong>História</strong>
+                  <span class="num">1080 × 1920</span>
+                </figcaption>
+              </figure>
+
+              <figure class="exportacao">
+                <div class="exportacao__moldura exportacao__moldura--quadrada">
+                  <div
+                    class="arte arte--quadrada"
+                    role="img"
+                    aria-label="Imagem quadrada do Meu ano de 2026: os mesmos números, seis destaques, o humor mês a mês e o resumo das finanças."
+                  >
+                    <div class="arte__colunas">
+                      <div class="arte__coluna">
+                        <div class="arte__marca">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-cupula" />
+                          </svg>
+                          Cúpula · Meu ano
+                        </div>
+                        <div class="arte__ano num">2026</div>
+                        <p class="arte__linha">Um ano de casa, mar e caderno.</p>
+                        <div class="arte__destaques">
+                          <div class="arte-destaque">
+                            <time datetime="2026-02-16">16/02</time>
+                            <p>O primeiro dia na mesa nova, com a janela aberta.</p>
+                          </div>
+                          <div class="arte-destaque">
+                            <time datetime="2026-03-22">22/03</time>
+                            <p>Lisboa: andar sem mapa e deixar o dia decidir.</p>
+                          </div>
+                          <div class="arte-destaque">
+                            <time datetime="2026-05-04">04/05</time>
+                            <p>A horta finalmente saiu do papel.</p>
+                          </div>
+                          <div class="arte-destaque">
+                            <time datetime="2026-08-09">09/08</time>
+                            <p>A viagem de trem pela Serra, com o caderno no colo.</p>
+                          </div>
+                          <div class="arte-destaque">
+                            <time datetime="2026-11-26">26/11</time>
+                            <p>A tigela que saiu inteira na aula de cerâmica.</p>
+                          </div>
+                          <div class="arte-destaque">
+                            <time datetime="2026-11-30">30/11</time>
+                            <p>Segunda de recomeço. Arrumei a mesa antes de abrir o computador.</p>
+                          </div>
+                        </div>
+                        <div class="arte__pe">
+                          <span>30 de novembro de 2026</span>
+                          <span>feito no Cúpula</span>
+                        </div>
+                      </div>
+                      <div class="arte__coluna">
+                        <div class="arte__numeros">
+                          <div class="arte-numero">
+                            <b class="num">214</b><span>tarefas concluídas</span>
+                          </div>
+                          <div class="arte-numero">
+                            <b class="num">188</b><span>dias de diário</span>
+                          </div>
+                          <div class="arte-numero">
+                            <b class="num">41</b><span>revisões feitas</span>
+                          </div>
+                          <div class="arte-numero">
+                            <b class="num">63</b><span>notas escritas</span>
+                          </div>
+                          <div class="arte-numero">
+                            <b class="num">5</b><span>sonhos realizados</span>
+                          </div>
+                          <div class="arte-numero">
+                            <b class="num">2</b><span>viagens feitas</span>
+                          </div>
+                          <div class="arte-numero">
+                            <b class="num">4</b><span>metas concluídas</span>
+                          </div>
+                          <div class="arte-numero">
+                            <b class="num">1.284</b><span>hábitos marcados</span>
+                          </div>
+                        </div>
+                        <div class="arte__sequencias">
+                          <span class="arte__rotulo">maiores sequências</span>
+                          <div><strong class="num">47</strong> dias · Meditar 10 min</div>
+                          <div><strong class="num">31</strong> dias · Ler antes de dormir</div>
+                          <div><strong class="num">22</strong> dias · Caminhada</div>
+                        </div>
+                        <div class="arte__regua">
+                          <div
+                            class="arte__humor"
+                            role="img"
+                            aria-label="Humor médio por mês, de janeiro a novembro; dezembro ainda sem registro."
+                          >
+                            <i style="--humor: 3.6"></i>
+                            <i style="--humor: 3.4"></i>
+                            <i style="--humor: 3.8"></i>
+                            <i style="--humor: 4"></i>
+                            <i style="--humor: 3.9"></i>
+                            <i style="--humor: 3.7"></i>
+                            <i style="--humor: 4.2"></i>
+                            <i style="--humor: 4.1"></i>
+                            <i style="--humor: 3.8"></i>
+                            <i style="--humor: 3.9"></i>
+                            <i style="--humor: 3.7"></i>
+                            <i class="vazio"></i>
+                          </div>
+                          <div class="arte__humor-rotulos" aria-hidden="true">
+                            <span>J</span><span>F</span><span>M</span><span>A</span><span>M</span
+                            ><span>J</span><span>J</span><span>A</span><span>S</span><span>O</span
+                            ><span>N</span><span>D</span>
+                          </div>
+                          <div class="arte__financas">
+                            <span><strong>R$ 96.400</strong> entraram</span>
+                            <span><strong>R$ 61.280</strong> saíram</span>
+                            <span>Saldo de <strong>R$ 35.120</strong> no ano</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <figcaption class="exportacao__rotulo">
+                  <strong>Quadrada</strong>
+                  <span class="num">2160 × 2160</span>
+                </figcaption>
+              </figure>
+
+              <p class="exportacao__nota">
+                As duas variantes usam os mesmos números e até seis destaques. A história é pensada
+                para o celular; a quadrada, para o feed. Exportação pelo mesmo renderizador do
+                Quadro dos Sonhos, sem link público e sem envio.
+              </p>
+            </div>
+            <p class="amostra__nota">
+              A imagem não mostra finanças de cúpula: só as pessoais entram. O rodapé leva a data e
+              a marca; nenhum texto vira imagem no app, mas aqui a arte é o próprio PNG.
+            </p>
+          </figure>
+        </div>
+      </main>
+
+      <footer class="rodape-pagina">
+        <p>
+          Protótipo estático da pista P. Tokens e fontes importados de
+          <code>../atelie/tokens.css</code>. A imagem exportada é desenhada em HTML e CSS e mostrada
+          reduzida; no app ela sai em PNG 1080 × 1920 ou 2160 × 2160.
+        </p>
+        <p class="num">30/11/2026 · fase 10</p>
+      </footer>
+    </div>
+  </body>
+</html>

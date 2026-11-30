@@ -1,0 +1,1499 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Diário · hoje · Cúpula</title>
+    <meta
+      name="description"
+      content="Protótipo do diário da fase 10: a nota do dia com o painel O dia, o humor, a estrela e o calendário das entradas."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+    <script src="prancha.js" defer></script>
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-cupula" viewBox="0 0 24 24">
+          <path d="M4 17.5a8 8 0 0 1 16 0z" />
+          <path d="M2.5 20.5h19" />
+          <path d="M12 9.5V5.5" />
+        </symbol>
+        <symbol id="i-casa" viewBox="0 0 24 24">
+          <path d="M3.5 11 12 4l8.5 7" />
+          <path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5h4v5h3.5a1 1 0 0 0 1-1V9.5" />
+        </symbol>
+        <symbol id="i-calendario" viewBox="0 0 24 24">
+          <path d="M7 5.5h10a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8.5a3 3 0 0 1 3-3z" />
+          <path d="M4 10h16" />
+          <path d="M8.5 3.5v4" />
+          <path d="M15.5 3.5v4" />
+        </symbol>
+        <symbol id="i-nota" viewBox="0 0 24 24">
+          <path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" />
+          <path d="M14.5 3.5V8H19" />
+          <path d="M9 13h6" />
+          <path d="M9 16.5h4" />
+        </symbol>
+        <symbol id="i-diario" viewBox="0 0 24 24">
+          <path d="M5.5 5A2.5 2.5 0 0 1 8 2.5h11V19H8a2.5 2.5 0 0 0-2.5 2.5z" />
+          <path d="M5.5 5v16.5" />
+          <path
+            d="M12.1 9.4c-.9-1.5-3-.7-3 1 0 1.3 2.2 2.9 3 3.4.8-.5 3-2.1 3-3.4 0-1.7-2.1-2.5-3-1z"
+          />
+        </symbol>
+        <symbol id="i-meta" viewBox="0 0 24 24">
+          <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z" />
+          <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+          <path d="M12 12h.01" />
+        </symbol>
+        <symbol id="i-moeda" viewBox="0 0 24 24">
+          <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+          <path
+            d="M14.6 9.4c-.5-.8-1.5-1.3-2.6-1.3-1.5 0-2.6.8-2.6 2 0 1.2 1 1.6 2.6 2s2.6.8 2.6 2c0 1.2-1.1 2-2.6 2-1.2 0-2.2-.5-2.7-1.4"
+          />
+          <path d="M12 6.3V8" />
+          <path d="M12 16v1.7" />
+        </symbol>
+        <symbol id="i-pasta" viewBox="0 0 24 24">
+          <path
+            d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.2h8a1.5 1.5 0 0 1 1.5 1.5v7.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"
+          />
+        </symbol>
+        <symbol id="i-pessoas" viewBox="0 0 24 24">
+          <path d="M9 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+          <path d="M3.5 19c.5-3 2.7-4.5 5.5-4.5s5 1.5 5.5 4.5" />
+          <path d="M17 11.7a2.2 2.2 0 1 0 0-4.4" />
+          <path d="M16.5 14.3c2.2.1 3.7 1.4 4 3.7" />
+        </symbol>
+        <symbol id="i-aviao" viewBox="0 0 24 24">
+          <path d="M20.5 3.5 3.5 10.5l6.5 2.5 2.5 6.5z" />
+          <path d="M10 13 20.5 3.5" />
+        </symbol>
+        <symbol id="i-sonhos" viewBox="0 0 24 24">
+          <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />
+          <path d="M17 3.5v3.5" />
+          <path d="M15.25 5.25h3.5" />
+        </symbol>
+        <symbol id="i-busca" viewBox="0 0 24 24">
+          <path d="M11 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z" />
+          <path d="M16 16l4 4" />
+        </symbol>
+        <symbol id="i-sol" viewBox="0 0 24 24">
+          <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+          <path d="M12 3v2" />
+          <path d="M12 19v2" />
+          <path d="M3 12h2" />
+          <path d="M19 12h2" />
+          <path d="M5.6 5.6 7 7" />
+          <path d="M17 17l1.4 1.4" />
+          <path d="M5.6 18.4 7 17" />
+          <path d="M17 7l1.4-1.4" />
+        </symbol>
+        <symbol id="i-lua" viewBox="0 0 24 24">
+          <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
+        </symbol>
+        <symbol id="i-sistema" viewBox="0 0 24 24">
+          <path
+            d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5z"
+          />
+          <path d="M9 20h6" />
+          <path d="M12 16v4" />
+        </symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24">
+          <path d="M4 7h16" />
+          <path d="M4 12h16" />
+          <path d="M4 17h10" />
+        </symbol>
+        <symbol id="i-painel" viewBox="0 0 24 24">
+          <path d="M6.5 4.5h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z" />
+          <path d="M9.5 4.5v15" />
+        </symbol>
+        <symbol id="i-mais" viewBox="0 0 24 24">
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </symbol>
+        <symbol id="i-seta" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+          <path d="M13 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-seta-esq" viewBox="0 0 24 24">
+          <path d="M19 12H5" />
+          <path d="M11 6l-6 6 6 6" />
+        </symbol>
+        <symbol id="i-gota" viewBox="0 0 24 24">
+          <path d="M12 3.5c3.5 4 6 7 6 10a6 6 0 0 1-12 0c0-3 2.5-6 6-10z" />
+        </symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24">
+          <path d="M9 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-copiar" viewBox="0 0 24 24">
+          <path d="M10.5 8.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z" />
+          <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+        </symbol>
+        <symbol id="i-presente" viewBox="0 0 24 24">
+          <path d="M5.5 9h13a1 1 0 0 1 1 1v2.5h-15V10a1 1 0 0 1 1-1z" />
+          <path d="M5.5 12.5V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6.5" />
+          <path d="M12 9v11" />
+          <path d="M12 9C10 9 8 8 8 6.5S10 4.5 12 9c2-4.5 4-3 4-2.5S14 9 12 9z" />
+        </symbol>
+        <symbol id="i-mensagem" viewBox="0 0 24 24">
+          <path
+            d="M6.5 4.5h11a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5v-3.5h-.5A2.5 2.5 0 0 1 4 14V7a2.5 2.5 0 0 1 2.5-2.5z"
+          />
+        </symbol>
+        <symbol id="i-relogio" viewBox="0 0 24 24">
+          <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+          <path d="M12 7.5V12l3 2" />
+        </symbol>
+        <symbol id="i-fechar" viewBox="0 0 24 24">
+          <path d="M6 6l12 12" />
+          <path d="M18 6 6 18" />
+        </symbol>
+        <symbol id="i-revisao" viewBox="0 0 24 24">
+          <path d="M4.5 11.5a7.5 7.5 0 1 0 2.2-5.3" />
+          <path d="M4.5 4.5v4.2h4.2" />
+          <path d="M9 12.2 11.2 14.4 15.5 9.6" />
+        </symbol>
+        <symbol id="i-estrela" viewBox="0 0 24 24">
+          <path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.8-5.1 2.8 1-5.7-4.1-4 5.7-.8z" />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 24 24">
+          <path d="m5.5 12.5 4.2 4.2L18.5 7.5" />
+        </symbol>
+        <symbol id="i-sino" viewBox="0 0 24 24">
+          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+          <path d="M10 20.5a2 2 0 0 0 4 0" />
+        </symbol>
+        <symbol id="i-ajustar" viewBox="0 0 24 24">
+          <path d="M4 7h9" />
+          <path d="M17 7h3" />
+          <circle cx="15" cy="7" r="2" />
+          <path d="M4 17h3" />
+          <path d="M11 17h9" />
+          <circle cx="9" cy="17" r="2" />
+        </symbol>
+        <symbol id="i-clima" viewBox="0 0 24 24">
+          <path d="M8.5 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+          <path d="M8.5 2v1.5" />
+          <path d="M3 8.5h1.5" />
+          <path d="M4.6 4.6l1 1" />
+          <path d="M12.4 4.6l-1 1" />
+          <path d="M9 20h8.5a3.5 3.5 0 0 0 .5-6.95 5 5 0 0 0-9.6 1.3A3 3 0 0 0 9 20z" />
+        </symbol>
+        <symbol id="i-humor-1" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.4 16.4c1.6-2.2 5.6-2.2 7.2 0" />
+        </symbol>
+        <symbol id="i-humor-2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 16c1.4-1.5 5-1.5 6.4 0" />
+        </symbol>
+        <symbol id="i-humor-3" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 15.8h6.4" />
+        </symbol>
+        <symbol id="i-humor-4" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 14.8c1.4 1.8 5 1.8 6.4 0" />
+        </symbol>
+        <symbol id="i-humor-5" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8 14c1.6 3 6.4 3 8 0" />
+        </symbol>
+        <symbol id="i-cadeado" viewBox="0 0 24 24">
+          <rect x="5" y="10" width="14" height="10" rx="2" />
+          <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="pagina">
+      <header class="abertura-prancha">
+        <h1>O diário, um caderno por dia</h1>
+        <p class="abertura-prancha__linha">
+          A nota do dia com o painel "O dia" ao lado, o humor e a estrela no topo, e o calendário do
+          mês com o humor e as estrelas de cada entrada. O diário sempre foi pessoal.
+        </p>
+        <p class="abertura-prancha__dados num">
+          Pista P · 30/11/2026 · 3 Diário do dia e 4 Calendário do diário · claro, escuro e 360 px
+        </p>
+        <nav class="indice" aria-label="Telas desta prancha">
+          <a href="#amostra-03">Diário do dia</a>
+          <a href="#amostra-03-escuro">Diário no escuro</a>
+          <a href="#amostra-03-360">Diário em 360</a>
+          <a href="#amostra-04">Calendário</a>
+          <a href="index.html">Início</a>
+          <a href="revisao.html">Revisão semanal</a>
+          <a href="meu-ano.html">Meu ano</a>
+        </nav>
+      </header>
+
+      <main id="principal">
+        <div class="pranchas">
+          <figure class="amostra" id="amostra-03" data-modelo>
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">03</span>
+              <span class="amostra__nome">Diário do dia</span>
+              <span class="amostra__meta">claro · 1280 px · rota /diario/2026-11-30</span>
+            </figcaption>
+            <div class="palco">
+              <div class="tela" data-tema="claro">
+                <div class="app">
+                  <aside class="lateral" aria-label="Barra lateral">
+                    <div class="lateral__topo">
+                      <a class="marca" href="index.html" aria-label="Cúpula, ir para o início">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        <span>Cúpula</span>
+                      </a>
+                      <button
+                        class="btn-icone so-mesa"
+                        type="button"
+                        aria-label="Recolher barra lateral"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-painel" />
+                        </svg>
+                      </button>
+                      <button class="btn-icone so-celular" type="button" aria-label="Fechar menu">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-fechar" />
+                        </svg>
+                      </button>
+                    </div>
+                    <button class="busca-atalho" type="button" aria-label="Buscar (Ctrl+K)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-busca" />
+                      </svg>
+                      <span>Buscar ou comandar</span>
+                      <kbd>Ctrl K</kbd>
+                    </button>
+                    <nav aria-label="Áreas">
+                      <ul class="areas">
+                        <li>
+                          <a class="area" data-area="neutro" href="index.html">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-casa" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Início</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="calendario" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-calendario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Calendário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-nota" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Anotações</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="diario.html" aria-current="page">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-diario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Diário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="metas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-meta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Metas e Hábitos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="financas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-moeda" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Finanças</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="neutro" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pasta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Projetos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="pessoas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pessoas" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Pessoas</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="viagens" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-aviao" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Viagens</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="sonhos" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sonhos" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Quadro dos Sonhos</span>
+                          </a>
+                        </li>
+                      </ul>
+                    </nav>
+                    <div class="lateral__pe">
+                      <span class="avatar" data-area="metas" aria-hidden="true">D</span>
+                      <div class="lateral__quem">
+                        <strong>Dã</strong>
+                        <span>
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-cupula" />
+                          </svg>
+                          Tudo salvo neste aparelho
+                        </span>
+                      </div>
+                    </div>
+                  </aside>
+
+                  <div class="palco-app">
+                    <header class="barra barra--linha">
+                      <button
+                        class="btn-icone so-celular"
+                        type="button"
+                        aria-label="Abrir menu"
+                        aria-expanded="false"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-menu" />
+                        </svg>
+                      </button>
+                      <span class="barra__marca so-celular">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        Cúpula
+                      </span>
+                      <p class="barra__migalha">
+                        <a href="diario.html">Diário</a>
+                        <span class="so-mesa">/</span>
+                        <strong class="so-mesa">30 de novembro</strong>
+                      </p>
+                      <div class="barra__acoes">
+                        <button class="btn-icone" type="button" aria-label="Buscar">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-busca" />
+                          </svg>
+                        </button>
+                        <div class="tema" role="group" aria-label="Tema de cor">
+                          <button
+                            type="button"
+                            data-tema-escolha="claro"
+                            aria-pressed="true"
+                            aria-label="Claro"
+                            title="Claro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sol" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            data-tema-escolha="sistema"
+                            aria-pressed="false"
+                            aria-label="Seguir o sistema"
+                            title="Seguir o sistema"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sistema" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            data-tema-escolha="escuro"
+                            aria-pressed="false"
+                            aria-label="Escuro"
+                            title="Escuro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-lua" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </header>
+
+                    <main class="conteudo">
+                      <div class="pagina-app">
+                        <div class="diario-topo">
+                          <div>
+                            <h1>Diário: 30 de novembro de 2026</h1>
+                            <div class="diario-topo__meta">
+                              <span>Segunda-feira</span>
+                              <span>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-diario" />
+                                </svg>
+                                Coleção Diário
+                              </span>
+                              <span>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-cadeado" />
+                                </svg>
+                                Só você vê
+                              </span>
+                              <span class="num">Editada há 4 minutos</span>
+                            </div>
+                          </div>
+                          <div class="diario-topo__acoes">
+                            <div
+                              class="humor humor--grande"
+                              role="radiogroup"
+                              aria-label="Humor do dia"
+                            >
+                              <label>
+                                <input type="radio" name="humor-dia" value="1" />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-1" />
+                                </svg>
+                                <span>péssimo</span>
+                              </label>
+                              <label>
+                                <input type="radio" name="humor-dia" value="2" />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-2" />
+                                </svg>
+                                <span>ruim</span>
+                              </label>
+                              <label>
+                                <input type="radio" name="humor-dia" value="3" />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-3" />
+                                </svg>
+                                <span>ok</span>
+                              </label>
+                              <label>
+                                <input type="radio" name="humor-dia" value="4" checked />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                                <span>bom</span>
+                              </label>
+                              <label>
+                                <input type="radio" name="humor-dia" value="5" />
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-5" />
+                                </svg>
+                                <span>ótimo</span>
+                              </label>
+                            </div>
+                            <button class="estrela" type="button" aria-pressed="true">
+                              <svg class="icone icone--cheio" aria-hidden="true" focusable="false">
+                                <use href="#i-estrela" />
+                              </svg>
+                              Com estrela
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="destaque-dia">
+                          <span class="destaque-dia__estrela" aria-hidden="true">
+                            <svg class="icone icone--cheio" aria-hidden="true" focusable="false">
+                              <use href="#i-estrela" />
+                            </svg>
+                          </span>
+                          <div class="destaque-dia__texto">
+                            <p>
+                              “Segunda de recomeço. Arrumei a mesa antes de abrir o computador e o
+                              dia inteiro mudou de tom.”
+                            </p>
+                            <span>Destaque do dia · entra nos destaques do Meu ano</span>
+                          </div>
+                        </div>
+
+                        <div class="diario-grade">
+                          <article class="folha" aria-label="Nota do dia">
+                            <p class="folha__abertura">Como foi o dia?</p>
+                            <div class="prosa">
+                              <p>
+                                Acordei antes do alarme, com aquela luz cinza de segunda. Fiz café e
+                                levei a caneca para a varanda; a cidade ainda estava quieta. Antes
+                                de abrir o computador, arrumei a mesa: os fios guardados, o caderno
+                                aberto, a caneta que eu gosto.
+                              </p>
+                              <p>
+                                O restante do dia seguiu essa ordem. Respondi o Studio Marés com
+                                calma, sem a pressa de sexta. A proposta ficou mais simples do que
+                                eu esperava — três páginas, uma ideia só. Almocei em casa, com o
+                                resto do arroz de ontem, e li vinte páginas antes da reunião.
+                              </p>
+                              <h2>Gratidão</h2>
+                              <ul>
+                                <li>o café na varanda antes do sol esquentar</li>
+                                <li>a ligação da Helena no sábado, mesmo curta</li>
+                                <li>a tigela que saiu inteira da aula de cerâmica</li>
+                              </ul>
+                              <h2>Destaques</h2>
+                              <p>
+                                Terminei a proposta sem abrir o e-mail a cada cinco minutos. Foi só
+                                uma hora de trabalho, mas pareceu o dia inteiro em paz.
+                              </p>
+                              <h2>Amanhã</h2>
+                              <ul class="lista-marcar">
+                                <li>
+                                  <label>
+                                    <input class="caixa" type="checkbox" checked />
+                                    <span class="lista-marcar__texto">
+                                      <span class="lista-marcar__titulo"
+                                        >Enviar a proposta para a Maré</span
+                                      >
+                                      <span class="lista-marcar__meta"
+                                        >Projetos · antes do almoço</span
+                                      >
+                                    </span>
+                                  </label>
+                                </li>
+                                <li>
+                                  <label>
+                                    <input class="caixa" type="checkbox" />
+                                    <span class="lista-marcar__texto">
+                                      <span class="lista-marcar__titulo">Passar na papelaria</span>
+                                      <span class="lista-marcar__meta">Pessoal · no caminho</span>
+                                    </span>
+                                  </label>
+                                </li>
+                                <li>
+                                  <label>
+                                    <input class="caixa" type="checkbox" />
+                                    <span class="lista-marcar__texto">
+                                      <span class="lista-marcar__titulo">Ligar para a mãe</span>
+                                      <span class="lista-marcar__meta"
+                                        >Pessoas · depois das 19h</span
+                                      >
+                                    </span>
+                                  </label>
+                                </li>
+                              </ul>
+                              <details class="prosa__detalhes">
+                                <summary>Notas soltas</summary>
+                                <p class="prosa__solto">
+                                  Ideia para o livro de receitas: o arroz de ontem virou bolinho com
+                                  ovo e queijo. Testar com a Dona Ruth.
+                                </p>
+                              </details>
+                            </div>
+                            <div class="folha__pe">
+                              <span class="num">Salvo às 21:42 · 428 palavras</span>
+                              <a class="link" href="#">
+                                Ver versões
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-seta" />
+                                </svg>
+                              </a>
+                            </div>
+                          </article>
+
+                          <aside class="dia-painel" aria-label="O dia">
+                            <div class="dia-painel__topo">
+                              <h2>O dia</h2>
+                              <span class="dia-painel__vivo">ao vivo</span>
+                            </div>
+                            <div class="dia-painel__corpo">
+                              <div class="dia-painel__bloco">
+                                <h3>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-calendario" />
+                                  </svg>
+                                  Agenda
+                                  <span class="num">3</span>
+                                </h3>
+                                <ul class="dia-painel__lista">
+                                  <li>
+                                    <span class="agenda-mini__hora num">09:00</span>
+                                    Escrever o diário
+                                  </li>
+                                  <li>
+                                    <span class="agenda-mini__hora num">11:30</span>
+                                    Alinhamento com o Studio Marés
+                                  </li>
+                                  <li>
+                                    <span class="agenda-mini__hora num">19:30</span>
+                                    Aula de cerâmica
+                                  </li>
+                                </ul>
+                              </div>
+                              <div class="dia-painel__bloco">
+                                <h3>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-check" />
+                                  </svg>
+                                  Tarefas feitas
+                                  <span class="num">2</span>
+                                </h3>
+                                <ul class="dia-painel__lista">
+                                  <li>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                    Enviar proposta revisada
+                                  </li>
+                                  <li>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                    Comprar esmalte celadon
+                                  </li>
+                                </ul>
+                              </div>
+                              <div class="dia-painel__bloco">
+                                <h3>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-gota" />
+                                  </svg>
+                                  Hábitos marcados
+                                  <span class="num">3</span>
+                                </h3>
+                                <ul class="dia-painel__lista">
+                                  <li>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                    Meditar 10 min
+                                  </li>
+                                  <li>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                    Ler 20 páginas
+                                  </li>
+                                  <li>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                    Água · 1.250 de 2.000 ml
+                                  </li>
+                                </ul>
+                              </div>
+                              <div class="dia-painel__bloco">
+                                <h3>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-moeda" />
+                                  </svg>
+                                  Gastos do dia
+                                  <span class="num">R$ 214,80</span>
+                                </h3>
+                                <div class="dia-painel__gastos">
+                                  <div class="dia-painel__gasto">
+                                    <span>Mercado da esquina</span>
+                                    <b class="num">R$ 128,40</b>
+                                  </div>
+                                  <div class="dia-painel__gasto">
+                                    <span>Café com Helena</span>
+                                    <b class="num">R$ 52,00</b>
+                                  </div>
+                                  <div class="dia-painel__gasto">
+                                    <span>Esmalte celadon</span>
+                                    <b class="num">R$ 34,40</b>
+                                  </div>
+                                </div>
+                              </div>
+                              <div class="dia-painel__bloco">
+                                <h3>
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-aviao" />
+                                  </svg>
+                                  Também hoje
+                                </h3>
+                                <ul class="dia-painel__lista">
+                                  <li>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-aviao" />
+                                    </svg>
+                                    Paraty começa em 12 dias
+                                  </li>
+                                  <li>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-sonhos" />
+                                    </svg>
+                                    Primeira tigela pronta
+                                  </li>
+                                </ul>
+                              </div>
+                              <div class="dia-painel__pe">
+                                <button class="btn btn--calmo" type="button">
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-copiar" />
+                                  </svg>
+                                  Inserir resumo
+                                </button>
+                                <p>
+                                  Cola uma cópia fixa no fim da nota, pelo editor. O painel continua
+                                  ao vivo e não entra no texto.
+                                </p>
+                              </div>
+                            </div>
+                          </aside>
+                        </div>
+                      </div>
+                    </main>
+                  </div>
+                </div>
+
+                <nav class="barra-inferior" aria-label="Navegação rápida">
+                  <a href="index.html">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-casa" />
+                    </svg>
+                    <span>Início</span>
+                  </a>
+                  <a href="diario.html" aria-current="page">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-diario" />
+                    </svg>
+                    <span>Diário</span>
+                  </a>
+                  <a class="barra-inferior__mais" href="index.html" aria-label="Nova anotação">
+                    <svg class="icone icone--g" aria-hidden="true" focusable="false">
+                      <use href="#i-mais" />
+                    </svg>
+                  </a>
+                  <a href="#">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-calendario" />
+                    </svg>
+                    <span>Agenda</span>
+                  </a>
+                  <button type="button" aria-expanded="false">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-menu" />
+                    </svg>
+                    <span>Menu</span>
+                  </button>
+                </nav>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              A nota nasce do modelo "Diário" e a data fica fora dela. O humor grava na hora; a
+              estrela pede a frase de destaque que alimenta o Meu ano. O painel lê a agenda, as
+              tarefas, os hábitos e os gastos do dia; "Inserir resumo" cola só uma cópia de texto.
+            </p>
+          </figure>
+
+          <figure class="amostra" id="amostra-03-escuro" data-clone="escuro" data-tema="escuro">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">03</span>
+              <span class="amostra__nome">Diário do dia</span>
+              <span class="amostra__meta">escuro · 1280 px</span>
+            </figcaption>
+            <div class="palco"></div>
+          </figure>
+
+          <figure class="amostra amostra--fina" id="amostra-03-360" data-clone="360" data-compacto>
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">03</span>
+              <span class="amostra__nome">Diário do dia</span>
+              <span class="amostra__meta">claro · 360 px</span>
+            </figcaption>
+            <div class="palco"></div>
+          </figure>
+
+          <figure class="amostra" id="amostra-04">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">04</span>
+              <span class="amostra__nome">Calendário do diário</span>
+              <span class="amostra__meta">claro · 1280 px · rota /diario</span>
+            </figcaption>
+            <div class="palco">
+              <div class="tela" data-tema="claro">
+                <div class="app">
+                  <aside class="lateral" aria-label="Barra lateral">
+                    <div class="lateral__topo">
+                      <a class="marca" href="index.html" aria-label="Cúpula, ir para o início">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        <span>Cúpula</span>
+                      </a>
+                      <button
+                        class="btn-icone so-mesa"
+                        type="button"
+                        aria-label="Recolher barra lateral"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-painel" />
+                        </svg>
+                      </button>
+                      <button class="btn-icone so-celular" type="button" aria-label="Fechar menu">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-fechar" />
+                        </svg>
+                      </button>
+                    </div>
+                    <button class="busca-atalho" type="button" aria-label="Buscar (Ctrl+K)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-busca" />
+                      </svg>
+                      <span>Buscar ou comandar</span>
+                      <kbd>Ctrl K</kbd>
+                    </button>
+                    <nav aria-label="Áreas">
+                      <ul class="areas">
+                        <li>
+                          <a class="area" data-area="neutro" href="index.html">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-casa" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Início</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="calendario" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-calendario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Calendário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-nota" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Anotações</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="diario.html" aria-current="page">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-diario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Diário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="metas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-meta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Metas e Hábitos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="financas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-moeda" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Finanças</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="neutro" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pasta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Projetos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="pessoas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pessoas" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Pessoas</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="viagens" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-aviao" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Viagens</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="sonhos" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sonhos" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Quadro dos Sonhos</span>
+                          </a>
+                        </li>
+                      </ul>
+                    </nav>
+                    <div class="lateral__pe">
+                      <span class="avatar" data-area="metas" aria-hidden="true">D</span>
+                      <div class="lateral__quem">
+                        <strong>Dã</strong>
+                        <span>
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-cupula" />
+                          </svg>
+                          Tudo salvo neste aparelho
+                        </span>
+                      </div>
+                    </div>
+                  </aside>
+
+                  <div class="palco-app">
+                    <header class="barra barra--linha">
+                      <button
+                        class="btn-icone so-celular"
+                        type="button"
+                        aria-label="Abrir menu"
+                        aria-expanded="false"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-menu" />
+                        </svg>
+                      </button>
+                      <span class="barra__marca so-celular">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        Cúpula
+                      </span>
+                      <p class="barra__migalha">
+                        <strong>Diário</strong>
+                      </p>
+                      <div class="barra__acoes">
+                        <button class="btn-icone" type="button" aria-label="Buscar">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-busca" />
+                          </svg>
+                        </button>
+                        <div class="tema" role="group" aria-label="Tema de cor">
+                          <button
+                            type="button"
+                            aria-pressed="true"
+                            aria-label="Claro"
+                            title="Claro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sol" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed="false"
+                            aria-label="Seguir o sistema"
+                            title="Seguir o sistema"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sistema" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed="false"
+                            aria-label="Escuro"
+                            title="Escuro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-lua" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </header>
+
+                    <main class="conteudo">
+                      <div class="pagina-app">
+                        <div class="calendario-topo">
+                          <div>
+                            <h1>Diário</h1>
+                            <p>
+                              Uma nota por dia. O que ficou de cada dia do mês, com o humor e as
+                              estrelas que você marcou.
+                            </p>
+                          </div>
+                          <div class="calendario-topo__acoes">
+                            <a class="btn" href="#amostra-03">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-diario" />
+                              </svg>
+                              Diário de hoje
+                            </a>
+                          </div>
+                        </div>
+
+                        <nav class="atalhos-diario" aria-label="Atalhos do diário">
+                          <a href="revisao.html">
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-revisao" />
+                            </svg>
+                            Revisão da semana pendente
+                          </a>
+                          <a href="meu-ano.html">
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sonhos" />
+                            </svg>
+                            Meu ano de 2026
+                          </a>
+                        </nav>
+
+                        <section class="calendario" aria-label="Novembro de 2026">
+                          <div class="calendario__topo">
+                            <h2>Novembro de 2026</h2>
+                            <button class="btn-icone" type="button" aria-label="Mês anterior">
+                              <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                <use href="#i-seta-esq" />
+                              </svg>
+                            </button>
+                            <button class="btn-icone" type="button" aria-label="Próximo mês">
+                              <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                                <use href="#i-seta" />
+                              </svg>
+                            </button>
+                            <button class="btn btn--calmo btn--p" type="button">Hoje</button>
+                          </div>
+
+                          <div class="calendario__semana" aria-hidden="true">
+                            <span>dom</span>
+                            <span>seg</span>
+                            <span>ter</span>
+                            <span>qua</span>
+                            <span>qui</span>
+                            <span>sex</span>
+                            <span>sáb</span>
+                          </div>
+
+                          <ol class="calendario__grade">
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">1</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom, com estrela.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">2</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-3" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ok.</span>
+                            </li>
+                            <li class="calendario__dia">
+                              <span class="calendario__numero num">3</span>
+                              <span class="so-leitor">Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">4</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-5" />
+                                </svg>
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ótimo, com estrela.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">5</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom.</span>
+                            </li>
+                            <li class="calendario__dia">
+                              <span class="calendario__numero num">6</span>
+                              <span class="so-leitor">Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">7</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-2" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ruim.</span>
+                            </li>
+
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">8</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-3" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ok.</span>
+                            </li>
+                            <li class="calendario__dia">
+                              <span class="calendario__numero num">9</span>
+                              <span class="so-leitor">Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">10</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">11</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-5" />
+                                </svg>
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ótimo, com estrela.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">12</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom.</span>
+                            </li>
+                            <li class="calendario__dia">
+                              <span class="calendario__numero num">13</span>
+                              <span class="so-leitor">Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">14</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-2" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ruim.</span>
+                            </li>
+
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">15</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">16</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-3" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ok.</span>
+                            </li>
+                            <li class="calendario__dia">
+                              <span class="calendario__numero num">17</span>
+                              <span class="so-leitor">Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">18</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">19</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-5" />
+                                </svg>
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ótimo, com estrela.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">20</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom.</span>
+                            </li>
+                            <li class="calendario__dia">
+                              <span class="calendario__numero num">21</span>
+                              <span class="so-leitor">Sem diário.</span>
+                            </li>
+
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">22</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-2" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ruim.</span>
+                            </li>
+                            <li class="calendario__dia">
+                              <span class="calendario__numero num">23</span>
+                              <span class="so-leitor">Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">24</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-3" />
+                                </svg>
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ok, com estrela.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">25</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-5" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ótimo.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">26</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom, com estrela.</span>
+                            </li>
+                            <li class="calendario__dia">
+                              <span class="calendario__numero num">27</span>
+                              <span class="so-leitor">Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">28</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-3" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor ok.</span>
+                            </li>
+
+                            <li class="calendario__dia calendario__dia--com">
+                              <span class="calendario__numero num">29</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor">Tem diário, humor bom, com estrela.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--com calendario__dia--hoje">
+                              <span class="calendario__numero num">30</span>
+                              <span class="calendario__marca">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-humor-4" />
+                                </svg>
+                                <svg
+                                  class="icone icone--cheio"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <use href="#i-estrela" />
+                                </svg>
+                              </span>
+                              <span class="so-leitor"
+                                >Hoje. Tem diário, humor bom, com estrela.</span
+                              >
+                            </li>
+                            <li class="calendario__dia calendario__dia--fora">
+                              <span class="calendario__numero num">1</span>
+                              <span class="so-leitor">1 de dezembro. Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--fora">
+                              <span class="calendario__numero num">2</span>
+                              <span class="so-leitor">2 de dezembro. Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--fora">
+                              <span class="calendario__numero num">3</span>
+                              <span class="so-leitor">3 de dezembro. Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--fora">
+                              <span class="calendario__numero num">4</span>
+                              <span class="so-leitor">4 de dezembro. Sem diário.</span>
+                            </li>
+                            <li class="calendario__dia calendario__dia--fora">
+                              <span class="calendario__numero num">5</span>
+                              <span class="so-leitor">5 de dezembro. Sem diário.</span>
+                            </li>
+                          </ol>
+
+                          <div class="calendario__legenda">
+                            <span>
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-humor-3" />
+                              </svg>
+                              Dia com diário e o humor
+                            </span>
+                            <span>
+                              <svg class="icone icone--cheio" aria-hidden="true" focusable="false">
+                                <use href="#i-estrela" />
+                              </svg>
+                              Com estrela
+                            </span>
+                            <span>
+                              <span class="calendario__hoje-marca" aria-hidden="true"></span>
+                              Hoje
+                            </span>
+                          </div>
+                        </section>
+
+                        <dl class="mes-resumo">
+                          <div>
+                            <dt>Dias com diário</dt>
+                            <dd class="num">22 <small>de 30</small></dd>
+                          </div>
+                          <div>
+                            <dt>Humor médio</dt>
+                            <dd class="num">3,7 <small>de 5</small></dd>
+                          </div>
+                          <div>
+                            <dt>Estrelas</dt>
+                            <dd class="num">8 <small>dias marcados</small></dd>
+                          </div>
+                        </dl>
+                      </div>
+                    </main>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              O calendário do mês com uma nota por dia, o humor em ícone pequeno e a estrela nos
+              dias marcados. A navegação é por setas e cada dia tem o texto acessível "tem diário,
+              humor bom, com estrela". "Diário de hoje" cria a nota na primeira abertura.
+            </p>
+          </figure>
+        </div>
+      </main>
+
+      <footer class="rodape-pagina">
+        <p>
+          Protótipo estático da pista P. Tokens e fontes importados de
+          <code>../atelie/tokens.css</code>. O humor é um grupo de rádio com rótulos reais; nenhuma
+          informação depende só da cor.
+        </p>
+        <p class="num">30/11/2026 · fase 10</p>
+      </footer>
+    </div>
+  </body>
+</html>

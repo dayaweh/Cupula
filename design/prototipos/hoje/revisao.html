@@ -1,0 +1,1182 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Revisão semanal · hoje · Cúpula</title>
+    <meta
+      name="description"
+      content="Protótipo da revisão semanal da fase 10: os cinco passos, o humor de sete dias, o dinheiro, as perguntas e o foco da semana seguinte."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+    <script src="prancha.js" defer></script>
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-cupula" viewBox="0 0 24 24">
+          <path d="M4 17.5a8 8 0 0 1 16 0z" />
+          <path d="M2.5 20.5h19" />
+          <path d="M12 9.5V5.5" />
+        </symbol>
+        <symbol id="i-casa" viewBox="0 0 24 24">
+          <path d="M3.5 11 12 4l8.5 7" />
+          <path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5h4v5h3.5a1 1 0 0 0 1-1V9.5" />
+        </symbol>
+        <symbol id="i-calendario" viewBox="0 0 24 24">
+          <path d="M7 5.5h10a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8.5a3 3 0 0 1 3-3z" />
+          <path d="M4 10h16" />
+          <path d="M8.5 3.5v4" />
+          <path d="M15.5 3.5v4" />
+        </symbol>
+        <symbol id="i-nota" viewBox="0 0 24 24">
+          <path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" />
+          <path d="M14.5 3.5V8H19" />
+          <path d="M9 13h6" />
+          <path d="M9 16.5h4" />
+        </symbol>
+        <symbol id="i-diario" viewBox="0 0 24 24">
+          <path d="M5.5 5A2.5 2.5 0 0 1 8 2.5h11V19H8a2.5 2.5 0 0 0-2.5 2.5z" />
+          <path d="M5.5 5v16.5" />
+          <path
+            d="M12.1 9.4c-.9-1.5-3-.7-3 1 0 1.3 2.2 2.9 3 3.4.8-.5 3-2.1 3-3.4 0-1.7-2.1-2.5-3-1z"
+          />
+        </symbol>
+        <symbol id="i-meta" viewBox="0 0 24 24">
+          <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z" />
+          <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+          <path d="M12 12h.01" />
+        </symbol>
+        <symbol id="i-moeda" viewBox="0 0 24 24">
+          <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+          <path
+            d="M14.6 9.4c-.5-.8-1.5-1.3-2.6-1.3-1.5 0-2.6.8-2.6 2 0 1.2 1 1.6 2.6 2s2.6.8 2.6 2c0 1.2-1.1 2-2.6 2-1.2 0-2.2-.5-2.7-1.4"
+          />
+          <path d="M12 6.3V8" />
+          <path d="M12 16v1.7" />
+        </symbol>
+        <symbol id="i-pasta" viewBox="0 0 24 24">
+          <path
+            d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.2h8a1.5 1.5 0 0 1 1.5 1.5v7.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"
+          />
+        </symbol>
+        <symbol id="i-pessoas" viewBox="0 0 24 24">
+          <path d="M9 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+          <path d="M3.5 19c.5-3 2.7-4.5 5.5-4.5s5 1.5 5.5 4.5" />
+          <path d="M17 11.7a2.2 2.2 0 1 0 0-4.4" />
+          <path d="M16.5 14.3c2.2.1 3.7 1.4 4 3.7" />
+        </symbol>
+        <symbol id="i-aviao" viewBox="0 0 24 24">
+          <path d="M20.5 3.5 3.5 10.5l6.5 2.5 2.5 6.5z" />
+          <path d="M10 13 20.5 3.5" />
+        </symbol>
+        <symbol id="i-sonhos" viewBox="0 0 24 24">
+          <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />
+          <path d="M17 3.5v3.5" />
+          <path d="M15.25 5.25h3.5" />
+        </symbol>
+        <symbol id="i-busca" viewBox="0 0 24 24">
+          <path d="M11 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z" />
+          <path d="M16 16l4 4" />
+        </symbol>
+        <symbol id="i-sol" viewBox="0 0 24 24">
+          <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+          <path d="M12 3v2" />
+          <path d="M12 19v2" />
+          <path d="M3 12h2" />
+          <path d="M19 12h2" />
+          <path d="M5.6 5.6 7 7" />
+          <path d="M17 17l1.4 1.4" />
+          <path d="M5.6 18.4 7 17" />
+          <path d="M17 7l1.4-1.4" />
+        </symbol>
+        <symbol id="i-lua" viewBox="0 0 24 24">
+          <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
+        </symbol>
+        <symbol id="i-sistema" viewBox="0 0 24 24">
+          <path
+            d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5z"
+          />
+          <path d="M9 20h6" />
+          <path d="M12 16v4" />
+        </symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24">
+          <path d="M4 7h16" />
+          <path d="M4 12h16" />
+          <path d="M4 17h10" />
+        </symbol>
+        <symbol id="i-painel" viewBox="0 0 24 24">
+          <path d="M6.5 4.5h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z" />
+          <path d="M9.5 4.5v15" />
+        </symbol>
+        <symbol id="i-mais" viewBox="0 0 24 24">
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </symbol>
+        <symbol id="i-seta" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+          <path d="M13 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-seta-esq" viewBox="0 0 24 24">
+          <path d="M19 12H5" />
+          <path d="M11 6l-6 6 6 6" />
+        </symbol>
+        <symbol id="i-gota" viewBox="0 0 24 24">
+          <path d="M12 3.5c3.5 4 6 7 6 10a6 6 0 0 1-12 0c0-3 2.5-6 6-10z" />
+        </symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24">
+          <path d="M9 6l6 6-6 6" />
+        </symbol>
+        <symbol id="i-copiar" viewBox="0 0 24 24">
+          <path d="M10.5 8.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z" />
+          <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+        </symbol>
+        <symbol id="i-relogio" viewBox="0 0 24 24">
+          <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+          <path d="M12 7.5V12l3 2" />
+        </symbol>
+        <symbol id="i-fechar" viewBox="0 0 24 24">
+          <path d="M6 6l12 12" />
+          <path d="M18 6 6 18" />
+        </symbol>
+        <symbol id="i-revisao" viewBox="0 0 24 24">
+          <path d="M4.5 11.5a7.5 7.5 0 1 0 2.2-5.3" />
+          <path d="M4.5 4.5v4.2h4.2" />
+          <path d="M9 12.2 11.2 14.4 15.5 9.6" />
+        </symbol>
+        <symbol id="i-estrela" viewBox="0 0 24 24">
+          <path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.8-5.1 2.8 1-5.7-4.1-4 5.7-.8z" />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 24 24">
+          <path d="m5.5 12.5 4.2 4.2L18.5 7.5" />
+        </symbol>
+        <symbol id="i-sino" viewBox="0 0 24 24">
+          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+          <path d="M10 20.5a2 2 0 0 0 4 0" />
+        </symbol>
+        <symbol id="i-ajustar" viewBox="0 0 24 24">
+          <path d="M4 7h9" />
+          <path d="M17 7h3" />
+          <circle cx="15" cy="7" r="2" />
+          <path d="M4 17h3" />
+          <path d="M11 17h9" />
+          <circle cx="9" cy="17" r="2" />
+        </symbol>
+        <symbol id="i-humor-1" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.4 16.4c1.6-2.2 5.6-2.2 7.2 0" />
+        </symbol>
+        <symbol id="i-humor-2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 16c1.4-1.5 5-1.5 6.4 0" />
+        </symbol>
+        <symbol id="i-humor-3" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 15.8h6.4" />
+        </symbol>
+        <symbol id="i-humor-4" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8.8 14.8c1.4 1.8 5 1.8 6.4 0" />
+        </symbol>
+        <symbol id="i-humor-5" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9 9.5h.01" />
+          <path d="M15 9.5h.01" />
+          <path d="M8 14c1.6 3 6.4 3 8 0" />
+        </symbol>
+        <symbol id="i-coracao" viewBox="0 0 24 24">
+          <path
+            d="M12 20.5C10 18.8 4.5 14.9 4.5 10.7A4.2 4.2 0 0 1 12 8a4.2 4.2 0 0 1 7.5 2.7c0 4.2-5.5 8.1-7.5 9.8z"
+          />
+        </symbol>
+        <symbol id="i-dica" viewBox="0 0 24 24">
+          <path d="M9 18h6" />
+          <path d="M10 21h4" />
+          <path
+            d="M12 3.5a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2v.1h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3.5z"
+          />
+        </symbol>
+        <symbol id="i-cadeado" viewBox="0 0 24 24">
+          <rect x="5" y="10" width="14" height="10" rx="2" />
+          <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="pagina">
+      <header class="abertura-prancha">
+        <h1>A semana, em cinco passos</h1>
+        <p class="abertura-prancha__linha">
+          A revisão de segunda a domingo com os números, o dinheiro, as metas, as perguntas e o foco
+          da semana seguinte. Um passo por tela no celular; a prancha mostra os cinco painéis juntos
+          para o dono aprovar o conteúdo.
+        </p>
+        <p class="abertura-prancha__dados num">
+          Pista P · 30/11/2026 · 5 Revisão semanal · claro, escuro e 360 px
+        </p>
+        <nav class="indice" aria-label="Telas desta prancha">
+          <a href="#amostra-05">Revisão semanal</a>
+          <a href="#amostra-05-escuro">Revisão no escuro</a>
+          <a href="#amostra-05-360">Revisão em 360</a>
+          <a href="index.html">Início</a>
+          <a href="diario.html">Diário</a>
+          <a href="meu-ano.html">Meu ano</a>
+        </nav>
+      </header>
+
+      <main id="principal">
+        <div class="pranchas">
+          <figure class="amostra" id="amostra-05" data-modelo>
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">05</span>
+              <span class="amostra__nome">Revisão semanal</span>
+              <span class="amostra__meta">claro · 1280 px · rota /revisao/2026-11-23</span>
+            </figcaption>
+            <div class="palco">
+              <div class="tela" data-tema="claro">
+                <div class="app">
+                  <aside class="lateral" aria-label="Barra lateral">
+                    <div class="lateral__topo">
+                      <a class="marca" href="index.html" aria-label="Cúpula, ir para o início">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        <span>Cúpula</span>
+                      </a>
+                      <button
+                        class="btn-icone so-mesa"
+                        type="button"
+                        aria-label="Recolher barra lateral"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-painel" />
+                        </svg>
+                      </button>
+                      <button class="btn-icone so-celular" type="button" aria-label="Fechar menu">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-fechar" />
+                        </svg>
+                      </button>
+                    </div>
+                    <button class="busca-atalho" type="button" aria-label="Buscar (Ctrl+K)">
+                      <svg class="icone icone--p" aria-hidden="true" focusable="false">
+                        <use href="#i-busca" />
+                      </svg>
+                      <span>Buscar ou comandar</span>
+                      <kbd>Ctrl K</kbd>
+                    </button>
+                    <nav aria-label="Áreas">
+                      <ul class="areas">
+                        <li>
+                          <a class="area" data-area="neutro" href="index.html">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-casa" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Início</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="calendario" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-calendario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Calendário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-nota" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Anotações</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="notas" href="diario.html">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-diario" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Diário</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="metas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-meta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Metas e Hábitos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="financas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-moeda" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Finanças</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="neutro" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pasta" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Projetos</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="pessoas" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-pessoas" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Pessoas</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="viagens" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-aviao" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Viagens</span>
+                          </a>
+                        </li>
+                        <li>
+                          <a class="area" data-area="sonhos" href="#">
+                            <span class="selo">
+                              <svg class="icone" aria-hidden="true" focusable="false">
+                                <use href="#i-sonhos" />
+                              </svg>
+                            </span>
+                            <span class="area__nome">Quadro dos Sonhos</span>
+                          </a>
+                        </li>
+                      </ul>
+                    </nav>
+                    <div class="lateral__pe">
+                      <span class="avatar" data-area="metas" aria-hidden="true">D</span>
+                      <div class="lateral__quem">
+                        <strong>Dã</strong>
+                        <span>
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-cupula" />
+                          </svg>
+                          Tudo salvo neste aparelho
+                        </span>
+                      </div>
+                    </div>
+                  </aside>
+
+                  <div class="palco-app">
+                    <header class="barra barra--linha">
+                      <button
+                        class="btn-icone so-celular"
+                        type="button"
+                        aria-label="Abrir menu"
+                        aria-expanded="false"
+                      >
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-menu" />
+                        </svg>
+                      </button>
+                      <span class="barra__marca so-celular">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-cupula" />
+                        </svg>
+                        Cúpula
+                      </span>
+                      <p class="barra__migalha">
+                        <a href="index.html">Início</a>
+                        <span class="so-mesa">/</span>
+                        <strong class="so-mesa">Revisão da semana</strong>
+                      </p>
+                      <div class="barra__acoes">
+                        <button class="btn-icone" type="button" aria-label="Buscar">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-busca" />
+                          </svg>
+                        </button>
+                        <div class="tema" role="group" aria-label="Tema de cor">
+                          <button
+                            type="button"
+                            data-tema-escolha="claro"
+                            aria-pressed="true"
+                            aria-label="Claro"
+                            title="Claro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sol" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            data-tema-escolha="sistema"
+                            aria-pressed="false"
+                            aria-label="Seguir o sistema"
+                            title="Seguir o sistema"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-sistema" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            data-tema-escolha="escuro"
+                            aria-pressed="false"
+                            aria-label="Escuro"
+                            title="Escuro"
+                          >
+                            <svg class="icone" aria-hidden="true" focusable="false">
+                              <use href="#i-lua" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </header>
+
+                    <main class="conteudo">
+                      <div class="pagina-app">
+                        <div class="revisao-topo">
+                          <div>
+                            <h1>Revisão: semana 48</h1>
+                            <div class="revisao-topo__meta">
+                              <span class="num">23 a 29 de novembro de 2026</span>
+                              <span class="situacao">
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-relogio" />
+                                </svg>
+                                Pendente
+                              </span>
+                              <span>Uma revisão por semana · segunda a domingo</span>
+                              <span>
+                                <svg class="icone" aria-hidden="true" focusable="false">
+                                  <use href="#i-cadeado" />
+                                </svg>
+                                Só você vê
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="revisao-grade">
+                          <nav class="passos-rail" aria-label="Passos da revisão">
+                            <h2>Os cinco passos</h2>
+                            <ol>
+                              <li>
+                                <a href="#passo-1" aria-current="step">
+                                  <span class="passos-rail__n num" aria-hidden="true">1</span>
+                                  <span class="passos-rail__texto">
+                                    <strong>A semana em números</strong>
+                                    <span>tarefas, hábitos e humor</span>
+                                  </span>
+                                </a>
+                              </li>
+                              <li>
+                                <a href="#passo-2">
+                                  <span class="passos-rail__n num" aria-hidden="true">2</span>
+                                  <span class="passos-rail__texto">
+                                    <strong>Dinheiro</strong>
+                                    <span>gastos e orçamento</span>
+                                  </span>
+                                </a>
+                              </li>
+                              <li>
+                                <a href="#passo-3">
+                                  <span class="passos-rail__n num" aria-hidden="true">3</span>
+                                  <span class="passos-rail__texto">
+                                    <strong>Metas, sonhos e viagens</strong>
+                                    <span>o que andou</span>
+                                  </span>
+                                </a>
+                              </li>
+                              <li>
+                                <a href="#passo-4">
+                                  <span class="passos-rail__n num" aria-hidden="true">4</span>
+                                  <span class="passos-rail__texto">
+                                    <strong>Perguntas</strong>
+                                    <span>as suas respostas</span>
+                                  </span>
+                                </a>
+                              </li>
+                              <li>
+                                <a href="#passo-5">
+                                  <span class="passos-rail__n num" aria-hidden="true">5</span>
+                                  <span class="passos-rail__texto">
+                                    <strong>Próxima semana</strong>
+                                    <span>foco e prioridades</span>
+                                  </span>
+                                </a>
+                              </li>
+                            </ol>
+                            <p class="passos-rail__pe">
+                              Leva uns 12 minutos. Qualquer passo pode ser pulado. Nada é salvo
+                              antes de concluir.
+                            </p>
+                          </nav>
+
+                          <div class="passos-conteudo">
+                            <div class="passos-mini">
+                              <strong aria-current="step">Passo 1 de 5</strong>
+                              <div class="passos-mini__barras" aria-hidden="true">
+                                <i class="ativo"></i>
+                                <i></i>
+                                <i></i>
+                                <i></i>
+                                <i></i>
+                              </div>
+                            </div>
+                            <section class="passo" data-passo="1" aria-labelledby="passo-1-titulo">
+                              <div class="passo__topo">
+                                <h2 id="passo-1-titulo">A semana em números</h2>
+                                <button class="passo__pular" type="button">Pular passo</button>
+                              </div>
+
+                              <div class="contadores">
+                                <div class="contador">
+                                  <div class="contador__rotulo">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-check" />
+                                    </svg>
+                                    Tarefas concluídas
+                                  </div>
+                                  <div class="contador__valor num">18</div>
+                                  <div class="contador__delta">
+                                    <strong>+4</strong> sobre a anterior
+                                  </div>
+                                </div>
+                                <div class="contador">
+                                  <div class="contador__rotulo">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-relogio" />
+                                    </svg>
+                                    Atrasadas no fim
+                                  </div>
+                                  <div class="contador__valor num">2</div>
+                                  <div class="contador__delta">
+                                    <strong>−1</strong> sobre a anterior
+                                  </div>
+                                </div>
+                                <div class="contador">
+                                  <div class="contador__rotulo">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-gota" />
+                                    </svg>
+                                    Hábitos
+                                  </div>
+                                  <div class="contador__valor num">31<small>de 35</small></div>
+                                  <div class="contador__delta">
+                                    <strong>89%</strong> do esperado
+                                  </div>
+                                </div>
+                                <div class="contador">
+                                  <div class="contador__rotulo">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-calendario" />
+                                    </svg>
+                                    Eventos
+                                  </div>
+                                  <div class="contador__valor num">9</div>
+                                  <div class="contador__delta">
+                                    <strong>+2</strong> sobre a anterior
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div class="humor-semana">
+                                <div class="humor-semana__media">
+                                  <svg class="icone" aria-hidden="true" focusable="false">
+                                    <use href="#i-humor-4" />
+                                  </svg>
+                                  <div>
+                                    <strong class="num">3,8</strong>
+                                    <span>humor médio da semana</span>
+                                    <small>5 dias com registro · segunda e sexta sem diário</small>
+                                  </div>
+                                </div>
+                                <div>
+                                  <div
+                                    class="humor-grafico"
+                                    role="img"
+                                    aria-label="Humor de segunda a domingo: segunda sem registro, terça ok, quarta ótimo, quinta bom, sexta sem registro, sábado ok, domingo bom."
+                                  >
+                                    <div class="humor-grafico__col">
+                                      <div class="humor-grafico__trilho">
+                                        <span
+                                          class="humor-grafico__ponto humor-grafico__ponto--vazio"
+                                        ></span>
+                                      </div>
+                                      <span class="humor-grafico__rotulo"
+                                        ><strong>seg</strong>—</span
+                                      >
+                                    </div>
+                                    <div class="humor-grafico__col">
+                                      <div class="humor-grafico__trilho">
+                                        <span
+                                          class="humor-grafico__ponto"
+                                          style="--humor: 3"
+                                        ></span>
+                                      </div>
+                                      <span class="humor-grafico__rotulo"
+                                        ><strong>ter</strong>24</span
+                                      >
+                                    </div>
+                                    <div class="humor-grafico__col">
+                                      <div class="humor-grafico__trilho">
+                                        <span
+                                          class="humor-grafico__ponto"
+                                          style="--humor: 5"
+                                        ></span>
+                                      </div>
+                                      <span class="humor-grafico__rotulo"
+                                        ><strong>qua</strong>25</span
+                                      >
+                                    </div>
+                                    <div class="humor-grafico__col">
+                                      <div class="humor-grafico__trilho">
+                                        <span
+                                          class="humor-grafico__ponto"
+                                          style="--humor: 4"
+                                        ></span>
+                                      </div>
+                                      <span class="humor-grafico__rotulo"
+                                        ><strong>qui</strong>26</span
+                                      >
+                                    </div>
+                                    <div class="humor-grafico__col">
+                                      <div class="humor-grafico__trilho">
+                                        <span
+                                          class="humor-grafico__ponto humor-grafico__ponto--vazio"
+                                        ></span>
+                                      </div>
+                                      <span class="humor-grafico__rotulo"
+                                        ><strong>sex</strong>—</span
+                                      >
+                                    </div>
+                                    <div class="humor-grafico__col">
+                                      <div class="humor-grafico__trilho">
+                                        <span
+                                          class="humor-grafico__ponto"
+                                          style="--humor: 3"
+                                        ></span>
+                                      </div>
+                                      <span class="humor-grafico__rotulo"
+                                        ><strong>sáb</strong>28</span
+                                      >
+                                    </div>
+                                    <div class="humor-grafico__col">
+                                      <div class="humor-grafico__trilho">
+                                        <span
+                                          class="humor-grafico__ponto"
+                                          style="--humor: 4"
+                                        ></span>
+                                      </div>
+                                      <span class="humor-grafico__rotulo"
+                                        ><strong>dom</strong>29</span
+                                      >
+                                    </div>
+                                  </div>
+                                  <div class="humor-legenda">
+                                    <span>1 péssimo</span>
+                                    <span>5 ótimo</span>
+                                  </div>
+                                </div>
+                              </div>
+                              <p class="humor-nota">
+                                A semana começou morna e terminou em alta. Segunda e sexta ficaram
+                                sem registro; o resto da semana tem humor.
+                              </p>
+                            </section>
+
+                            <section class="passo" data-passo="2" aria-labelledby="passo-2-titulo">
+                              <div class="passo__topo">
+                                <h2 id="passo-2-titulo">Dinheiro</h2>
+                                <button class="passo__pular" type="button">Pular passo</button>
+                              </div>
+
+                              <div class="dinheiro-semana">
+                                <div class="dinheiro-bloco">
+                                  <div class="dinheiro-bloco__rotulo">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-moeda" />
+                                    </svg>
+                                    Gasto da semana
+                                  </div>
+                                  <div class="dinheiro-bloco__valor num">R$ 742,18</div>
+                                  <p class="dinheiro-bloco__nota">
+                                    <strong>+7,8%</strong> sobre a semana anterior (R$ 688,40)
+                                  </p>
+                                </div>
+                                <div class="dinheiro-bloco" data-area="financas">
+                                  <div class="dinheiro-bloco__rotulo">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-calendario" />
+                                    </svg>
+                                    Mês até domingo
+                                  </div>
+                                  <div class="dinheiro-bloco__valor num">R$ 3.240</div>
+                                  <div
+                                    class="trilho"
+                                    role="progressbar"
+                                    aria-label="Orçamento de novembro usado"
+                                    aria-valuemin="0"
+                                    aria-valuemax="100"
+                                    aria-valuenow="72"
+                                  >
+                                    <div class="trilho__valor" style="--valor: 72%"></div>
+                                  </div>
+                                  <div class="dinheiro-bloco__barra">
+                                    <span>de R$ 4.500</span>
+                                    <span class="num">72%</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <ul class="gastos-lista" aria-label="Três maiores despesas da semana">
+                                <li>
+                                  <div class="gastos-lista__nome">
+                                    <span class="selo" data-area="financas" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-moeda" />
+                                      </svg>
+                                    </span>
+                                    Mercado da esquina
+                                  </div>
+                                  <b class="num">R$ 312,80</b>
+                                  <span class="gastos-lista__meta">23/11 · Mercado</span>
+                                </li>
+                                <li>
+                                  <div class="gastos-lista__nome">
+                                    <span class="selo" data-area="metas" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-pessoas" />
+                                      </svg>
+                                    </span>
+                                    Jantar com Helena
+                                  </div>
+                                  <b class="num">R$ 168,00</b>
+                                  <span class="gastos-lista__meta">28/11 · Restaurantes</span>
+                                </li>
+                                <li>
+                                  <div class="gastos-lista__nome">
+                                    <span class="selo" data-area="calendario" aria-hidden="true">
+                                      <svg class="icone" aria-hidden="true" focusable="false">
+                                        <use href="#i-coracao" />
+                                      </svg>
+                                    </span>
+                                    Farmácia
+                                  </div>
+                                  <b class="num">R$ 94,50</b>
+                                  <span class="gastos-lista__meta">25/11 · Saúde</span>
+                                </li>
+                              </ul>
+                            </section>
+
+                            <section class="passo" data-passo="3" aria-labelledby="passo-3-titulo">
+                              <div class="passo__topo">
+                                <h2 id="passo-3-titulo">Metas, sonhos e viagens</h2>
+                                <button class="passo__pular" type="button">Pular passo</button>
+                              </div>
+
+                              <div class="mudancas">
+                                <div class="mudanca-grupo">
+                                  <h3>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-meta" />
+                                    </svg>
+                                    Metas com movimento
+                                  </h3>
+                                  <div class="mudanca" data-area="financas">
+                                    <strong>Reserva de emergência</strong>
+                                    <span>+ R$ 600 guardados nesta semana</span>
+                                    <b class="num">61%</b>
+                                  </div>
+                                  <div class="mudanca" data-area="metas">
+                                    <strong>Meia maratona em março</strong>
+                                    <span>2 treinos feitos · 8 km no sábado</span>
+                                    <b class="num">56%</b>
+                                  </div>
+                                </div>
+
+                                <div class="mudanca-grupo">
+                                  <h3>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-sonhos" />
+                                    </svg>
+                                    Sonhos que mudaram
+                                  </h3>
+                                  <div class="mudanca" data-area="sonhos">
+                                    <strong>Curso de cerâmica</strong>
+                                    <span>Virou um sonho realizado em 26/11</span>
+                                    <b>realizado</b>
+                                  </div>
+                                  <div class="mudanca" data-area="sonhos">
+                                    <strong>Horta na varanda</strong>
+                                    <span>Três temperos plantados; falta o tomate</span>
+                                    <b>em andamento</b>
+                                  </div>
+                                </div>
+
+                                <div class="mudanca-grupo">
+                                  <h3>
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-aviao" />
+                                    </svg>
+                                    Viagens
+                                  </h3>
+                                  <div class="mudanca" data-area="viagens">
+                                    <strong>Paraty</strong>
+                                    <span>Começa em 12 dias · 12 a 15 de dezembro</span>
+                                    <b class="num">faltam 12 dias</b>
+                                  </div>
+                                  <p class="foco-bloco__nota">
+                                    Nenhuma viagem começou ou terminou nesta semana.
+                                  </p>
+                                </div>
+                              </div>
+                            </section>
+
+                            <section class="passo" data-passo="4" aria-labelledby="passo-4-titulo">
+                              <div class="passo__topo">
+                                <h2 id="passo-4-titulo">Perguntas</h2>
+                                <button class="passo__pular" type="button">Pular passo</button>
+                              </div>
+
+                              <div class="perguntas">
+                                <div class="pergunta">
+                                  <div class="pergunta__topo">
+                                    <span class="pergunta__rotulo">O que foi bom?</span>
+                                    <span class="pergunta__contador num">142 / 10.000</span>
+                                  </div>
+                                  <textarea class="campo" aria-label="O que foi bom?">
+A proposta do Studio Marés saiu sem pressa e ficou melhor do que as outras tentativas. Li duas tardes seguidas e cozinhei em casa na quinta.</textarea>
+                                </div>
+                                <div class="pergunta">
+                                  <div class="pergunta__topo">
+                                    <span class="pergunta__rotulo">O que travou?</span>
+                                    <span class="pergunta__contador num">96 / 10.000</span>
+                                  </div>
+                                  <textarea class="campo" aria-label="O que travou?">
+A manhã de quarta foi toda em e-mail. Preciso deixar o celular longe até as 10h e proteger a primeira hora de trabalho.</textarea>
+                                </div>
+                                <div class="pergunta">
+                                  <div class="pergunta__topo">
+                                    <span class="pergunta__rotulo">Aprendizado</span>
+                                    <span class="pergunta__contador num">118 / 10.000</span>
+                                  </div>
+                                  <textarea class="campo" aria-label="Aprendizado">
+Quando eu arrumo a mesa antes de abrir o computador, o dia começa com outra cabeça. A ordem física ajuda mais do que a lista mental.</textarea>
+                                </div>
+                                <div class="pergunta pergunta--destaque">
+                                  <div class="pergunta__topo">
+                                    <span class="pergunta__rotulo">Destaque da semana</span>
+                                    <span class="estrela-mini">
+                                      <svg
+                                        class="icone icone--cheio"
+                                        aria-hidden="true"
+                                        focusable="false"
+                                      >
+                                        <use href="#i-estrela" />
+                                      </svg>
+                                      entra no Meu ano
+                                    </span>
+                                    <span class="pergunta__contador num">136 / 10.000</span>
+                                  </div>
+                                  <textarea class="campo" aria-label="Destaque da semana">
+A tigela que saiu inteira na aula de cerâmica e a calma de terminar a proposta no mesmo dia.</textarea>
+                                </div>
+                              </div>
+                            </section>
+
+                            <section class="passo" data-passo="5" aria-labelledby="passo-5-titulo">
+                              <div class="passo__topo">
+                                <h2 id="passo-5-titulo">Próxima semana</h2>
+                                <button class="passo__pular" type="button">Pular passo</button>
+                              </div>
+
+                              <div class="foco-grade">
+                                <div class="foco-bloco">
+                                  <h3>Foco que sobrou</h3>
+                                  <p class="foco-bloco__nota">
+                                    Duas tarefas de 23 a 29 de novembro que não foram concluídas.
+                                  </p>
+                                  <div class="foco-item">
+                                    <span class="foco-item__texto">
+                                      <strong>Terminar o capítulo 4 do livro</strong>
+                                      <span>Metas · 20 páginas</span>
+                                    </span>
+                                    <div
+                                      class="foco-escolha"
+                                      role="group"
+                                      aria-label="Foco Terminar o capítulo 4"
+                                    >
+                                      <button type="button" aria-pressed="true">Manter</button>
+                                      <button type="button" aria-pressed="false">Soltar</button>
+                                    </div>
+                                  </div>
+                                  <div class="foco-item">
+                                    <span class="foco-item__texto">
+                                      <strong>Ligar para a Dona Ruth</strong>
+                                      <span>Pessoas · sem contato há 38 dias</span>
+                                    </span>
+                                    <div
+                                      class="foco-escolha"
+                                      role="group"
+                                      aria-label="Foco Ligar para a Dona Ruth"
+                                    >
+                                      <button type="button" aria-pressed="false">Manter</button>
+                                      <button type="button" aria-pressed="true">Soltar</button>
+                                    </div>
+                                  </div>
+                                  <button class="btn btn--calmo btn--p foco-todos" type="button">
+                                    Manter todos
+                                  </button>
+                                </div>
+
+                                <div class="foco-bloco">
+                                  <h3>Novo foco</h3>
+                                  <p class="foco-bloco__nota">
+                                    Busque nas tarefas abertas. O foco vale só para a semana que
+                                    vem.
+                                  </p>
+                                  <div class="busca-foco">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-busca" />
+                                    </svg>
+                                    <input
+                                      class="campo"
+                                      type="text"
+                                      value="proposta"
+                                      aria-label="Buscar tarefas abertas"
+                                    />
+                                  </div>
+                                  <div class="sugestoes">
+                                    <div class="sugestao">
+                                      <span>Revisar a proposta da Maré</span>
+                                      <small>Projetos · até quarta</small>
+                                      <button
+                                        class="btn-icone"
+                                        type="button"
+                                        aria-pressed="true"
+                                        aria-label="Revisar a proposta da Maré já está no foco"
+                                      >
+                                        <svg
+                                          class="icone icone--p"
+                                          aria-hidden="true"
+                                          focusable="false"
+                                        >
+                                          <use href="#i-check" />
+                                        </svg>
+                                      </button>
+                                    </div>
+                                    <div class="sugestao">
+                                      <span>Aprovar a proposta do site</span>
+                                      <small>Projetos · até sexta</small>
+                                      <button
+                                        class="btn-icone"
+                                        type="button"
+                                        aria-label="Adicionar Aprovar a proposta do site ao foco"
+                                      >
+                                        <svg
+                                          class="icone icone--p"
+                                          aria-hidden="true"
+                                          focusable="false"
+                                        >
+                                          <use href="#i-mais" />
+                                        </svg>
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div
+                                    class="selecionados"
+                                    aria-label="Focos da semana de 30 de novembro"
+                                  >
+                                    <span class="selecionado">
+                                      Capítulo 4
+                                      <button type="button" aria-label="Remover Capítulo 4 do foco">
+                                        <svg class="icone" aria-hidden="true" focusable="false">
+                                          <use href="#i-fechar" />
+                                        </svg>
+                                      </button>
+                                    </span>
+                                    <span class="selecionado">
+                                      Treinar 8 km
+                                      <button
+                                        type="button"
+                                        aria-label="Remover Treinar 8 km do foco"
+                                      >
+                                        <svg class="icone" aria-hidden="true" focusable="false">
+                                          <use href="#i-fechar" />
+                                        </svg>
+                                      </button>
+                                    </span>
+                                    <span class="selecionado">
+                                      Fotos de Paraty
+                                      <button
+                                        type="button"
+                                        aria-label="Remover Fotos de Paraty do foco"
+                                      >
+                                        <svg class="icone" aria-hidden="true" focusable="false">
+                                          <use href="#i-fechar" />
+                                        </svg>
+                                      </button>
+                                    </span>
+                                    <span class="selecionado">
+                                      Ligar para a mãe
+                                      <button
+                                        type="button"
+                                        aria-label="Remover Ligar para a mãe do foco"
+                                      >
+                                        <svg class="icone" aria-hidden="true" focusable="false">
+                                          <use href="#i-fechar" />
+                                        </svg>
+                                      </button>
+                                    </span>
+                                    <span class="selecionado">
+                                      Revisar a proposta
+                                      <button
+                                        type="button"
+                                        aria-label="Remover Revisar a proposta do foco"
+                                      >
+                                        <svg class="icone" aria-hidden="true" focusable="false">
+                                          <use href="#i-fechar" />
+                                        </svg>
+                                      </button>
+                                    </span>
+                                    <span class="selecionado">
+                                      Fechar o orçamento
+                                      <button
+                                        type="button"
+                                        aria-label="Remover Fechar o orçamento do foco"
+                                      >
+                                        <svg class="icone" aria-hidden="true" focusable="false">
+                                          <use href="#i-fechar" />
+                                        </svg>
+                                      </button>
+                                    </span>
+                                  </div>
+                                  <div class="aviso-suave" role="status">
+                                    <svg class="icone" aria-hidden="true" focusable="false">
+                                      <use href="#i-dica" />
+                                    </svg>
+                                    Você escolheu 6 focos para a semana que vem. O recomendado é até
+                                    5; dá para continuar assim.
+                                  </div>
+                                </div>
+                              </div>
+                            </section>
+
+                            <div class="revisao-acoes">
+                              <button class="btn btn--calmo" type="button">Voltar</button>
+                              <button class="btn btn--calmo" type="button">Próximo</button>
+                              <span class="revisao-acoes__status">
+                                Passo 1 de 5 · a nota só é criada ao concluir
+                              </span>
+                              <button class="btn" type="button">Concluir revisão</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </main>
+                  </div>
+                </div>
+
+                <nav class="barra-inferior" aria-label="Navegação rápida">
+                  <a href="index.html">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-casa" />
+                    </svg>
+                    <span>Início</span>
+                  </a>
+                  <a href="diario.html">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-diario" />
+                    </svg>
+                    <span>Diário</span>
+                  </a>
+                  <a class="barra-inferior__mais" href="index.html" aria-label="Nova anotação">
+                    <svg class="icone icone--g" aria-hidden="true" focusable="false">
+                      <use href="#i-mais" />
+                    </svg>
+                  </a>
+                  <a href="#">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-calendario" />
+                    </svg>
+                    <span>Agenda</span>
+                  </a>
+                  <button type="button" aria-expanded="false">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-menu" />
+                    </svg>
+                    <span>Menu</span>
+                  </button>
+                </nav>
+              </div>
+            </div>
+            <p class="amostra__nota">
+              No computador os cinco passos ficam num rolo; no celular, um passo por tela. O passo
+              atual é o único com aria-current="step". "Pular passo" não apaga nada; "Concluir
+              revisão" grava as respostas, cria a nota na coleção Revisões e aplica o foco
+              escolhido.
+            </p>
+          </figure>
+
+          <figure class="amostra" id="amostra-05-escuro" data-clone="escuro" data-tema="escuro">
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">05</span>
+              <span class="amostra__nome">Revisão semanal</span>
+              <span class="amostra__meta">escuro · 1280 px</span>
+            </figcaption>
+            <div class="palco"></div>
+          </figure>
+
+          <figure class="amostra amostra--fina" id="amostra-05-360" data-clone="360" data-compacto>
+            <figcaption class="amostra__rotulo">
+              <span class="amostra__n num">05</span>
+              <span class="amostra__nome">Revisão semanal</span>
+              <span class="amostra__meta">claro · 360 px</span>
+            </figcaption>
+            <div class="palco"></div>
+          </figure>
+        </div>
+      </main>
+
+      <footer class="rodape-pagina">
+        <p>
+          Protótipo estático da pista P. Tokens e fontes importados de
+          <code>../atelie/tokens.css</code>. O gráfico de humor usa SVG e CSS próprios; dias sem
+          registro ficam vazios, não zero.
+        </p>
+        <p class="num">30/11/2026 · fase 10</p>
+      </footer>
+    </div>
+  </body>
+</html>
