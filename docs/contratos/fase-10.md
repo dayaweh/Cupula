@@ -574,6 +574,15 @@ Rotas `journal.ts`, `reviews.ts`, `focus.ts`, `year.ts`, `life-area-panel.ts`, `
 - **Medições** e metas da 9.6 (M).
 - **Nenhuma dependência nova.**
 
+### 11.29 Aceite do protótipo (30/11/2026)
+
+O dono aprovou o protótipo `design/prototipos/hoje/` (commit `ce66b07`) e as escolhas da 11.28, com quatro ajustes:
+
+1. **Início em grade de 3 colunas** no computador (a captura rápida ocupa a largura toda; medidas no `NOTAS.md` do protótipo), uma coluna no celular. A ordem do "Editar Início" é a de leitura: esquerda para a direita, de cima para baixo.
+2. **Clima só com o aprovado**: cidade, agora (ícone, temperatura, condição), mínima e máxima de hoje e os próximos 3 dias, e "atualizado há X". Saem do protótipo vento, umidade, nascer e pôr do sol, a frase por hora ("chuva leve depois das 17h") e "Ver previsão completa".
+3. **Frase de abertura do "Meu ano"**: campo opcional escrito pelo usuário, editável na própria página, até 120 caracteres, guardado em `settings.year.titles` (`{ "2026": "Um ano de casa, mar e caderno." }`, no máximo 50 anos); vazio, a linha some. Não há texto gerado.
+4. **Comparação com a semana anterior** na revisão: `ReviewSummary` ganha `previous` com os mesmos números do passo 1 (`tasksDone`, `tasksOverdue`, `habitMarks`, `events`) e `weekSpentCents` da semana anterior; a tela mostra a diferença ("+4 sobre a anterior", "+7,8% sobre a semana anterior"). Sem semana anterior com dado, a diferença não aparece.
+
 ## 12. Anexo — o que foi conferido no código
 
 - **Início:** `apps/web/src/pages/pages.tsx:162-192` — `HomePage` com `HomeQuickCapture` e oito cartões (`TodayTrip`, `TodayDream`, `TodayAgenda`, `TodayTasks`, `TodayHabits`, `TodayProjects`, `TodayPeople`, `RemindersCard`); não há cartão de finanças nem de metas; `apps/web/src/pages/home/` tem um arquivo e um teste por cartão.
