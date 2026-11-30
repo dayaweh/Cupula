@@ -19,6 +19,15 @@ const FRASES_TIRADAS: readonly string[] = [
   'Se eu morresse amanhã, viria ao menos fechar meus olhos minha triste irmã.',
   'E naquela terra encharcada e fumegante, naquela umidade quente e lodosa, começou a minhocar, a esfervilhar, a crescer, um mundo, uma coisa viva.',
   'Só me interessa o que não é meu. Lei do homem. Lei do antropófago.',
+  'Esta é a ditosa pátria minha amada.',
+  'Criança! não verás nenhum país como este!',
+  'Salve, lindo pendão da esperança, salve, símbolo augusto da paz!',
+  'Era no tempo do rei.',
+  'Menina e moça me levaram de casa de minha mãe para muito longe.',
+  'Há anos raiou no céu fluminense uma nova estrela.',
+  'Alma minha gentil, que te partiste tão cedo desta vida descontente.',
+  'Erros meus, má fortuna, amor ardente em minha perdição se conjuraram.',
+  'Navegar é preciso, viver não é preciso.',
 ];
 
 describe('frases embutidas em domínio público (2.14)', () => {
@@ -39,6 +48,18 @@ describe('frases embutidas em domínio público (2.14)', () => {
     );
     expect(opera?.author).toBe('Machado de Assis');
     expect(opera?.source).toBe('Dom Casmurro, 1899');
+  });
+
+  it('corrige as obras das frases que estavam com a fonte errada', () => {
+    const sourceOf = (text: string): string | undefined =>
+      BUILT_IN_QUOTES.find((quote) => quote.text === text)?.source;
+    expect(
+      sourceOf('Ser poeta é ser mais alto, é ser maior do que os homens! Morder como quem beija!'),
+    ).toBe('Charneca em Flor, 1931');
+    expect(sourceOf('Ama, com fé e orgulho, a terra em que nasceste!')).toBe(
+      'Poesias Infantis, 1904',
+    );
+    expect(sourceOf('Longe do estéril turbilhão da rua, beneditino, escreve!')).toBe('Tarde, 1919');
   });
 
   it('cada frase tem texto, autor e fonte de obra e ano', () => {

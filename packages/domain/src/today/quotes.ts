@@ -6,27 +6,12 @@ export interface BuiltInQuote {
 
 export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
   {
-    text: 'A vida é uma ópera, e uma grande ópera.',
-    author: 'Machado de Assis',
-    source: 'Dom Casmurro, 1899',
-  },
-  {
-    text: 'O meu fim evidente era atar as duas pontas da vida, e restaurar na velhice a adolescência.',
-    author: 'Machado de Assis',
-    source: 'Dom Casmurro, 1899',
-  },
-  {
-    text: 'Tudo vale a pena se a alma não é pequena.',
+    text: 'Valeu a pena? Tudo vale a pena se a alma não é pequena.',
     author: 'Fernando Pessoa',
     source: 'Mensagem, 1934',
   },
   {
     text: 'Deus quer, o homem sonha, a obra nasce.',
-    author: 'Fernando Pessoa',
-    source: 'Mensagem, 1934',
-  },
-  {
-    text: 'Ó mar salgado, quanto do teu sal são lágrimas de Portugal!',
     author: 'Fernando Pessoa',
     source: 'Mensagem, 1934',
   },
@@ -46,49 +31,94 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Mensagem, 1934',
   },
   {
+    text: 'O sonho é ver as formas invisíveis da distância imprecisa.',
+    author: 'Fernando Pessoa',
+    source: 'Mensagem, 1934',
+  },
+  {
+    text: 'Ó mar anterior a nós, teus medos tinham coral e praias e arvoredos.',
+    author: 'Fernando Pessoa',
+    source: 'Mensagem, 1934',
+  },
+  {
     text: 'O poeta é um fingidor. Finge tão completamente que chega a fingir que é dor a dor que deveras sente.',
     author: 'Fernando Pessoa',
     source: 'Autopsicografia, 1932',
   },
   {
-    text: 'Navegar é preciso, viver não é preciso.',
-    author: 'Fernando Pessoa',
-    source: 'Ode Marítima, 1915',
+    text: 'Para ser grande, sê inteiro: nada teu exagera ou exclui. Sê todo em cada coisa. Põe quanto és no mínimo que fazes.',
+    author: 'Ricardo Reis (Fernando Pessoa)',
+    source: 'Odes de Ricardo Reis, 1946',
   },
   {
-    text: 'Para ser grande, sê inteiro: nada teu exagera ou exclui.',
-    author: 'Fernando Pessoa',
-    source: 'Odes, 1946',
+    text: 'Segue o teu destino, rega as tuas plantas, ama as tuas rosas.',
+    author: 'Ricardo Reis (Fernando Pessoa)',
+    source: 'Odes de Ricardo Reis, 1946',
+  },
+  {
+    text: 'Sábio é o que se contenta com o espetáculo do mundo.',
+    author: 'Ricardo Reis (Fernando Pessoa)',
+    source: 'Odes de Ricardo Reis, 1946',
   },
   {
     text: 'Vem sentar-te comigo, Lídia, à beira do rio.',
-    author: 'Fernando Pessoa',
-    source: 'Odes, 1946',
+    author: 'Ricardo Reis (Fernando Pessoa)',
+    source: 'Odes de Ricardo Reis, 1946',
   },
   {
-    text: 'O Tejo é mais belo que o rio que corre pela minha aldeia, mas o Tejo não é mais belo que o rio que corre pela minha aldeia.',
-    author: 'Fernando Pessoa',
+    text: 'O meu olhar é nítido como um girassol.',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
     source: 'Poemas de Alberto Caeiro, 1946',
   },
   {
-    text: 'O amor é uma companhia. Já não sei andar só pelos caminhos.',
-    author: 'Fernando Pessoa',
+    text: 'Porque eu sou do tamanho do que vejo e não do tamanho da minha altura.',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
+    source: 'Poemas de Alberto Caeiro, 1946',
+  },
+  {
+    text: 'Sinto-me nascido a cada momento para a eterna novidade do Mundo.',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
+    source: 'Poemas de Alberto Caeiro, 1946',
+  },
+  {
+    text: 'Creio no mundo como num malmequer, porque o vejo.',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
     source: 'Poemas de Alberto Caeiro, 1946',
   },
   {
     text: 'Há metafísica bastante em não pensar em nada.',
-    author: 'Fernando Pessoa',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
+    source: 'Poemas de Alberto Caeiro, 1946',
+  },
+  {
+    text: 'Pensar incomoda como andar à chuva quando o vento cresce e parece que chove mais.',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
+    source: 'Poemas de Alberto Caeiro, 1946',
+  },
+  {
+    text: 'O Tejo é mais belo que o rio que corre pela minha aldeia, mas o Tejo não é mais belo que o rio que corre pela minha aldeia.',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
+    source: 'Poemas de Alberto Caeiro, 1946',
+  },
+  {
+    text: 'O amor é uma companhia. Já não sei andar só pelos caminhos.',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
     source: 'Poemas de Alberto Caeiro, 1946',
   },
   {
     text: 'Sou um guardador de rebanhos. O rebanho é os meus pensamentos.',
-    author: 'Fernando Pessoa',
+    author: 'Alberto Caeiro (Fernando Pessoa)',
     source: 'Poemas de Alberto Caeiro, 1946',
   },
   {
-    text: 'O meu olhar é nítido como um girassol.',
-    author: 'Fernando Pessoa',
-    source: 'Poemas de Alberto Caeiro, 1946',
+    text: 'Fora isso, tenho em mim todos os sonhos do mundo.',
+    author: 'Álvaro de Campos (Fernando Pessoa)',
+    source: 'Tabacaria, 1933',
+  },
+  {
+    text: 'Ah, todo o cais é uma saudade de pedra!',
+    author: 'Álvaro de Campos (Fernando Pessoa)',
+    source: 'Ode Marítima, 1915',
   },
   {
     text: 'As armas e os barões assinalados, que da Ocidental praia Lusitana...',
@@ -96,7 +126,7 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Os Lusíadas, 1572',
   },
   {
-    text: 'Cessem do sábio Grego e do Troiano as navegações grandes que fizeram.',
+    text: 'Cesse tudo o que a Musa antiga canta, que outro valor mais alto se alevanta.',
     author: 'Luís de Camões',
     source: 'Os Lusíadas, 1572',
   },
@@ -106,17 +136,7 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Os Lusíadas, 1572',
   },
   {
-    text: 'Esta é a ditosa pátria minha amada.',
-    author: 'Luís de Camões',
-    source: 'Os Lusíadas, 1572',
-  },
-  {
-    text: 'E também as memórias gloriosas daqueles Reis que foram dilatando a Fé, o Império, e as terras viciosas.',
-    author: 'Luís de Camões',
-    source: 'Os Lusíadas, 1572',
-  },
-  {
-    text: 'Ó glória de mandar, ó vã cobiça...',
+    text: 'E se mais mundo houvera, lá chegara.',
     author: 'Luís de Camões',
     source: 'Os Lusíadas, 1572',
   },
@@ -136,11 +156,6 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Rimas, 1595',
   },
   {
-    text: 'Busque Amor novas artes, novo engenho, para matar-me, e novas esquivanças.',
-    author: 'Luís de Camões',
-    source: 'Rimas, 1595',
-  },
-  {
     text: 'Transforma-se o amador na cousa amada, por virtude do muito imaginar.',
     author: 'Luís de Camões',
     source: 'Rimas, 1595',
@@ -151,54 +166,24 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Rimas, 1595',
   },
   {
-    text: 'Tanto de meu estado me acho incerto, que em vivo ardor tremendo estou de frio.',
-    author: 'Luís de Camões',
-    source: 'Rimas, 1595',
-  },
-  {
-    text: 'Alma minha gentil, que te partiste tão cedo desta vida descontente.',
-    author: 'Luís de Camões',
-    source: 'Rimas, 1595',
-  },
-  {
-    text: 'Erros meus, má fortuna, amor ardente em minha perdição se conjuraram.',
-    author: 'Luís de Camões',
-    source: 'Rimas, 1595',
-  },
-  {
-    text: 'Ora (direis) ouvir estrelas! Certo perdeste o senso!',
+    text: 'Amai para entendê-las! Pois só quem ama pode ter ouvido capaz de ouvir e de entender estrelas.',
     author: 'Olavo Bilac',
-    source: 'Via Láctea, 1888',
+    source: 'Poesias, 1888',
   },
   {
     text: 'Ama, com fé e orgulho, a terra em que nasceste!',
     author: 'Olavo Bilac',
-    source: 'Poesias, 1888',
-  },
-  {
-    text: 'Criança! não verás nenhum país como este!',
-    author: 'Olavo Bilac',
-    source: 'Poesias, 1888',
+    source: 'Poesias Infantis, 1904',
   },
   {
     text: 'Longe do estéril turbilhão da rua, beneditino, escreve!',
     author: 'Olavo Bilac',
-    source: 'Poesias, 1888',
+    source: 'Tarde, 1919',
   },
   {
-    text: 'Olha estas velhas árvores, mais belas do que as árvores novas, mais amigas.',
+    text: 'Amo o teu viço agreste e o teu aroma de virgens selvas e de oceano largo!',
     author: 'Olavo Bilac',
-    source: 'Poesias, 1888',
-  },
-  {
-    text: 'Salve, lindo pendão da esperança, salve, símbolo augusto da paz!',
-    author: 'Olavo Bilac',
-    source: 'Hino à Bandeira, 1906',
-  },
-  {
-    text: 'Vozes veladas, veludosas vozes, volúpias dos violões, vozes veladas.',
-    author: 'Cruz e Sousa',
-    source: 'Broquéis, 1893',
+    source: 'Tarde, 1919',
   },
   {
     text: 'Ó Formas alvas, brancas, Formas claras de luares, de neves, de neblinas!',
@@ -208,7 +193,7 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
   {
     text: 'Ser poeta é ser mais alto, é ser maior do que os homens! Morder como quem beija!',
     author: 'Florbela Espanca',
-    source: 'Livro de Mágoas, 1919',
+    source: 'Charneca em Flor, 1931',
   },
   {
     text: 'Eu quero amar, amar perdidamente!',
@@ -216,12 +201,12 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Charneca em Flor, 1931',
   },
   {
-    text: 'A praça é do povo como o céu é do condor.',
+    text: 'Oh! bendito o que semeia livros... livros à mão cheia... e manda o povo pensar!',
     author: 'Castro Alves',
     source: 'Espumas Flutuantes, 1870',
   },
   {
-    text: 'Oh! bendito o que semeia livros... livros à mão cheia... e manda o povo pensar!',
+    text: "O livro caindo n'alma é germe que faz a palma, é chuva que faz o mar.",
     author: 'Castro Alves',
     source: 'Espumas Flutuantes, 1870',
   },
@@ -241,12 +226,27 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'As Primaveras, 1859',
   },
   {
+    text: 'Que amor, que sonhos, que flores, naquelas tardes fagueiras à sombra das bananeiras, debaixo dos laranjais!',
+    author: 'Casimiro de Abreu',
+    source: 'As Primaveras, 1859',
+  },
+  {
     text: 'Vai-se a primeira pomba despertada...',
     author: 'Raimundo Correia',
     source: 'Sinfonias, 1883',
   },
   {
-    text: 'Vais encontrar o mundo, disse-me meu pai, à porta do Ateneu.',
+    text: 'Na mão de Deus, na sua mão direita, descansou afinal meu coração.',
+    author: 'Antero de Quental',
+    source: 'Sonetos, 1886',
+  },
+  {
+    text: 'Sonho que sou um cavaleiro andante.',
+    author: 'Antero de Quental',
+    source: 'Sonetos, 1886',
+  },
+  {
+    text: 'Vais encontrar o mundo, disse-me meu pai, à porta do Ateneu. Coragem para a luta.',
     author: 'Raul Pompeia',
     source: 'O Ateneu, 1888',
   },
@@ -257,11 +257,6 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
   },
   {
     text: 'Eu, Marília, não sou algum vaqueiro, que viva de guardar alheio gado.',
-    author: 'Tomás Antônio Gonzaga',
-    source: 'Marília de Dirceu, 1792',
-  },
-  {
-    text: 'Minha bela Marília, tudo passa; a sorte deste mundo é mal segura.',
     author: 'Tomás Antônio Gonzaga',
     source: 'Marília de Dirceu, 1792',
   },
@@ -278,7 +273,7 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
   {
     text: 'A poesia existe nos fatos.',
     author: 'Oswald de Andrade',
-    source: 'Manifesto Pau-Brasil, 1924',
+    source: 'Manifesto da Poesia Pau-Brasil, 1924',
   },
   {
     text: 'São Paulo! comoção de minha vida...',
@@ -291,18 +286,23 @@ export const BUILT_IN_QUOTES: readonly BuiltInQuote[] = Object.freeze([
     source: 'Iracema, 1865',
   },
   {
-    text: 'Há anos raiou no céu fluminense uma nova estrela.',
-    author: 'José de Alencar',
-    source: 'Senhora, 1875',
+    text: 'A vida é uma ópera, e uma grande ópera.',
+    author: 'Machado de Assis',
+    source: 'Dom Casmurro, 1899',
   },
   {
-    text: 'Menina e moça me levaram de casa de minha mãe para muito longe.',
-    author: 'Bernardim Ribeiro',
-    source: 'Menina e Moça, 1554',
+    text: 'O meu fim evidente era atar as duas pontas da vida, e restaurar na velhice a adolescência.',
+    author: 'Machado de Assis',
+    source: 'Dom Casmurro, 1899',
   },
   {
-    text: 'Era no tempo do rei.',
-    author: 'Manuel Antônio de Almeida',
-    source: 'Memórias de um Sargento de Milícias, 1852',
+    text: 'Não te irrites se te pagarem mal um benefício: antes cair das nuvens que de um terceiro andar.',
+    author: 'Machado de Assis',
+    source: 'Memórias Póstumas de Brás Cubas, 1881',
+  },
+  {
+    text: 'Olha estas velhas árvores, mais belas do que as árvores novas, mais amigas.',
+    author: 'Olavo Bilac',
+    source: 'Poesias, 1902',
   },
 ]);
