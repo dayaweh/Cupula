@@ -70,6 +70,11 @@ export interface RequestOptions<T> {
   silent?: boolean;
   background?: boolean;
   signal?: AbortSignal;
+  emptyAsNull?: boolean;
+}
+
+export interface EmptyAsNullOptions<T> extends RequestOptions<T> {
+  emptyAsNull: true;
 }
 
 function buildUrl(path: string, query: RequestOptions<unknown>['query']): string {
@@ -118,7 +123,11 @@ async function toApiError(response: Response): Promise<ApiError> {
   });
 }
 
-export async function apiRequest<T>(options: RequestOptions<T>): Promise<T> {
+export function apiRequest<T>(options: EmptyAsNullOptions<T>): Promise<T | null>;
+export function apiRequest<T>(options: RequestOptions<T>): Promise<T>;
+export async function apiRequest<T>(
+  options: RequestOptions<T> | EmptyAsNullOptions<T>,
+): Promise<T | null> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { Accept: 'application/json' };
   const init: RequestInit = { method, headers, credentials: 'same-origin', cache: 'no-store' };
@@ -146,6 +155,8 @@ export async function apiRequest<T>(options: RequestOptions<T>): Promise<T> {
     }
     throw error;
   }
+
+  if (response.status === 204 && options.emptyAsNull === true) return null;
 
   const parsed = options.schema.safeParse(await readJson(response));
   if (!parsed.success) {

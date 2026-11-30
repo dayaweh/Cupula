@@ -1,4 +1,4 @@
-﻿import {
+import {
   DEFAULT_SETTINGS,
   GOOGLE_LIMITS,
   HABIT_HEATMAP_DAYS,
@@ -73,6 +73,7 @@
   financeTransactionListQuerySchema,
   financeTransactionScopeQuerySchema,
   financeTransactionUpdateInputSchema,
+  focusMarkInputSchema,
   goalCheckinInputSchema,
   goalCreateInputSchema,
   goalListQuerySchema,
@@ -91,6 +92,7 @@
   habitStatsQuerySchema,
   habitTodayQuerySchema,
   habitUpdateInputSchema,
+  journalDayUpdateInputSchema,
   lifeWheelRangeQuerySchema,
   lifeWheelSaveInputSchema,
   monthSchema,
@@ -100,6 +102,7 @@
   peopleListQuerySchema,
   personCadenceInputSchema,
   personCreateInputSchema,
+  reviewCompleteInputSchema,
   personDateInputSchema,
   personDateUpdateInputSchema,
   personInteractionCreateInputSchema,
@@ -118,12 +121,17 @@
   projectStatusUpdateInputSchema,
   projectTasksQuerySchema,
   projectUpdateInputSchema,
+  quoteCreateInputSchema,
+  quoteOrderInputSchema,
+  quoteUpdateInputSchema,
   routineCheckInputSchema,
   routineCreateInputSchema,
   routineStepsInputSchema,
   routineUpdateInputSchema,
   setTaggingsInputSchema,
   settingsSchema,
+  searchQuerySchema,
+  searchRecentCreateInputSchema,
   taggingsQuerySchema,
   taskCreateInputSchema,
   taskFromChecklistInputSchema,
@@ -285,6 +293,7 @@
   type ProjectStatusKind,
   type ProjectTaskGroup,
   type ProjectTasks,
+  type Quote,
   type Reminder,
   type RoutineDayStatus,
   type RoutineDetail,
@@ -325,6 +334,8 @@
   type TravelTripDetail,
   type TravelTripImpact,
   type TravelTripRef,
+  type Weather,
+  type WeatherPlace,
 } from '@cupula/contracts';
 import { vi } from 'vitest';
 import { daysBetween } from '../pages/people/people-format.ts';
@@ -554,6 +565,64 @@ export interface FakeGoogleConflictOptions {
 
 export interface FakeSearchHit extends Omit<SearchHit, 'day'> {
   day?: string | null;
+  lifeAreaId?: string | null;
+  cupolaId?: string | null;
+  updatedAt?: number;
+}
+
+interface FakeJournalDayRecord {
+  id: string;
+  day: string;
+  pageId: string | null;
+  mood: number | null;
+  starred: boolean;
+  highlight: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface FakeWeeklyReviewRecord {
+  id: string;
+  weekStart: string;
+  status: 'done' | 'skipped';
+  pageId: string | null;
+  answers: Record<string, string>;
+  highlight: string | null;
+  completedAt: number | null;
+  revision: number;
+}
+
+interface FakeTaskFocusRecord {
+  id: string;
+  taskId: string;
+  weekStart: string;
+}
+
+interface FakeSearchRecentRecord {
+  id: string;
+  query: string;
+  queryKey: string;
+  usedAt: number;
+}
+
+interface FakeQuoteRecord {
+  id: string;
+  text: string;
+  author: string | null;
+  position: number;
+  deletedAt: number | null;
+}
+
+interface FakeSpecialPageRecord {
+  kind: 'journal' | 'reviews';
+  pageId: string;
+}
+
+interface FakeWeatherCacheRecord {
+  latitude: number;
+  longitude: number;
+  city: WeatherPlace;
+  fetchedAt: number;
 }
 
 interface FakeHabitRecord extends Habit {
@@ -1261,6 +1330,74 @@ const WEEKDAY_BY_NAME: Readonly<Record<string, number>> = {
 
 const DAY_FORMAT = /^(\d{4})-(\d{2})-(\d{2})$/;
 const RULE_UNTIL = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
+const MONTH_NAMES = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+] as const;
+const SHORT_MONTH_NAMES = [
+  'jan.',
+  'fev.',
+  'mar.',
+  'abr.',
+  'mai.',
+  'jun.',
+  'jul.',
+  'ago.',
+  'set.',
+  'out.',
+  'nov.',
+  'dez.',
+] as const;
+
+const FAKE_BUILTIN_QUOTES: readonly Quote[] = [
+  {
+    id: '00000000-0000-7000-8000-0000000000b1',
+    text: 'A persistência é o caminho do êxito.',
+    author: 'Charles Chaplin',
+    position: 0,
+  },
+  {
+    id: '00000000-0000-7000-8000-0000000000b2',
+    text: 'Nada é tão nosso quanto os nossos sonhos.',
+    author: 'Dostoiévski',
+    position: 1,
+  },
+  {
+    id: '00000000-0000-7000-8000-0000000000b3',
+    text: 'O essencial é invisível aos olhos.',
+    author: 'Antoine de Saint-Exupéry',
+    position: 2,
+  },
+  {
+    id: '00000000-0000-7000-8000-0000000000b4',
+    text: 'Quem olha para fora sonha; quem olha para dentro desperta.',
+    author: 'Carl Jung',
+    position: 3,
+  },
+];
+
+function quoteHash(value: string): number {
+  let hash = 2_166_136_261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16_777_619);
+  }
+  return hash >>> 0;
+}
+
+function searchKeyOf(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
 
 function dayStartOf(instant: number): number {
   const date = new Date(instant);
@@ -2435,6 +2572,13 @@ export class FakeApi {
   dreamLinks: FakeDreamLinkRecord[] = [];
   dreamOpenverseSearches = 0;
   dreamsLastVisitAt: number | null = null;
+  journalDays: FakeJournalDayRecord[] = [];
+  weeklyReviews: FakeWeeklyReviewRecord[] = [];
+  taskFocus: FakeTaskFocusRecord[] = [];
+  searchRecents: FakeSearchRecentRecord[] = [];
+  quotes: FakeQuoteRecord[] = [];
+  specialPages: FakeSpecialPageRecord[] = [];
+  weatherCache: FakeWeatherCacheRecord | null = null;
   #travelTemplatesSeeded = false;
   #travelMoveUndo = new Map<
     string,
@@ -2501,6 +2645,7 @@ export class FakeApi {
   readonly calls: FakeCall[] = [];
   now = Date.UTC(2026, 10, 13, 15, 0);
   #nextId = 1;
+  #recentTick = 0;
   #nextGoogleState = 1;
   #googleSyncGate: { promise: Promise<void>; release: () => void } | null = null;
 
@@ -4281,6 +4426,903 @@ export class FakeApi {
       items,
       totalAnnualCents: items.reduce((sum, item) => sum + item.annualCents, 0),
     };
+  }
+
+  #journalSummary(day: string): Reply {
+    const start = instantOfDay(day);
+    if (start === null) return fail(400, 'validation_error', 'Data inválida.');
+    const end = start + DAY_MS;
+    const expenses = this.financeTransactions
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.kind === 'expense' &&
+          item.status === 'cleared' &&
+          item.day === day,
+      )
+      .sort((a, b) => b.amountCents - a.amountCents || a.id.localeCompare(b.id));
+    const tasksDone = this.tasks
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.status === 'done' &&
+          item.completedAt !== null &&
+          item.completedAt >= start &&
+          item.completedAt < end,
+      )
+      .sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0) || a.id.localeCompare(b.id))
+      .map((item) => ({ id: item.id, title: item.title }));
+    const habitsDone = this.habits
+      .filter((item) => item.deletedAt === null)
+      .filter((item) => this.#habitDone(item, this.#habitValue(item.id, day)))
+      .map((item) => ({ id: item.id, title: item.title }));
+    const trips: { id: string; name: string; kind: 'start' | 'end' }[] = [];
+    for (const trip of this.travelTrips) {
+      if (trip.deletedAt !== null) continue;
+      const range = this.#travelRange(trip);
+      if (range === null) continue;
+      if (range.startDay === day) trips.push({ id: trip.id, name: trip.name, kind: 'start' });
+      if (range.endDay === day) trips.push({ id: trip.id, name: trip.name, kind: 'end' });
+    }
+    const dreams = this.dreams
+      .filter(
+        (item) => item.deletedAt === null && item.status === 'realized' && item.realizedDay === day,
+      )
+      .map((item) => ({ id: item.id, title: item.title }));
+    return ok({
+      day,
+      events: this.#eventFeedItems(start, end).filter((item) => {
+        const calendar = item.sourceId === null ? undefined : this.#aliveCalendar(item.sourceId);
+        return calendar === undefined || calendar.isVisible;
+      }),
+      tasksDone,
+      habitsDone,
+      finance: {
+        totalCents: expenses.reduce((sum, item) => sum + item.amountCents, 0),
+        topExpenses: expenses.slice(0, 5).map((item) => ({
+          transactionId: item.id,
+          day: item.day,
+          description: item.description,
+          amountCents: item.amountCents,
+          categoryId: item.categoryId,
+          accountId: item.accountId,
+        })),
+      },
+      trips,
+      dreams,
+    });
+  }
+
+  #pendingWeek(): string {
+    const today = dayOf(this.now);
+    const current = this.#weekStartOf(today);
+    return weekdayOf(today) === 0 ? current : shiftDay(current, -7);
+  }
+
+  #reviewRecord(weekStart: string): FakeWeeklyReviewRecord | undefined {
+    return this.weeklyReviews.find((item) => item.weekStart === weekStart);
+  }
+
+  #reviewOutput(record: FakeWeeklyReviewRecord) {
+    return {
+      weekStart: record.weekStart,
+      status: record.status,
+      pageId: record.pageId,
+      answers: { ...record.answers },
+      highlight: record.highlight,
+      completedAt: record.completedAt,
+      revision: record.revision,
+    };
+  }
+
+  #weekLabel(start: string, end: string): string {
+    const [startYear, startMonth, startDate] = start.split('-');
+    const [endYear, endMonth, endDate] = end.split('-');
+    const startShort = SHORT_MONTH_NAMES[Number(startMonth) - 1] ?? '';
+    const endShort = SHORT_MONTH_NAMES[Number(endMonth) - 1] ?? '';
+    if (startYear === endYear && startMonth === endMonth) {
+      return `${Number(startDate)} a ${Number(endDate)} de ${endShort} de ${endYear ?? ''}`;
+    }
+    if (startYear === endYear) {
+      return `${Number(startDate)} de ${startShort} a ${Number(endDate)} de ${endShort} de ${endYear ?? ''}`;
+    }
+    return `${Number(startDate)} de ${startShort} de ${startYear ?? ''} a ${Number(endDate)} de ${endShort} de ${endYear ?? ''}`;
+  }
+
+  #reviewTitle(weekStart: string): string {
+    const week = Number(isoWeekKey(weekStart).slice(6));
+    return `Revisão: semana ${week} (${this.#weekLabel(weekStart, shiftDay(weekStart, 6))})`;
+  }
+
+  #reviewDoc(record: FakeWeeklyReviewRecord): EditorDoc {
+    const lines = Object.entries(record.answers).map(([id, answer]) => `${id}: ${answer}`);
+    const content: EditorDoc['content'] = [
+      {
+        type: 'paragraph',
+        attrs: { blockId: this.id() },
+        content: [{ type: 'text', text: 'Revisão da semana' }],
+      },
+      ...lines.map((text) => ({
+        type: 'paragraph' as const,
+        attrs: { blockId: this.id() },
+        content: [{ type: 'text' as const, text }],
+      })),
+    ];
+    return { type: 'doc', attrs: { version: 1 }, content };
+  }
+
+  #upsertReviewNote(record: FakeWeeklyReviewRecord): void {
+    const collection = this.#ensureSpecialPage('reviews', 'Revisões');
+    const title = this.#reviewTitle(record.weekStart);
+    const doc = this.#reviewDoc(record);
+    const page = record.pageId === null ? undefined : this.#alive(record.pageId);
+    if (page !== undefined) {
+      page.title = title;
+      page.doc = doc;
+      page.revision += 1;
+      page.updatedAt = this.now;
+      return;
+    }
+    const created = this.addPage(title, { parentId: collection.id, doc });
+    record.pageId = created.id;
+  }
+
+  #focusItems(weekStart: string) {
+    return this.taskFocus
+      .filter((item) => item.weekStart === weekStart)
+      .flatMap((item) => {
+        const task = this.#aliveTask(item.taskId);
+        return task === undefined
+          ? []
+          : [{ ...this.#taskSummary(task), weekStart: item.weekStart }];
+      });
+  }
+
+  #applyReviewFocus(weekStart: string, taskIds: readonly string[]): Reply | null {
+    const target = shiftDay(weekStart, 7);
+    let count = this.taskFocus.filter((item) => item.weekStart === target).length;
+    const seen = new Set(
+      this.taskFocus.filter((item) => item.weekStart === target).map((item) => item.taskId),
+    );
+    for (const taskId of taskIds) {
+      if (seen.has(taskId)) continue;
+      const task = this.#aliveTask(taskId);
+      if (task === undefined || task.status !== 'open') continue;
+      if (count >= LIMITS.focusPerWeek) {
+        return fail(400, 'focus_limit', 'O foco da semana chegou ao limite.');
+      }
+      this.taskFocus.push({ id: this.id(), taskId, weekStart: target });
+      seen.add(taskId);
+      count += 1;
+    }
+    return null;
+  }
+
+  #reviewSummary(weekStart: string): Reply {
+    const weekEnd = shiftDay(weekStart, 6);
+    const start = instantOfDay(weekStart);
+    const end = start === null ? null : start + 7 * DAY_MS;
+    if (start === null || end === null) return fail(400, 'validation_error', 'Data inválida.');
+    const month = weekEnd.slice(0, 7);
+    const mood = Array.from({ length: 7 }, (_, index) => {
+      const day = shiftDay(weekStart, index);
+      return this.#journalRecord(day)?.mood ?? null;
+    });
+    const moods = mood.filter((value): value is number => value !== null);
+    const moodAverage =
+      moods.length === 0
+        ? null
+        : Math.round((moods.reduce((sum, value) => sum + value, 0) / moods.length) * 10) / 10;
+    const tasksDone = this.tasks.filter(
+      (item) =>
+        item.deletedAt === null &&
+        item.status === 'done' &&
+        item.completedAt !== null &&
+        item.completedAt >= start &&
+        item.completedAt < end,
+    ).length;
+    const tasksOverdue = this.tasks.filter((item) => {
+      if (item.deletedAt !== null || item.status !== 'open') return false;
+      const due = dueOf(item);
+      return due !== null && due < end;
+    }).length;
+    const weekDays = Array.from({ length: 7 }, (_, index) => shiftDay(weekStart, index));
+    let habitExpected = 0;
+    let habitMarks = 0;
+    for (const habit of this.habits.filter((item) => item.deletedAt === null)) {
+      if (habit.frequency === 'weekly') {
+        habitExpected += Math.min(7, habit.timesPerWeek ?? 1);
+      } else {
+        habitExpected += weekDays.filter((day) => this.#habitScheduled(habit, day)).length;
+      }
+      for (const day of weekDays) {
+        if (this.#habitDone(habit, this.#habitValue(habit.id, day))) habitMarks += 1;
+      }
+    }
+    const weekExpenses = this.financeTransactions
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.kind === 'expense' &&
+          item.status === 'cleared' &&
+          item.day >= weekStart &&
+          item.day <= weekEnd,
+      )
+      .sort((a, b) => b.amountCents - a.amountCents || a.id.localeCompare(b.id));
+    const monthSpentCents = this.financeTransactions
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.kind === 'expense' &&
+          item.status === 'cleared' &&
+          item.day <= weekEnd &&
+          this.#financeBudgetMonthOf(item) === month,
+      )
+      .reduce((sum, item) => sum + item.amountCents, 0);
+    const budget = this.#financeBudgetMonth(month);
+    const hasBudget = budget.items.some((item) => item.budgetCents > 0);
+    const goalIds = new Set<string>();
+    for (const checkin of this.goalCheckins) {
+      if (checkin.deletedAt === null && checkin.day >= weekStart && checkin.day <= weekEnd) {
+        goalIds.add(checkin.goalId);
+      }
+    }
+    for (const goal of this.goals) {
+      if (
+        goal.deletedAt === null &&
+        goal.completedAt !== null &&
+        goal.completedAt >= start &&
+        goal.completedAt < end
+      ) {
+        goalIds.add(goal.id);
+      }
+    }
+    const goals = [...goalIds].flatMap((goalId) => {
+      const goal = this.#goalRecord(goalId);
+      return goal === undefined
+        ? []
+        : [
+            {
+              id: goal.id,
+              title: goal.title,
+              percent: this.#goalProgressOf(goal).percent,
+            },
+          ];
+    });
+    const dreams = this.dreams
+      .filter((item) => item.deletedAt === null && item.updatedAt >= start && item.updatedAt < end)
+      .map((item) => ({ id: item.id, title: item.title, status: item.status }));
+    const trips: { id: string; name: string; moment: 'started' | 'ended' | 'soon' }[] = [];
+    for (const trip of this.travelTrips) {
+      if (trip.deletedAt !== null) continue;
+      const range = this.#travelRange(trip);
+      if (range === null) continue;
+      if (range.startDay >= weekStart && range.startDay <= weekEnd) {
+        trips.push({ id: trip.id, name: trip.name, moment: 'started' });
+      } else if (range.endDay >= weekStart && range.endDay <= weekEnd) {
+        trips.push({ id: trip.id, name: trip.name, moment: 'ended' });
+      } else if (range.startDay > weekEnd && range.startDay <= shiftDay(weekEnd, 30)) {
+        trips.push({ id: trip.id, name: trip.name, moment: 'soon' });
+      }
+    }
+    return ok({
+      weekStart,
+      weekEnd,
+      numbers: {
+        tasksDone,
+        tasksOverdue,
+        habitMarks,
+        habitExpected,
+        events: this.#eventFeedItems(start, end).filter((item) => {
+          const calendar = item.sourceId === null ? undefined : this.#aliveCalendar(item.sourceId);
+          return calendar === undefined || calendar.isVisible;
+        }).length,
+        moodAverage,
+      },
+      mood,
+      money: {
+        weekSpentCents: weekExpenses.reduce((sum, item) => sum + item.amountCents, 0),
+        monthSpentCents,
+        monthBudgetCents: hasBudget ? budget.totalBudgetCents : null,
+        topExpenses: weekExpenses.slice(0, 3).map((item) => ({
+          transactionId: item.id,
+          day: item.day,
+          description: item.description,
+          amountCents: item.amountCents,
+          categoryId: item.categoryId,
+          accountId: item.accountId,
+        })),
+      },
+      goals,
+      dreams,
+      trips,
+      focusLeft: this.#focusItems(weekStart),
+    });
+  }
+
+  #lifeAreaPanel(areaId: string): Reply {
+    const area = this.lifeAreas.find((item) => item.id === areaId);
+    if (area === undefined) return fail(404, 'not_found', 'Área não encontrada.');
+    const projectIds = new Set(
+      this.projectAreas
+        .filter((item) => item.userId === FAKE_USER_ID && item.lifeAreaId === area.id)
+        .map((item) => item.projectId),
+    );
+    const projects = this.projects
+      .filter((item) => item.deletedAt === null && projectIds.has(item.id))
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        status: this.#statusRecord(item.statusId)?.name ?? '',
+        percent: this.#projectProgress(item).progress.percent,
+      }));
+    const openTasks = this.tasks
+      .filter(
+        (item) => item.deletedAt === null && item.status === 'open' && item.lifeAreaId === area.id,
+      )
+      .sort((a, b) => {
+        const dueA = dueOf(a);
+        const dueB = dueOf(b);
+        if (dueA !== dueB) {
+          if (dueA === null) return 1;
+          if (dueB === null) return -1;
+          return dueA - dueB;
+        }
+        return a.position - b.position || a.id.localeCompare(b.id);
+      })
+      .slice(0, 20)
+      .map((item) => this.#taskSummary(item));
+    const doneLast30 = this.tasks.filter(
+      (item) =>
+        item.deletedAt === null &&
+        item.status === 'done' &&
+        item.lifeAreaId === area.id &&
+        item.completedAt !== null &&
+        item.completedAt >= this.now - 30 * DAY_MS,
+    ).length;
+    const goals = this.goals
+      .filter((item) => item.deletedAt === null && item.lifeAreaId === area.id)
+      .map((item) => {
+        const progress = this.#goalProgressOf(item);
+        return {
+          id: item.id,
+          title: item.title,
+          percent: progress.percent,
+          status: progress.status,
+        };
+      });
+    const habits = this.habits
+      .filter((item) => item.deletedAt === null && item.lifeAreaId === area.id)
+      .map((item) => ({ id: item.id, title: item.title, icon: item.icon }));
+    const dreams = this.dreams
+      .filter((item) => item.deletedAt === null && item.lifeAreaId === area.id)
+      .map((item) => ({ id: item.id, title: item.title, status: item.status }));
+    const trips = this.travelTrips
+      .filter((item) => item.deletedAt === null && item.lifeAreaId === area.id)
+      .map((item) => ({ id: item.id, name: item.name, status: this.#travelStatus(item) }));
+    const people = this.people
+      .filter((item) => item.deletedAt === null && item.lifeAreaId === area.id)
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        nickname: item.nickname,
+        photoFileId: item.photoFileId,
+      }));
+    const pageIds = new Set<string>();
+    for (const project of this.projects) {
+      if (projectIds.has(project.id) && project.pageId !== null) pageIds.add(project.pageId);
+    }
+    for (const goal of this.goals) {
+      if (goal.deletedAt === null && goal.lifeAreaId === area.id && goal.pageId !== null) {
+        pageIds.add(goal.pageId);
+      }
+    }
+    for (const habit of this.habits) {
+      if (habit.deletedAt === null && habit.lifeAreaId === area.id && habit.pageId !== null) {
+        pageIds.add(habit.pageId);
+      }
+    }
+    for (const dream of this.dreams) {
+      if (dream.deletedAt === null && dream.lifeAreaId === area.id && dream.pageId !== null) {
+        pageIds.add(dream.pageId);
+      }
+    }
+    for (const trip of this.travelTrips) {
+      if (trip.deletedAt === null && trip.lifeAreaId === area.id && trip.pageId !== null) {
+        pageIds.add(trip.pageId);
+      }
+    }
+    for (const person of this.people) {
+      if (person.deletedAt === null && person.lifeAreaId === area.id && person.pageId !== null) {
+        pageIds.add(person.pageId);
+      }
+    }
+    const notes = [...pageIds]
+      .flatMap((pageId) => {
+        const page = this.#alive(pageId);
+        return page === undefined
+          ? []
+          : [{ id: page.id, title: page.title, updatedAt: page.updatedAt }];
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 20);
+    const currentMonth = dayOf(this.now).slice(0, 7);
+    const wheel = Array.from({ length: 12 }, (_, index) =>
+      shiftMonth(currentMonth, index - 11),
+    ).flatMap((month) => {
+      const score = this.lifeWheelScores.find(
+        (item) => item.month === month && item.lifeAreaId === area.id,
+      );
+      return score === undefined ? [] : [{ month: score.month, score: score.score }];
+    });
+    return ok({
+      area,
+      projects,
+      tasks: { items: openTasks, doneLast30 },
+      goals,
+      habits,
+      dreams,
+      trips,
+      people,
+      notes,
+      wheel,
+    });
+  }
+
+  #searchSpecialHits(q: string): FakeSearchHit[] {
+    const term = q.toLowerCase();
+    const hits: FakeSearchHit[] = [];
+    for (const item of this.journalDays) {
+      if (item.pageId === null) continue;
+      const page = this.#alive(item.pageId);
+      if (page === undefined || !page.title.toLowerCase().includes(term)) continue;
+      hits.push({
+        entityType: 'page',
+        entityId: page.id,
+        title: page.title,
+        snippet: '',
+        day: item.day,
+        special: 'journal',
+        lifeAreaId: null,
+        cupolaId: null,
+        updatedAt: page.updatedAt,
+      });
+    }
+    for (const item of this.weeklyReviews) {
+      if (item.status !== 'done' || item.pageId === null) continue;
+      const page = this.#alive(item.pageId);
+      if (page === undefined || !page.title.toLowerCase().includes(term)) continue;
+      hits.push({
+        entityType: 'page',
+        entityId: page.id,
+        title: page.title,
+        snippet: '',
+        day: item.weekStart,
+        special: 'review',
+        lifeAreaId: null,
+        cupolaId: null,
+        updatedAt: page.updatedAt,
+      });
+    }
+    return hits;
+  }
+
+  #weatherPayload(city: WeatherPlace, fetchedAt: number, stale: boolean): Weather {
+    const condition = 'partly_cloudy' as const;
+    const today = dayOf(fetchedAt);
+    return {
+      city,
+      current: { temperatureC: 24.5, condition },
+      days: Array.from({ length: 4 }, (_, index) => ({
+        day: shiftDay(today, index),
+        condition,
+        minC: 18 + index,
+        maxC: 26 + index,
+      })),
+      stale,
+      fetchedAt,
+    };
+  }
+
+  #weatherSearchPlaces(q: string): WeatherPlace[] {
+    const term = q.trim();
+    const key = term.toLowerCase();
+    if (key.startsWith('lisboa')) {
+      return [
+        {
+          name: 'Lisboa',
+          admin: 'Lisboa',
+          country: 'Portugal',
+          latitude: 38.72,
+          longitude: -9.14,
+          timeZone: 'Europe/Lisbon',
+        },
+      ];
+    }
+    const name = term.replace(/(^|\s)\p{L}/gu, (match) => match.toUpperCase());
+    return [
+      {
+        name,
+        admin: null,
+        country: 'Brasil',
+        latitude: -23.55,
+        longitude: -46.63,
+        timeZone: 'America/Sao_Paulo',
+      },
+    ];
+  }
+
+  #yearSummary(year: number): Reply {
+    const currentYear = Number(dayOf(this.now).slice(0, 4));
+    if (year < 2000 || year > currentYear) {
+      return fail(400, 'validation_error', 'Ano fora do intervalo.');
+    }
+    const from = `${String(year)}-01-01`;
+    const to = year < currentYear ? `${String(year)}-12-31` : dayOf(this.now);
+    const startInstant = instantOfDay(from) ?? 0;
+    const endInstant = (instantOfDay(to) ?? 0) + DAY_MS;
+    const inInstant = (value: number): boolean => value >= startInstant && value < endInstant;
+    const areas = this.lifeAreas.map((area) => {
+      const tasksDone = this.tasks.filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.status === 'done' &&
+          item.lifeAreaId === area.id &&
+          item.completedAt !== null &&
+          inInstant(item.completedAt),
+      ).length;
+      const goalsDone = this.goals.filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.lifeAreaId === area.id &&
+          item.completedAt !== null &&
+          inInstant(item.completedAt),
+      ).length;
+      const habitDays = this.habits
+        .filter((item) => item.deletedAt === null && item.lifeAreaId === area.id)
+        .reduce(
+          (sum, habit) =>
+            sum +
+            this.habitLogs.filter(
+              (log) =>
+                log.habitId === habit.id &&
+                log.day >= from &&
+                log.day <= to &&
+                this.#habitDone(habit, log.value),
+            ).length,
+          0,
+        );
+      const dreamsRealized = this.dreams.filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.lifeAreaId === area.id &&
+          item.realizedDay !== null &&
+          item.realizedDay >= from &&
+          item.realizedDay <= to,
+      ).length;
+      const tripsDone = this.travelTrips.filter((item) => {
+        if (item.deletedAt !== null || item.lifeAreaId !== area.id) return false;
+        const range = this.#travelRange(item);
+        return range !== null && range.endDay >= from && range.endDay <= to;
+      }).length;
+      const projectIds = new Set(
+        this.projectAreas
+          .filter((item) => item.userId === FAKE_USER_ID && item.lifeAreaId === area.id)
+          .map((item) => item.projectId),
+      );
+      const projectsClosed = this.projects.filter(
+        (item) =>
+          item.deletedAt === null &&
+          projectIds.has(item.id) &&
+          item.closedAt !== null &&
+          inInstant(item.closedAt),
+      ).length;
+      const scores = this.lifeWheelScores.filter(
+        (item) => item.lifeAreaId === area.id && item.month.startsWith(String(year)),
+      );
+      const wheelAverage =
+        scores.length === 0
+          ? null
+          : Math.round((scores.reduce((sum, item) => sum + item.score, 0) / scores.length) * 10) /
+            10;
+      return {
+        lifeAreaId: area.id,
+        lifeAreaName: area.name,
+        tasksDone,
+        goalsDone,
+        habitDays,
+        dreamsRealized,
+        tripsDone,
+        projectsClosed,
+        wheelAverage,
+      };
+    });
+    const dreams = this.dreams
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.realizedDay !== null &&
+          item.realizedDay >= from &&
+          item.realizedDay <= to,
+      )
+      .sort((a, b) => (a.realizedDay ?? '').localeCompare(b.realizedDay ?? ''))
+      .map((item) => ({
+        id: item.id,
+        title: item.title,
+        day: item.realizedDay ?? from,
+        imageFileId: item.imageFileId,
+      }));
+    const trips = this.travelTrips
+      .flatMap((item) => {
+        if (item.deletedAt !== null) return [];
+        const range = this.#travelRange(item);
+        if (range === null || range.endDay < from || range.endDay > to) return [];
+        return [
+          {
+            id: item.id,
+            name: item.name,
+            startDay: range.startDay,
+            endDay: range.endDay,
+            coverFileId: item.coverFileId,
+          },
+        ];
+      })
+      .sort((a, b) => a.endDay.localeCompare(b.endDay));
+    const goals = this.goals
+      .filter(
+        (item) =>
+          item.deletedAt === null && item.completedAt !== null && inInstant(item.completedAt),
+      )
+      .sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0))
+      .map((item) => ({
+        id: item.id,
+        title: item.title,
+        day: dayOf(item.completedAt ?? this.now),
+      }));
+    const habitStreaks = this.habits
+      .filter((item) => item.deletedAt === null)
+      .flatMap((habit) => {
+        let best = 0;
+        let run = 0;
+        let cursor = from > habit.startDay ? from : habit.startDay;
+        while (cursor <= to) {
+          if (this.#habitScheduled(habit, cursor)) {
+            if (this.#habitDone(habit, this.#habitValue(habit.id, cursor))) {
+              run += 1;
+              best = Math.max(best, run);
+            } else {
+              run = 0;
+            }
+          }
+          cursor = shiftDay(cursor, 1);
+        }
+        return best === 0 ? [] : [{ habitId: habit.id, title: habit.title, days: best }];
+      })
+      .sort((a, b) => b.days - a.days || a.title.localeCompare(b.title, 'pt-BR'))
+      .slice(0, 3);
+    let incomeCents = 0;
+    let expenseCents = 0;
+    const categoryTotals = new Map<string | null, number>();
+    for (const item of this.financeTransactions) {
+      if (item.deletedAt !== null || item.status !== 'cleared') continue;
+      if (item.day < from || item.day > to) continue;
+      if (item.kind === 'income') incomeCents += item.amountCents;
+      else if (item.kind === 'expense') {
+        expenseCents += item.amountCents;
+        categoryTotals.set(
+          item.categoryId,
+          (categoryTotals.get(item.categoryId) ?? 0) + item.amountCents,
+        );
+      }
+    }
+    const topCategories = [...categoryTotals.entries()]
+      .map(([categoryId, amountCents]) => ({
+        categoryId,
+        name:
+          categoryId === null
+            ? 'Sem categoria'
+            : (this.financeCategories.find((item) => item.id === categoryId)?.name ??
+              'Sem categoria'),
+        amountCents,
+      }))
+      .sort((a, b) => b.amountCents - a.amountCents || a.name.localeCompare(b.name, 'pt-BR'))
+      .slice(0, 3);
+    const monthly = Array.from({ length: 12 }, (_, index) => {
+      const month = `${String(year)}-${String(index + 1).padStart(2, '0')}`;
+      const moods = this.journalDays
+        .filter((item) => item.day.startsWith(month) && item.mood !== null)
+        .map((item) => item.mood ?? 0);
+      return moods.length === 0
+        ? null
+        : Math.round((moods.reduce((sum, value) => sum + value, 0) / moods.length) * 10) / 10;
+    });
+    const yearJournal = this.journalDays.filter((item) => item.day >= from && item.day <= to);
+    const distribution = [1, 2, 3, 4, 5].map((mood) => ({
+      mood,
+      count: yearJournal.filter((item) => item.mood === mood).length,
+    }));
+    const reviewPageIds = new Set(
+      this.weeklyReviews.flatMap((item) => (item.pageId === null ? [] : [item.pageId])),
+    );
+    const journalPageIds = new Set(
+      this.journalDays.flatMap((item) => (item.pageId === null ? [] : [item.pageId])),
+    );
+    const motherIds = new Set(this.specialPages.map((item) => item.pageId));
+    const written = this.pages.filter(
+      (item) =>
+        item.deletedAt === null &&
+        inInstant(item.createdAt) &&
+        !reviewPageIds.has(item.id) &&
+        !journalPageIds.has(item.id) &&
+        !motherIds.has(item.id),
+    ).length;
+    const reviews = this.weeklyReviews.filter(
+      (item) => item.status === 'done' && item.weekStart >= from && item.weekStart <= to,
+    ).length;
+    const highlights = [
+      ...this.weeklyReviews.flatMap((item) =>
+        item.status === 'done' &&
+        item.highlight !== null &&
+        item.weekStart >= from &&
+        item.weekStart <= to
+          ? [{ day: item.weekStart, text: item.highlight }]
+          : [],
+      ),
+      ...yearJournal.flatMap((item) =>
+        item.starred ? [{ day: item.day, text: item.highlight ?? '' }] : [],
+      ),
+    ].sort((a, b) => a.day.localeCompare(b.day));
+    return ok({
+      year,
+      from,
+      to,
+      areas,
+      dreams,
+      trips,
+      goals,
+      habitStreaks,
+      finance: {
+        incomeCents,
+        expenseCents,
+        balanceCents: incomeCents - expenseCents,
+        topCategories,
+      },
+      mood: { monthly, distribution },
+      notes: {
+        written,
+        journalDays: yearJournal.filter((item) => item.pageId !== null).length,
+        reviews,
+      },
+      highlights,
+    });
+  }
+
+  #homeFinance(): Reply {
+    const accounts = this.financeAccounts.filter(
+      (item) => item.deletedAt === null && item.archivedAt === null,
+    );
+    if (accounts.length === 0) return { status: 204, body: null };
+    const today = dayOf(this.now);
+    const month = today.slice(0, 7);
+    const budget = this.#financeBudgetMonth(month);
+    const spentCents = this.financeTransactions
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.kind === 'expense' &&
+          item.status === 'cleared' &&
+          this.#financeBudgetMonthOf(item) === month,
+      )
+      .reduce((sum, item) => sum + item.amountCents, 0);
+    const categories = [...budget.items]
+      .filter((item) => item.budgetCents > 0)
+      .sort(
+        (a, b) => b.percent - a.percent || a.categoryName.localeCompare(b.categoryName, 'pt-BR'),
+      )
+      .slice(0, 3);
+    const upcoming = this.#financeUpcomingBills(today, shiftDay(today, 7))
+      .filter((item) => item.kind === 'expense')
+      .slice(0, 3);
+    return ok({
+      month,
+      spentCents,
+      budgetCents: budget.totalBudgetCents,
+      categories,
+      upcoming,
+    });
+  }
+
+  #weekStartOf(day: string): string {
+    return shiftDay(day, -((weekdayOf(day) + 6) % 7));
+  }
+
+  #isMonday(day: string): boolean {
+    return instantOfDay(day) !== null && weekdayOf(day) === 1;
+  }
+
+  #journalRecord(day: string): FakeJournalDayRecord | undefined {
+    return this.journalDays.find((item) => item.day === day);
+  }
+
+  #journalOutput(
+    day: string,
+    record?: FakeJournalDayRecord,
+  ): {
+    day: string;
+    pageId: string | null;
+    mood: number | null;
+    starred: boolean;
+    highlight: string | null;
+  } {
+    return {
+      day,
+      pageId: record?.pageId ?? null,
+      mood: record?.mood ?? null,
+      starred: record?.starred ?? false,
+      highlight: record?.highlight ?? null,
+    };
+  }
+
+  #ensureJournalRecord(day: string): FakeJournalDayRecord {
+    const existing = this.#journalRecord(day);
+    if (existing !== undefined) return existing;
+    const record: FakeJournalDayRecord = {
+      id: this.id(),
+      day,
+      pageId: null,
+      mood: null,
+      starred: false,
+      highlight: null,
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.journalDays.push(record);
+    return record;
+  }
+
+  #specialPage(kind: 'journal' | 'reviews'): FakePageRecord | undefined {
+    const mapping = this.specialPages.find((item) => item.kind === kind);
+    return mapping === undefined ? undefined : this.#alive(mapping.pageId);
+  }
+
+  #ensureSpecialPage(kind: 'journal' | 'reviews', title: string): FakePageRecord {
+    const existing = this.#specialPage(kind);
+    if (existing !== undefined) return existing;
+    const created = this.addPage(title);
+    const record = this.#record(created.id);
+    if (record === undefined) throw new Error('Página-mãe não criada no fake.');
+    const mapping = this.specialPages.find((item) => item.kind === kind);
+    if (mapping === undefined) this.specialPages.push({ kind, pageId: record.id });
+    else mapping.pageId = record.id;
+    return record;
+  }
+
+  #longDay(day: string): string {
+    const [year, month, date] = day.split('-');
+    const index = Number(month) - 1;
+    return `${Number(date)} de ${MONTH_NAMES[index] ?? ''} de ${year ?? ''}`;
+  }
+
+  #shortDay(day: string): string {
+    const [, month, date] = day.split('-');
+    const index = Number(month) - 1;
+    return `${Number(date)} de ${SHORT_MONTH_NAMES[index] ?? ''}`;
+  }
+
+  #homeGoals(): Reply {
+    const items = this.goals
+      .filter(
+        (item) => item.deletedAt === null && item.completedAt === null && item.archivedAt === null,
+      )
+      .sort((a, b) => {
+        if (a.dueDay === null && b.dueDay === null) return b.updatedAt - a.updatedAt;
+        if (a.dueDay === null) return 1;
+        if (b.dueDay === null) return -1;
+        return a.dueDay.localeCompare(b.dueDay) || b.updatedAt - a.updatedAt;
+      })
+      .slice(0, 3)
+      .map((item) => this.#goalSummary(item));
+    return ok({ items });
   }
 
   #financeUpcomingBills(fromDay: string, toDay: string): FinanceOverview['upcomingBills'] {
@@ -8251,6 +9293,9 @@ export class FakeApi {
           title: trip.name,
           snippet: stops.map((stop) => stop.city).join(' · '),
           day: this.#travelRange(trip)?.startDay ?? null,
+          lifeAreaId: trip.lifeAreaId,
+          cupolaId: trip.cupolaId,
+          updatedAt: trip.updatedAt,
         });
       }
     }
@@ -9233,6 +10278,9 @@ export class FakeApi {
           title: dream.title,
           snippet: dream.phrase ?? '',
           day: dream.horizonDay,
+          lifeAreaId: dream.lifeAreaId,
+          cupolaId: dream.cupolaId,
+          updatedAt: dream.updatedAt,
         });
       }
     }
@@ -9331,6 +10379,7 @@ export class FakeApi {
   }
 
   #respond(reply: Reply): Response {
+    if (reply.status === 204) return new Response(null, { status: 204 });
     return new Response(reply.raw ? reply.raw.text : JSON.stringify(reply.body), {
       status: reply.status,
       headers: {
@@ -9424,6 +10473,11 @@ export class FakeApi {
       const backup = isRecord(patch.backup) ? patch.backup : {};
       const calendar = isRecord(patch.calendar) ? patch.calendar : {};
       const dreamsPatch = isRecord(patch.dreams) ? patch.dreams : {};
+      const journalPatch = isRecord(patch.journal) ? patch.journal : {};
+      const quotesPatch = isRecord(patch.quotes) ? patch.quotes : {};
+      const weatherPatch = isRecord(patch.weather) ? patch.weather : {};
+      const reviewPatch = isRecord(patch.review) ? patch.review : {};
+      const homePatch = isRecord(patch.home) ? patch.home : undefined;
       if (typeof backup.dir === 'string' && backup.dir.startsWith('\\\\')) {
         return fail(400, 'validation_error', 'A pasta de backup precisa ser um caminho absoluto.');
       }
@@ -9440,8 +10494,323 @@ export class FakeApi {
         backup: { ...this.settings.backup, ...backup },
         calendar: { ...this.settings.calendar, ...calendar },
         dreams: { ...this.settings.dreams, ...dreamsPatch },
+        journal: { ...this.settings.journal, ...journalPatch },
+        review: { ...this.settings.review, ...reviewPatch },
+        quotes: { ...this.settings.quotes, ...quotesPatch },
+        weather: { ...this.settings.weather, ...weatherPatch },
+        home: homePatch ?? this.settings.home,
       });
       return ok(this.settings);
+    }
+
+    if (route === 'GET /reviews/pending') {
+      const weekStart = this.#pendingWeek();
+      return this.#reviewRecord(weekStart) === undefined
+        ? ok({ weekStart })
+        : { status: 204, body: null };
+    }
+
+    if (route === 'GET /reviews') {
+      const year = query.get('year') ?? '';
+      if (!/^\d{4}$/.test(year)) return fail(400, 'validation_error', 'Ano inválido.');
+      const items = this.weeklyReviews
+        .filter((item) => item.weekStart.startsWith(year))
+        .sort((a, b) => a.weekStart.localeCompare(b.weekStart))
+        .map((item) => this.#reviewOutput(item));
+      return ok({ items });
+    }
+
+    const reviewActionMatch = /^\/reviews\/([^/]+)\/(complete|skip|summary)$/.exec(path);
+    if (reviewActionMatch !== null) {
+      const weekStart = reviewActionMatch[1] ?? '';
+      const action = reviewActionMatch[2] ?? '';
+      if (!this.#isMonday(weekStart)) {
+        return fail(400, 'review_invalid_week', 'A semana começa numa segunda-feira.');
+      }
+      if (weekStart > this.#weekStartOf(dayOf(this.now))) {
+        return fail(400, 'review_future_week', 'A semana ainda não chegou.');
+      }
+      if (action === 'summary') return this.#reviewSummary(weekStart);
+      const existing = this.#reviewRecord(weekStart);
+      if (action === 'skip') {
+        const record: FakeWeeklyReviewRecord = existing ?? {
+          id: this.id(),
+          weekStart,
+          status: 'skipped',
+          pageId: null,
+          answers: {},
+          highlight: null,
+          completedAt: null,
+          revision: 0,
+        };
+        record.status = 'skipped';
+        record.pageId = null;
+        record.answers = {};
+        record.highlight = null;
+        record.completedAt = null;
+        record.revision += 1;
+        if (existing === undefined) this.weeklyReviews.push(record);
+        this.log('update', 'review_skip', record.id, 'Revisão pulada');
+        return ok(this.#reviewOutput(record));
+      }
+      const parsed = reviewCompleteInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Revisão inválida.');
+      const record: FakeWeeklyReviewRecord = existing ?? {
+        id: this.id(),
+        weekStart,
+        status: 'done',
+        pageId: null,
+        answers: {},
+        highlight: null,
+        completedAt: null,
+        revision: 0,
+      };
+      const limit = this.#applyReviewFocus(weekStart, [
+        ...parsed.data.keepFocus,
+        ...parsed.data.newFocus,
+      ]);
+      if (limit !== null) return limit;
+      const answers: Record<string, string> = {};
+      for (const [id, answer] of Object.entries(parsed.data.answers)) {
+        answers[id] = answer;
+      }
+      record.status = 'done';
+      record.answers = answers;
+      const highlightAnswer = answers['highlight'];
+      record.highlight =
+        highlightAnswer === undefined || highlightAnswer.trim() === '' ? null : highlightAnswer;
+      record.completedAt = this.now;
+      record.revision += 1;
+      if (existing === undefined) this.weeklyReviews.push(record);
+      this.#upsertReviewNote(record);
+      this.log('update', 'review_complete', record.id, 'Revisão concluída');
+      return ok(this.#reviewOutput(record));
+    }
+
+    const reviewMatch = /^\/reviews\/([^/]+)$/.exec(path);
+    if (reviewMatch !== null && method === 'GET') {
+      const weekStart = reviewMatch[1] ?? '';
+      if (!this.#isMonday(weekStart)) {
+        return fail(400, 'review_invalid_week', 'A semana começa numa segunda-feira.');
+      }
+      if (weekStart > this.#weekStartOf(dayOf(this.now))) {
+        return fail(400, 'review_future_week', 'A semana ainda não chegou.');
+      }
+      const record = this.#reviewRecord(weekStart);
+      if (record === undefined) return fail(404, 'not_found', 'Revisão não encontrada.');
+      return ok(this.#reviewOutput(record));
+    }
+
+    const areaPanelMatch = /^\/life-areas\/([^/]+)\/panel$/.exec(path);
+    if (areaPanelMatch !== null && method === 'GET') {
+      return this.#lifeAreaPanel(areaPanelMatch[1] ?? '');
+    }
+
+    const yearMatch = /^\/year\/(\d{4})$/.exec(path);
+    if (yearMatch !== null && method === 'GET') {
+      return this.#yearSummary(Number(yearMatch[1]));
+    }
+
+    if (route === 'GET /weather/places') {
+      const q = (query.get('q') ?? '').trim();
+      if (q.length < 2 || q.length > 80) {
+        return fail(400, 'validation_error', 'Busque com 2 a 80 caracteres.');
+      }
+      if (!this.settings.online.enabled) {
+        return fail(503, 'online_disabled', 'Os recursos online estão desligados.');
+      }
+      return ok({ items: this.#weatherSearchPlaces(q) });
+    }
+
+    if (route === 'GET /weather') {
+      const city = this.settings.weather.city;
+      if (city === null) return { status: 204, body: null };
+      const latitude = Math.round(city.latitude * 100);
+      const longitude = Math.round(city.longitude * 100);
+      const cache = this.weatherCache;
+      const matches =
+        cache !== null && cache.latitude === latitude && cache.longitude === longitude;
+      if (!this.settings.online.enabled) {
+        if (!matches) return { status: 204, body: null };
+        return ok(this.#weatherPayload(city, cache.fetchedAt, true));
+      }
+      const oneHour = 60 * 60 * 1_000;
+      if (matches && this.now - cache.fetchedAt < oneHour) {
+        return ok(this.#weatherPayload(city, cache.fetchedAt, false));
+      }
+      this.weatherCache = { latitude, longitude, city, fetchedAt: this.now };
+      return ok(this.#weatherPayload(city, this.now, false));
+    }
+
+    if (route === 'GET /quotes') {
+      const items = this.quotes
+        .filter((item) => item.deletedAt === null)
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+        .map((item) => ({
+          id: item.id,
+          text: item.text,
+          author: item.author,
+          position: item.position,
+        }));
+      return ok({ items });
+    }
+
+    if (route === 'POST /quotes') {
+      const parsed = quoteCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Frase inválida.');
+      const alive = this.quotes.filter((item) => item.deletedAt === null);
+      if (alive.length >= LIMITS.quotes) {
+        return fail(400, 'validation_error', 'Teto de frases atingido.');
+      }
+      const record: FakeQuoteRecord = {
+        id: this.id(),
+        text: parsed.data.text,
+        author: parsed.data.author ?? null,
+        position: alive.length,
+        deletedAt: null,
+      };
+      this.quotes.push(record);
+      return ok(
+        {
+          id: record.id,
+          text: record.text,
+          author: record.author,
+          position: record.position,
+        },
+        201,
+      );
+    }
+
+    if (route === 'PUT /quotes/order') {
+      const parsed = quoteOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de frases inválida.');
+      const alive = this.quotes.filter((item) => item.deletedAt === null);
+      if (
+        parsed.data.ids.length !== alive.length ||
+        alive.some((item) => !parsed.data.ids.includes(item.id))
+      ) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todas as frases.');
+      }
+      for (const [position, id] of parsed.data.ids.entries()) {
+        const record = alive.find((item) => item.id === id);
+        if (record !== undefined) record.position = position;
+      }
+      return ok({
+        items: [...alive]
+          .sort((a, b) => a.position - b.position)
+          .map((item) => ({
+            id: item.id,
+            text: item.text,
+            author: item.author,
+            position: item.position,
+          })),
+      });
+    }
+
+    if (route === 'GET /quotes/today') {
+      const own = this.quotes
+        .filter((item) => item.deletedAt === null)
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+        .map((item) => ({
+          id: item.id,
+          text: item.text,
+          author: item.author,
+          position: item.position,
+        }));
+      const source = this.settings.quotes.builtIn ? [...own, ...FAKE_BUILTIN_QUOTES] : own;
+      if (source.length === 0) return { status: 204, body: null };
+      const index = quoteHash(`${FAKE_USER_ID}:${dayOf(this.now)}`) % source.length;
+      return ok(source[index]);
+    }
+
+    const quoteMatch = /^\/quotes\/([^/]+)$/.exec(path);
+    if (quoteMatch !== null) {
+      const id = quoteMatch[1] ?? '';
+      const record = this.quotes.find((item) => item.id === id && item.deletedAt === null);
+      if (!record) return fail(404, 'not_found', 'Frase não encontrada.');
+      if (method === 'PATCH') {
+        const parsed = quoteUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Frase inválida.');
+        if (parsed.data.text !== undefined) record.text = parsed.data.text;
+        if (parsed.data.author !== undefined) record.author = parsed.data.author;
+        return ok({
+          id: record.id,
+          text: record.text,
+          author: record.author,
+          position: record.position,
+        });
+      }
+      if (method === 'DELETE') {
+        record.deletedAt = this.now;
+        return ok({ ok: true });
+      }
+    }
+
+    if (route === 'GET /home/finance') return this.#homeFinance();
+    if (route === 'GET /home/goals') return this.#homeGoals();
+
+    if (route === 'GET /journal') {
+      const month = query.get('month') ?? '';
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+        return fail(400, 'validation_error', 'Mês inválido.');
+      }
+      const items = this.journalDays
+        .filter((item) => item.day.startsWith(month))
+        .sort((a, b) => a.day.localeCompare(b.day))
+        .map((item) => this.#journalOutput(item.day, item));
+      return ok({ items });
+    }
+
+    const journalOpenMatch = /^\/journal\/([^/]+)\/open$/.exec(path);
+    if (journalOpenMatch !== null && method === 'POST') {
+      const day = journalOpenMatch[1] ?? '';
+      if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Data inválida.');
+      if (day > dayOf(this.now)) {
+        return fail(400, 'journal_future_day', 'O diário do futuro ainda não existe.');
+      }
+      const collection = this.#ensureSpecialPage('journal', 'Diário');
+      const record = this.#ensureJournalRecord(day);
+      const linked = record.pageId === null ? undefined : this.#alive(record.pageId);
+      if (linked !== undefined) return ok({ pageId: linked.id, day });
+      const created = this.addPage(`Diário: ${this.#longDay(day)}`, {
+        parentId: collection.id,
+      });
+      record.pageId = created.id;
+      record.updatedAt = this.now;
+      this.log('create', 'journal_open', created.id, 'Diário aberto');
+      return ok({ pageId: created.id, day }, 201);
+    }
+
+    const journalSummaryMatch = /^\/journal\/([^/]+)\/summary$/.exec(path);
+    if (journalSummaryMatch !== null && method === 'GET') {
+      const day = journalSummaryMatch[1] ?? '';
+      if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Data inválida.');
+      return this.#journalSummary(day);
+    }
+
+    const journalDayMatch = /^\/journal\/([^/]+)$/.exec(path);
+    if (journalDayMatch !== null) {
+      const day = journalDayMatch[1] ?? '';
+      if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Data inválida.');
+      if (method === 'GET') {
+        return ok(this.#journalOutput(day, this.#journalRecord(day)));
+      }
+      if (method === 'PUT') {
+        const parsed = journalDayUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Diário inválido.');
+        if (day > dayOf(this.now)) {
+          return fail(400, 'journal_future_day', 'O diário do futuro ainda não existe.');
+        }
+        const record = this.#ensureJournalRecord(day);
+        if (parsed.data.mood !== undefined) record.mood = parsed.data.mood;
+        if (parsed.data.starred !== undefined) record.starred = parsed.data.starred;
+        if (parsed.data.highlight !== undefined) record.highlight = parsed.data.highlight;
+        record.updatedAt = this.now;
+        if (parsed.data.starred === true || parsed.data.highlight !== undefined) {
+          this.log('update', 'journal_star', record.id, 'Destaque do dia');
+        }
+        return ok(this.#journalOutput(day, record));
+      }
     }
 
     if (route === 'GET /reminders') {
@@ -10268,6 +11637,19 @@ export class FakeApi {
       if (method === 'GET') return ok(this.#detail(record));
       if (method === 'PATCH') {
         if (!isRecord(body)) return fail(400, 'validation_error', 'Corpo inválido.');
+        const cupolaValue = body['cupolaId'];
+        if (cupolaValue !== undefined) {
+          if (cupolaValue !== null && typeof cupolaValue !== 'string') {
+            return fail(400, 'validation_error', 'Cúpula inválida.');
+          }
+          const mother = this.specialPages.find((item) => item.pageId === record.id);
+          const journalLinked = this.journalDays.some((item) => item.pageId === record.id);
+          const reviewLinked = this.weeklyReviews.some((item) => item.pageId === record.id);
+          if (mother !== undefined || journalLinked || reviewLinked) {
+            return fail(400, 'special_page_personal', 'Diário e revisões são sempre pessoais.');
+          }
+          record.cupolaId = cupolaValue;
+        }
         if (typeof body['title'] === 'string') {
           record.title = body['title'];
           this.#resolvePendingLinks(noteTitleKey(record.title), record.id);
@@ -11658,14 +13040,89 @@ export class FakeApi {
     }
 
     if (route === 'GET /search') {
-      const q = (query.get('q') ?? '').toLowerCase();
-      return ok({
-        items: [
-          ...this.searchHits.filter((hit) => hit.title.toLowerCase().includes(q)),
-          ...this.#travelSearchHits(query.get('q') ?? ''),
-          ...this.#dreamSearchHits(query.get('q') ?? ''),
-        ],
+      const parsed = searchQuerySchema.safeParse({
+        q: query.get('q') ?? '',
+        ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
+        ...(query.get('entityTypes') === null
+          ? {}
+          : { entityTypes: query.get('entityTypes') ?? '' }),
+        ...(query.get('lifeAreaId') === null ? {} : { lifeAreaId: query.get('lifeAreaId') ?? '' }),
+        ...(query.get('from') === null ? {} : { from: query.get('from') ?? '' }),
+        ...(query.get('to') === null ? {} : { to: query.get('to') ?? '' }),
+        ...(query.get('scope') === null ? {} : { scope: query.get('scope') ?? '' }),
       });
+      if (!parsed.success) return fail(400, 'validation_error', 'Busca inválida.');
+      const term = parsed.data.q.toLowerCase();
+      const entityTypes = parsed.data.entityTypes;
+      const scope = parsed.data.scope;
+      const fromDay = parsed.data.from;
+      const toDay = parsed.data.to;
+      const areaId = parsed.data.lifeAreaId;
+      const matches = (item: FakeSearchHit): boolean => {
+        if (entityTypes !== undefined && !entityTypes.includes(item.entityType)) return false;
+        if (areaId !== undefined && item.lifeAreaId !== areaId) return false;
+        const day = dayOf(item.updatedAt ?? this.now);
+        if (fromDay !== undefined && day < fromDay) return false;
+        if (toDay !== undefined && day > toDay) return false;
+        const cupolaId = item.cupolaId ?? null;
+        if (scope === 'personal') return cupolaId === null;
+        if (scope !== undefined && scope !== 'all') return cupolaId === scope;
+        return true;
+      };
+      const items = [
+        ...this.searchHits.filter(
+          (item) => item.title.toLowerCase().includes(term) && matches(item),
+        ),
+        ...this.#travelSearchHits(parsed.data.q).filter(matches),
+        ...this.#dreamSearchHits(parsed.data.q).filter(matches),
+        ...this.#searchSpecialHits(parsed.data.q).filter(matches),
+      ].slice(0, parsed.data.limit);
+      return ok({ items });
+    }
+
+    if (route === 'GET /search/recents') {
+      const items = [...this.searchRecents]
+        .sort((a, b) => b.usedAt - a.usedAt)
+        .slice(0, LIMITS.searchRecents)
+        .map((item) => ({ id: item.id, query: item.query, usedAt: item.usedAt }));
+      return ok({ items });
+    }
+
+    if (route === 'POST /search/recents') {
+      const parsed = searchRecentCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Busca inválida.');
+      const queryKey = searchKeyOf(parsed.data.query);
+      const usedAt = this.now + this.#recentTick;
+      this.#recentTick += 1;
+      const existing = this.searchRecents.find((item) => item.queryKey === queryKey);
+      let recent: FakeSearchRecentRecord;
+      if (existing === undefined) {
+        recent = { id: this.id(), query: parsed.data.query, queryKey, usedAt };
+        this.searchRecents.push(recent);
+      } else {
+        existing.query = parsed.data.query;
+        existing.usedAt = usedAt;
+        recent = existing;
+      }
+      this.searchRecents = [...this.searchRecents]
+        .sort((a, b) => b.usedAt - a.usedAt)
+        .slice(0, LIMITS.searchRecents);
+      return ok({ id: recent.id, query: recent.query, usedAt: recent.usedAt });
+    }
+
+    if (route === 'DELETE /search/recents') {
+      this.searchRecents = [];
+      return ok({ ok: true });
+    }
+
+    const recentMatch = /^\/search\/recents\/([^/]+)$/.exec(path);
+    if (recentMatch !== null && method === 'DELETE') {
+      const id = recentMatch[1] ?? '';
+      if (!this.searchRecents.some((item) => item.id === id)) {
+        return fail(404, 'not_found', 'Busca recente não encontrada.');
+      }
+      this.searchRecents = this.searchRecents.filter((item) => item.id !== id);
+      return ok({ ok: true });
     }
 
     if (route === 'GET /backups') return ok({ items: this.backups });
@@ -12967,6 +14424,49 @@ export class FakeApi {
       this.events.push(record);
       this.log('create', 'event', record.id, 'Bloco de tempo criado');
       return ok(this.#eventDetail(record), 201);
+    }
+
+    if (route === 'GET /tasks/focus') {
+      const weekStart = query.get('weekStart') ?? this.#weekStartOf(dayOf(this.now));
+      if (!this.#isMonday(weekStart)) {
+        return fail(400, 'validation_error', 'A semana começa numa segunda-feira.');
+      }
+      const items = this.#focusItems(weekStart);
+      return ok({ items, count: items.length });
+    }
+
+    const taskFocusMatch = /^\/tasks\/([^/]+)\/focus$/.exec(path);
+    if (taskFocusMatch !== null) {
+      const task = this.#aliveTask(taskFocusMatch[1] ?? '');
+      if (!task) return fail(404, 'not_found', 'Tarefa não encontrada.');
+      if (method === 'PUT') {
+        const parsed = focusMarkInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Foco inválido.');
+        if (task.status !== 'open') {
+          return fail(400, 'focus_task_closed', 'Só uma tarefa aberta entra no foco.');
+        }
+        const weekStart = parsed.data.weekStart;
+        const existing = this.taskFocus.filter((item) => item.weekStart === weekStart);
+        if (!existing.some((item) => item.taskId === task.id)) {
+          if (existing.length >= LIMITS.focusPerWeek) {
+            return fail(400, 'focus_limit', 'O foco da semana chegou ao limite.');
+          }
+          this.taskFocus.push({ id: this.id(), taskId: task.id, weekStart });
+          this.log('create', 'task_focus', task.id, 'Tarefa em foco');
+        }
+        return ok({ ok: true });
+      }
+      if (method === 'DELETE') {
+        const weekStart = query.get('weekStart') ?? '';
+        if (!this.#isMonday(weekStart)) {
+          return fail(400, 'validation_error', 'A semana começa numa segunda-feira.');
+        }
+        this.taskFocus = this.taskFocus.filter(
+          (item) => !(item.taskId === task.id && item.weekStart === weekStart),
+        );
+        this.log('delete', 'task_unfocus', task.id, 'Foco solto');
+        return ok({ ok: true });
+      }
     }
 
     const taskActionMatch = /^\/tasks\/([^/]+)\/(complete|reopen|move|page)$/.exec(path);

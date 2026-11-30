@@ -15,6 +15,7 @@ import {
   reminderSchema,
   searchResultSchema,
   sessionInfoSchema,
+  settingsPatchSchema,
   settingsSchema,
   statusSchema,
   tagListSchema,
@@ -87,7 +88,7 @@ export const patchSettings = (patch: SettingsPatch) =>
   apiRequest({
     method: 'PATCH',
     path: '/settings',
-    body: patch,
+    body: settingsPatchSchema.parse(patch),
     schema: settingsSchema,
     silent: patch.password !== undefined,
   });

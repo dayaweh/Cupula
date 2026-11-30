@@ -104,6 +104,20 @@ describe('cliente da API', () => {
     expect(error.retryAfterMs).toBe(30_000);
   });
 
+  it('204 com emptyAsNull devolve null sem exigir corpo', async () => {
+    stubFetch(() => new Response(null, { status: 204 }));
+    await expect(
+      apiRequest({ path: '/weather', schema: okSchema, emptyAsNull: true }),
+    ).resolves.toBeNull();
+  });
+
+  it('204 sem emptyAsNull continua sendo resposta inválida', async () => {
+    stubFetch(() => new Response(null, { status: 204 }));
+    const error = await failureOf(apiRequest({ path: '/weather', schema: okSchema }));
+    expect(error.code).toBe('invalid_response');
+    expect(error.status).toBe(204);
+  });
+
   it('resposta 200 fora do schema vira erro de resposta inválida', async () => {
     stubFetch(() => json({ id: 'não é um id', name: 3 }));
     const error = await failureOf(apiRequest({ path: '/tags/1', schema: tagSchema }));
