@@ -6,6 +6,8 @@ export const EXTERNAL_HOSTS = {
   frankfurter: 'api.frankfurter.app',
   nominatim: 'nominatim.openstreetmap.org',
   openfreemap: 'tiles.openfreemap.org',
+  openmeteo: 'api.open-meteo.com',
+  openmeteoGeo: 'geocoding-api.open-meteo.com',
   openverse: 'api.openverse.org',
 } as const;
 

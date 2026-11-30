@@ -1,7 +1,12 @@
 import path from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
-import { DEFAULT_SETTINGS, settingsSchema } from '@cupula/contracts';
-import type { CalendarSettings, Settings, SettingsPatch } from '@cupula/contracts';
+import {
+  DEFAULT_SETTINGS,
+  normalizeHomeCards,
+  reviewQuestionsSchema,
+  settingsSchema,
+} from '@cupula/contracts';
+import type { CalendarSettings, ReviewQuestion, Settings, SettingsPatch } from '@cupula/contracts';
 import { calendars, jobs, notDeleted, scoped, settings, touch, users } from '@cupula/db';
 import type { CupulaDatabase, JsonObject, JsonValue } from '@cupula/db';
 import { DEFAULT_TIME_ZONE, assertSupportedTimeZone } from '../calendar-time.ts';
@@ -26,6 +31,11 @@ const KEYS = [
   'calendar',
   'online',
   'dreams',
+  'home',
+  'journal',
+  'review',
+  'quotes',
+  'weather',
 ] as const;
 type SettingKey = (typeof KEYS)[number];
 
@@ -118,6 +128,14 @@ function storedCalendar(calendar: CalendarSettings): JsonObject {
   };
 }
 
+function parseReviewQuestions(questions: readonly ReviewQuestion[]): readonly ReviewQuestion[] {
+  const parsed = reviewQuestionsSchema.safeParse(questions);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Perguntas inválidas.');
+  }
+  return parsed.data;
+}
+
 export interface SettingsPatchOptions {
   readonly reauthenticated?: boolean;
 }
@@ -167,6 +185,11 @@ export function createSettingsService(core: Core): SettingsService {
       calendar: calendarPatch,
       online: onlinePatch,
       dreams: dreamsPatch,
+      home: homePatch,
+      journal: journalPatch,
+      review: reviewPatch,
+      quotes: quotesPatch,
+      weather: weatherPatch,
       ...simple
     } = input;
     const next: Settings = { ...current };
@@ -179,6 +202,40 @@ export function createSettingsService(core: Core): SettingsService {
     }
     if (dreamsPatch !== undefined) {
       next.dreams = { revisit: dreamsPatch.revisit ?? current.dreams.revisit };
+    }
+    if (homePatch !== undefined) {
+      next.home = { cards: normalizeHomeCards(homePatch.cards) };
+    }
+    if (journalPatch !== undefined) {
+      next.journal = {
+        reminder: {
+          enabled: journalPatch.reminder.enabled,
+          time: journalPatch.reminder.time,
+        },
+      };
+    }
+    if (reviewPatch !== undefined) {
+      const reminder = reviewPatch.reminder;
+      const questions =
+        reviewPatch.questions === undefined
+          ? current.review.questions
+          : parseReviewQuestions(reviewPatch.questions);
+      next.review = {
+        reminder: {
+          enabled: reminder?.enabled ?? current.review.reminder.enabled,
+          weekday: reminder?.weekday ?? current.review.reminder.weekday,
+          time: reminder?.time ?? current.review.reminder.time,
+        },
+        questions,
+      };
+    }
+    if (quotesPatch !== undefined) {
+      next.quotes = { builtIn: quotesPatch.builtIn };
+    }
+    if (weatherPatch !== undefined) {
+      next.weather = {
+        city: weatherPatch.city,
+      };
     }
     if (backupPatch !== undefined) {
       next.backup = {
@@ -232,7 +289,7 @@ export function createSettingsService(core: Core): SettingsService {
         continue;
       }
       if (JSON.stringify(next[key]) !== JSON.stringify(current[key])) {
-        writeKey(ctx, key, next[key]);
+        writeKey(ctx, key, next[key] as unknown as JsonValue);
       }
     }
     if (next.backup.time !== current.backup.time) {

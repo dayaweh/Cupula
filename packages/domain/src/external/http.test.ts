@@ -139,6 +139,38 @@ describe('http externo: Openverse no mesmo molde (fase 9, 4.6)', () => {
   });
 });
 
+describe('http externo: Open-Meteo no mesmo molde (fase 10, 2.13)', () => {
+  it('os dois hosts do Open-Meteo estão na lista fixa', () => {
+    expect(EXTERNAL_HOSTS.openmeteo).toBe('api.open-meteo.com');
+    expect(EXTERNAL_HOSTS.openmeteoGeo).toBe('geocoding-api.open-meteo.com');
+  });
+
+  it('aceita a previsão no host fixo e recusa qualquer outro', async () => {
+    const { fetcher, calls } = fakeFetch(() => Response.json({ ok: true }));
+    await expect(
+      fetchJson(
+        { fetch: fetcher },
+        {
+          host: EXTERNAL_HOSTS.openmeteo,
+          path: '/v1/forecast',
+          query: { latitude: '-23.55', longitude: '-46.63' },
+          maxBytes: 1_024,
+        },
+      ),
+    ).resolves.toEqual({ ok: true });
+    expect(calls[0]?.url).toBe(
+      'https://api.open-meteo.com/v1/forecast?latitude=-23.55&longitude=-46.63',
+    );
+    await expect(
+      fetchText(
+        { fetch: fetcher },
+        { host: 'geocoding-api.open-meteo.com.evil.test' as never, path: '/x', maxBytes: 16 },
+      ),
+    ).rejects.toBeInstanceOf(DomainError);
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe('http externo: erro fechado (4.9)', () => {
   it('trata resposta não-2xx, redirect bloqueado e falha de socket como network', async () => {
     const nonOk = fakeFetch(() => new Response('erro', { status: 500 }));
