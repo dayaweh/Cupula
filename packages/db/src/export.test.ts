@@ -6,6 +6,7 @@ import {
   listTables,
   loadTable,
   settleDreamImport,
+  settleTodayImport,
   UnknownTableError,
 } from './export.ts';
 import type { DatabaseHandle } from './open.ts';
@@ -74,6 +75,7 @@ describe('exportação genérica', () => {
       'habit_logs',
       'habits',
       'jobs',
+      'journal_days',
       'life_areas',
       'life_wheel_scores',
       'links',
@@ -96,15 +98,19 @@ describe('exportação genérica', () => {
       'project_milestones',
       'project_statuses',
       'projects',
+      'quotes',
       'reminders',
       'routine_checks',
       'routine_steps',
       'routines',
+      'search_recents',
       'sessions',
       'settings',
+      'special_pages',
       'taggings',
       'tags',
       'task_completions',
+      'task_focus',
       'task_people',
       'tasks',
       'travel_budgets',
@@ -122,6 +128,7 @@ describe('exportação genérica', () => {
       'travel_stops',
       'travel_trips',
       'users',
+      'weekly_reviews',
     ]);
   });
 
@@ -1393,6 +1400,373 @@ describe('exportação genérica', () => {
 
     expect(settleDreamImport(target)).toEqual({ droppedLinks: 1 });
     expect(dumpTable(target, 'dream_links')).toEqual([]);
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('leva as seis tabelas de Início, diário e revisão e deixa o cache do clima fora', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(source, 'Diário');
+    const pageId = '018f0000-0000-7000-8000-000000000400';
+    const taskId = '018f0000-0000-7000-8000-000000000401';
+    const specialPageId = '018f0000-0000-7000-8000-000000000402';
+
+    source.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Diário', 'diario')`,
+      )
+      .run(pageId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO tasks (id, user_id, created_at, updated_at, title) VALUES (?, ?, ?, ?, 'Foco')`,
+      )
+      .run(taskId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO special_pages (id, user_id, created_at, updated_at, kind, page_id)
+         VALUES (?, ?, ?, ?, 'journal', ?)`,
+      )
+      .run(specialPageId, userId, now, now, pageId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO journal_days
+           (id, user_id, created_at, updated_at, day, page_id, mood, starred, highlight)
+         VALUES (?, ?, ?, ?, '2026-11-30', ?, 4, 1, 'Passeio no parque')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000403', userId, now, now, pageId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO weekly_reviews
+           (id, user_id, created_at, updated_at, week_start, status, page_id, answers_json,
+            highlight, completed_at, revision)
+         VALUES (?, ?, ?, ?, '2026-11-23', 'done', ?, '{"highlight":"Semana leve"}',
+                 'Semana leve', ?, 3)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000404', userId, now, now, pageId, now + 10);
+    source.sqlite
+      .prepare(
+        `INSERT INTO task_focus (id, user_id, created_at, updated_at, task_id, week_start)
+         VALUES (?, ?, ?, ?, ?, '2026-11-30')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000405', userId, now, now, taskId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO search_recents (id, user_id, created_at, updated_at, query, query_key, used_at)
+         VALUES (?, ?, ?, ?, 'Café', 'cafe', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000406', userId, now, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO quotes (id, user_id, created_at, updated_at, text, author, position)
+         VALUES (?, ?, ?, ?, 'Devagar se vai longe.', 'Provérbio', 2)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000407', userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO weather_cache
+           (id, user_id, created_at, updated_at, latitude, longitude, payload_json, fetched_at)
+         VALUES (?, ?, ?, ?, -2355000, -4663000, '{"current":{}}', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000408', userId, now, now, now);
+
+    const tables = listTables(source);
+    expect(tables).not.toContain('weather_cache');
+    expect(tables).toEqual(
+      expect.arrayContaining([
+        'special_pages',
+        'journal_days',
+        'weekly_reviews',
+        'task_focus',
+        'search_recents',
+        'quotes',
+      ]),
+    );
+    expect(source.sqlite.prepare('SELECT count(*) FROM "weather_cache"').pluck().get()).toBe(1);
+
+    const dump = new Map(tables.map((table) => [table, dumpTable(source, table)]));
+    expect(dump.get('special_pages')).toHaveLength(1);
+    expect(dump.get('journal_days')?.[0]).toMatchObject({
+      day: '2026-11-30',
+      page_id: pageId,
+      mood: 4,
+      starred: 1,
+      highlight: 'Passeio no parque',
+    });
+    expect(dump.get('weekly_reviews')?.[0]).toMatchObject({
+      week_start: '2026-11-23',
+      status: 'done',
+      page_id: pageId,
+      highlight: 'Semana leve',
+      completed_at: now + 10,
+      revision: 3,
+    });
+    expect(dump.get('task_focus')?.[0]).toMatchObject({
+      task_id: taskId,
+      week_start: '2026-11-30',
+    });
+    expect(dump.get('search_recents')?.[0]).toMatchObject({
+      query: 'Café',
+      query_key: 'cafe',
+      used_at: now,
+    });
+    expect(dump.get('quotes')?.[0]).toMatchObject({
+      text: 'Devagar se vai longe.',
+      author: 'Provérbio',
+      position: 2,
+    });
+
+    const loadAll = target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      for (const table of tables) {
+        loadTable(target, table, dump.get(table) ?? []);
+      }
+    });
+    loadAll();
+
+    for (const table of [
+      'special_pages',
+      'journal_days',
+      'weekly_reviews',
+      'task_focus',
+      'search_recents',
+      'quotes',
+    ]) {
+      expect(dumpTable(target, table), table).toEqual(dump.get(table));
+    }
+    expect(target.sqlite.prepare('SELECT count(*) FROM "weather_cache"').pluck().get()).toBe(0);
+    expect(settleTodayImport(target)).toEqual({
+      detachedJournalDays: 0,
+      detachedWeeklyReviews: 0,
+      droppedSpecialPages: 0,
+      droppedTaskFocus: 0,
+    });
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('importa exportação anterior à fase 10 sem criar dado de Início, diário ou revisão', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(source, 'Antiga do hoje');
+    source.db
+      .insert(tags)
+      .values({ userId, name: 'casa', nameKey: 'casa', createdAt: now, updatedAt: now })
+      .run();
+
+    const todayTables = [
+      'special_pages',
+      'journal_days',
+      'weekly_reviews',
+      'task_focus',
+      'search_recents',
+      'quotes',
+    ];
+    const tables = listTables(source).filter((table) => !todayTables.includes(table));
+    const dump = new Map(tables.map((table) => [table, dumpTable(source, table)]));
+
+    const loadAll = target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      for (const table of tables) {
+        loadTable(target, table, dump.get(table) ?? []);
+      }
+    });
+    loadAll();
+
+    expect(settleTodayImport(target)).toEqual({
+      detachedJournalDays: 0,
+      detachedWeeklyReviews: 0,
+      droppedSpecialPages: 0,
+      droppedTaskFocus: 0,
+    });
+    for (const table of todayTables) {
+      expect(dumpTable(target, table), table).toEqual([]);
+    }
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('settle anula o page_id do dia de diário cuja página não veio na importação', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(target, 'Dia sem página');
+    const pageId = '018f0000-0000-7000-8000-000000000500';
+    const trashedPageId = '018f0000-0000-7000-8000-000000000501';
+    const missingPageId = '018f0000-0000-7000-8000-00000000050f';
+    const insertPage = target.sqlite.prepare(
+      `INSERT INTO pages (id, user_id, created_at, updated_at, deleted_at, title, title_key)
+       VALUES (?, ?, ?, ?, ?, 'Diário', 'diario')`,
+    );
+    insertPage.run(pageId, userId, now, now, null);
+    insertPage.run(trashedPageId, userId, now, now, now + 1);
+
+    target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      const insertDay = target.sqlite.prepare(
+        `INSERT INTO journal_days (id, user_id, created_at, updated_at, day, page_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      insertDay.run('018f0000-0000-7000-8000-000000000510', userId, now, now, '2026-11-28', pageId);
+      insertDay.run(
+        '018f0000-0000-7000-8000-000000000511',
+        userId,
+        now,
+        now,
+        '2026-11-29',
+        trashedPageId,
+      );
+      insertDay.run(
+        '018f0000-0000-7000-8000-000000000512',
+        userId,
+        now,
+        now,
+        '2026-11-30',
+        missingPageId,
+      );
+
+      expect(settleTodayImport(target)).toEqual({
+        detachedJournalDays: 1,
+        detachedWeeklyReviews: 0,
+        droppedSpecialPages: 0,
+        droppedTaskFocus: 0,
+      });
+    })();
+
+    expect(dumpTable(target, 'journal_days').map((row) => [row['day'], row['page_id']])).toEqual([
+      ['2026-11-28', pageId],
+      ['2026-11-29', trashedPageId],
+      ['2026-11-30', null],
+    ]);
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('settle anula o page_id da revisão semanal cuja página não veio na importação', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(target, 'Revisão sem página');
+    const pageId = '018f0000-0000-7000-8000-000000000520';
+    const missingPageId = '018f0000-0000-7000-8000-00000000052f';
+    target.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Revisão', 'revisao')`,
+      )
+      .run(pageId, userId, now, now);
+
+    target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      const insertReview = target.sqlite.prepare(
+        `INSERT INTO weekly_reviews (id, user_id, created_at, updated_at, week_start, status, page_id)
+         VALUES (?, ?, ?, ?, ?, 'done', ?)`,
+      );
+      insertReview.run(
+        '018f0000-0000-7000-8000-000000000530',
+        userId,
+        now,
+        now,
+        '2026-11-23',
+        pageId,
+      );
+      insertReview.run(
+        '018f0000-0000-7000-8000-000000000531',
+        userId,
+        now,
+        now,
+        '2026-11-16',
+        missingPageId,
+      );
+
+      expect(settleTodayImport(target)).toEqual({
+        detachedJournalDays: 0,
+        detachedWeeklyReviews: 1,
+        droppedSpecialPages: 0,
+        droppedTaskFocus: 0,
+      });
+    })();
+
+    expect(
+      dumpTable(target, 'weekly_reviews').map((row) => [row['week_start'], row['page_id']]),
+    ).toEqual([
+      ['2026-11-23', pageId],
+      ['2026-11-16', null],
+    ]);
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('settle descarta a página-mãe cuja página não veio na importação', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(target, 'Mãe sem página');
+    const pageId = '018f0000-0000-7000-8000-000000000540';
+    const missingPageId = '018f0000-0000-7000-8000-00000000054f';
+    target.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Diário', 'diario')`,
+      )
+      .run(pageId, userId, now, now);
+
+    target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      const insertSpecial = target.sqlite.prepare(
+        `INSERT INTO special_pages (id, user_id, created_at, updated_at, kind, page_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      insertSpecial.run(
+        '018f0000-0000-7000-8000-000000000550',
+        userId,
+        now,
+        now,
+        'journal',
+        pageId,
+      );
+      insertSpecial.run(
+        '018f0000-0000-7000-8000-000000000551',
+        userId,
+        now,
+        now,
+        'reviews',
+        missingPageId,
+      );
+
+      expect(settleTodayImport(target)).toEqual({
+        detachedJournalDays: 0,
+        detachedWeeklyReviews: 0,
+        droppedSpecialPages: 1,
+        droppedTaskFocus: 0,
+      });
+    })();
+
+    expect(dumpTable(target, 'special_pages')).toEqual([
+      expect.objectContaining({ kind: 'journal', page_id: pageId }),
+    ]);
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('settle descarta o foco cuja tarefa não veio na importação', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(target, 'Foco sem tarefa');
+    const taskId = '018f0000-0000-7000-8000-000000000560';
+    const missingTaskId = '018f0000-0000-7000-8000-00000000056f';
+    target.sqlite
+      .prepare(
+        `INSERT INTO tasks (id, user_id, created_at, updated_at, title) VALUES (?, ?, ?, ?, 'Foco')`,
+      )
+      .run(taskId, userId, now, now);
+
+    target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      const insertFocus = target.sqlite.prepare(
+        `INSERT INTO task_focus (id, user_id, created_at, updated_at, task_id, week_start)
+         VALUES (?, ?, ?, ?, ?, '2026-11-30')`,
+      );
+      insertFocus.run('018f0000-0000-7000-8000-000000000570', userId, now, now, taskId);
+      insertFocus.run('018f0000-0000-7000-8000-000000000571', userId, now, now, missingTaskId);
+
+      expect(settleTodayImport(target)).toEqual({
+        detachedJournalDays: 0,
+        detachedWeeklyReviews: 0,
+        droppedSpecialPages: 0,
+        droppedTaskFocus: 1,
+      });
+    })();
+
+    expect(dumpTable(target, 'task_focus')).toEqual([
+      expect.objectContaining({ task_id: taskId, week_start: '2026-11-30' }),
+    ]);
     expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 

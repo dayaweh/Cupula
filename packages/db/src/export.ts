@@ -23,7 +23,7 @@ export class UnknownTableError extends Error {
 
 export class DreamImportError extends Error {
   constructor() {
-    super('A exportação tem um sonho inválido.');
+    super('A exportaÃƒÂ§ÃƒÂ£o tem um sonho invÃƒÂ¡lido.');
     this.name = 'DreamImportError';
   }
 }
@@ -330,6 +330,48 @@ export function settleDreamImport(handle: DatabaseHandle): { droppedLinks: numbe
   return { droppedLinks: result.changes };
 }
 
+export interface TodayImportSettlement {
+  detachedJournalDays: number;
+  detachedWeeklyReviews: number;
+  droppedSpecialPages: number;
+  droppedTaskFocus: number;
+}
+
+export function settleTodayImport(handle: DatabaseHandle): TodayImportSettlement {
+  const detachedJournalDays = handle.sqlite
+    .prepare(
+      `UPDATE "journal_days" SET "page_id" = null
+          WHERE "page_id" is not null
+            AND NOT EXISTS (SELECT 1 FROM "pages" p WHERE p."id" = "journal_days"."page_id")`,
+    )
+    .run().changes;
+  const detachedWeeklyReviews = handle.sqlite
+    .prepare(
+      `UPDATE "weekly_reviews" SET "page_id" = null
+          WHERE "page_id" is not null
+            AND NOT EXISTS (SELECT 1 FROM "pages" p WHERE p."id" = "weekly_reviews"."page_id")`,
+    )
+    .run().changes;
+  const droppedSpecialPages = handle.sqlite
+    .prepare(
+      `DELETE FROM "special_pages"
+          WHERE NOT EXISTS (SELECT 1 FROM "pages" p WHERE p."id" = "special_pages"."page_id")`,
+    )
+    .run().changes;
+  const droppedTaskFocus = handle.sqlite
+    .prepare(
+      `DELETE FROM "task_focus"
+          WHERE NOT EXISTS (SELECT 1 FROM "tasks" t WHERE t."id" = "task_focus"."task_id")`,
+    )
+    .run().changes;
+  return {
+    detachedJournalDays,
+    detachedWeeklyReviews,
+    droppedSpecialPages,
+    droppedTaskFocus,
+  };
+}
+
 function readName(row: unknown): string {
   const value: unknown = typeof row === 'object' && row !== null ? Reflect.get(row, 'name') : null;
   if (typeof value !== 'string') {
@@ -339,6 +381,7 @@ function readName(row: unknown): string {
 }
 
 const DERIVED_TABLES: ReadonlySet<string> = new Set(['search_docs']);
+const NOT_EXPORTED_TABLES: ReadonlySet<string> = new Set(['weather_cache']);
 
 export function listTables(handle: DatabaseHandle): string[] {
   return handle.sqlite
@@ -349,7 +392,10 @@ export function listTables(handle: DatabaseHandle): string[] {
     )
     .all()
     .map(readName)
-    .filter((name: string) => name !== MIGRATIONS_TABLE && !DERIVED_TABLES.has(name));
+    .filter(
+      (name: string) =>
+        name !== MIGRATIONS_TABLE && !DERIVED_TABLES.has(name) && !NOT_EXPORTED_TABLES.has(name),
+    );
 }
 
 function quoteTable(handle: DatabaseHandle, table: string): string {
@@ -378,7 +424,7 @@ function toSqlValue(cell: unknown): SqlValue {
   if (cell === null || typeof cell === 'string' || typeof cell === 'number') {
     return cell;
   }
-  throw new Error('Tipo de valor não suportado na exportação');
+  throw new Error('Tipo de valor nÃƒÂ£o suportado na exportaÃƒÂ§ÃƒÂ£o');
 }
 
 export function dumpTable(handle: DatabaseHandle, table: string): TableRow[] {

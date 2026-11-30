@@ -30,6 +30,7 @@ export {
   loadTable,
   recalculateTravelChecklistCounts,
   settleDreamImport,
+  settleTodayImport,
   UnknownTableError,
 } from './export.ts';
-export type { SqlValue, TableRow } from './export.ts';
+export type { SqlValue, TableRow, TodayImportSettlement } from './export.ts';
