@@ -2,7 +2,9 @@
 
 Atualizado em 30/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 10 (Início, busca, diário e revisão) concluída; próxima é a fase 11 (MCP e chat)
+## Estado: fase 10 (Início, busca, diário e revisão) concluída; em andamento a fase 10.5 (qualidade, vitrine e processo); depois a fase 11 (MCP e chat)
+
+A fase 10.5 tem contrato curto em `docs/contratos/fase-10.5.md`, decidido pelo dono em 01/12/2026: testes sem dependência de data e de ordem, checagens automáticas (layout, acessibilidade, mutação), finanças da Início amarradas ao relatório, pacote do front menor, demonstração pública no GitHub Pages com README em inglês e o processo registrado como skill, `docs/processo.md` e `docs/licoes.md`. A partir dela, toda fase passa por `/code-review high` em sessão separada antes do push.
 
 Contrato em `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 estão na seção 11, as escolhas do contrato na 11.28, o aceite do protótipo na 11.29 e os ajustes da construção na 11.30). As fases 0 a 9 estão fechadas abaixo; a fase 11 ainda não tem contrato: o primeiro passo é escrever `docs/contratos/fase-11.md`.
 
@@ -331,7 +333,7 @@ Contrato: `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 na 
 
 ## Próximas fases
 
-9 Quadro dos Sonhos · 10 Início, busca, diário e revisão (concluída) · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 13.5 Multiusuário e cúpulas compartilhadas · 14 Auditoria final, Tauri e documentação.
+9 Quadro dos Sonhos · 10 Início, busca, diário e revisão (concluída) · 10.5 Qualidade, vitrine e processo · 11 MCP e chat · 12 Automações e integrações (candidata a receber a importação do Notion e do Obsidian, decidido em 01/12/2026) · 13 Módulos extras e insights · 13.5 Multiusuário e cúpulas compartilhadas · 14 Auditoria final, Tauri e documentação.
 
 ## Ideias futuras
 
