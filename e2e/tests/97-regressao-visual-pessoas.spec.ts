@@ -2,9 +2,11 @@ import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { CHANGE_HEADERS, PASSWORD } from '../support.ts';
+import { BASE_URL, CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
 import { addDays, freezeClockAt, localDayInput, signIn } from './helpers.ts';
+
+process.env.CUPULA_E2E_ORIGIN = BASE_URL;
 
 const THEMES = ['light', 'dark'] as const;
 

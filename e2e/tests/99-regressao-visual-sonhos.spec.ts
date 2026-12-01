@@ -3,8 +3,10 @@ import path from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
-import { freezeClockAt, localDayInput, patchSettings, signIn } from './helpers.ts';
+import { freezeClockAt, HOME_QUOTE, localDayInput, patchSettings, signIn } from './helpers.ts';
 import { FAKE_OPENVERSE_BY } from '../../packages/domain/src/test-support/dreams-fake-openverse.ts';
+
+process.env.CUPULA_E2E_ORIGIN = 'http://cupula.localhost:4464';
 
 const THEMES = ['light', 'dark'] as const;
 
@@ -236,8 +238,19 @@ async function seedVisualData(request: APIRequestContext): Promise<void> {
     theme: 'light',
     density: 'comfortable',
     online: { enabled: true },
+    quotes: { builtIn: false },
     dreams: { revisit: 'off' },
   });
+  const quotes = await apiGet(request, '/api/v1/quotes');
+  const hasQuote = itemsOf(quotes).some(
+    (item) => isRecord(item) && item['text'] === HOME_QUOTE.text,
+  );
+  if (!hasQuote) {
+    await apiSend(request, 'POST', '/api/v1/quotes', {
+      text: HOME_QUOTE.text,
+      author: HOME_QUOTE.author,
+    });
+  }
   const areaId = await ensureNamed(request, '/api/v1/life-areas', AREA);
   const tagA = await ensureNamed(request, '/api/v1/tags', TAG_A);
   const tagB = await ensureNamed(request, '/api/v1/tags', TAG_B);
@@ -427,13 +440,11 @@ async function makeOnlyDreamEligible(request: APIRequestContext): Promise<() => 
 }
 
 test.beforeAll(async ({ request }) => {
-  if (test.info().project.name !== 'desktop') return;
   await ensureVault(request);
   await seedVisualData(request);
 });
 
 test.afterAll(async ({ request }) => {
-  if (test.info().project.name !== 'desktop') return;
   await ensureVault(request);
   await resetDreams(request);
 });
@@ -623,12 +634,6 @@ function defineShots(width: 1280 | 360): void {
 }
 
 function defineCaptures(width: 1280 | 360): void {
-  test.beforeEach(({}, testInfo) => {
-    test.skip(
-      testInfo.project.name !== 'desktop',
-      'as duas larguras são capturadas no projeto de computador, com `test.use` próprio.',
-    );
-  });
   defineShots(width);
 }
 

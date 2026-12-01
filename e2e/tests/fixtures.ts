@@ -20,6 +20,10 @@ const FIRST_ACCESS_SPEC = '01-primeiro-acesso.spec.ts';
 export const test = base.extend<HealthFixtures>({
   externalHosts: [[], { option: true }],
   page: async ({ page }, use, testInfo) => {
+    const baseURL = testInfo.project.use.baseURL;
+    if (typeof baseURL === 'string' && baseURL !== '') {
+      process.env.CUPULA_E2E_ORIGIN = baseURL;
+    }
     if (!testInfo.file.endsWith(FIRST_ACCESS_SPEC)) await ensureTestVault(page);
     await use(page);
   },

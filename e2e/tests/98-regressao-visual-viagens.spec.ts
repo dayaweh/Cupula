@@ -1,9 +1,11 @@
 ﻿import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { CHANGE_HEADERS, PASSWORD } from '../support.ts';
+import { CHANGE_HEADERS, PASSWORD, VIAGENS_VISUAL_BASE_URL } from '../support.ts';
 import { expect, test } from './fixtures.ts';
 import { freezeClockAt, localDayInput, signIn } from './helpers.ts';
+
+process.env.CUPULA_E2E_ORIGIN = VIAGENS_VISUAL_BASE_URL;
 
 const THEMES = ['light', 'dark'] as const;
 

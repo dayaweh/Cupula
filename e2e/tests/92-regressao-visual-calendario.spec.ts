@@ -8,6 +8,7 @@ import {
   isList,
   isRecord,
   patchSettings,
+  seedHomeQuote,
   signIn,
 } from './helpers.ts';
 
@@ -62,6 +63,7 @@ async function calendarNames(page: Page): Promise<string[]> {
 }
 
 async function seedVisualData(page: Page): Promise<void> {
+  await seedHomeQuote(page);
   const names = await calendarNames(page);
   if (names.includes('Trabalho')) return;
 
@@ -258,12 +260,6 @@ function defineShots(width: 1280 | 360): void {
 }
 
 function defineCaptures(width: 1280 | 360): void {
-  test.beforeEach(({}, testInfo) => {
-    test.skip(
-      testInfo.project.name !== 'desktop',
-      'as duas larguras são capturadas no projeto de computador, com `test.use` próprio.',
-    );
-  });
   defineShots(width);
 }
 

@@ -6,7 +6,14 @@ import {
   FAKE_GOOGLE_CLIENT_ID,
   FAKE_GOOGLE_CLIENT_SECRET,
 } from '../test-support/google-fake-server.ts';
-import { BASE_URL, NOTES_VISUAL_BASE_URL, NOTES_VISUAL_PORT, PORT } from './support.ts';
+import {
+  BASE_URL,
+  NOTES_VISUAL_BASE_URL,
+  NOTES_VISUAL_PORT,
+  PORT,
+  VIAGENS_VISUAL_BASE_URL,
+  VIAGENS_VISUAL_PORT,
+} from './support.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const DATA_PREFIX = 'cupula-e2e-';
@@ -32,6 +39,14 @@ const VIAGENS_VISUAL_MATCH = /98-regressao-visual-viagens\.spec\.ts/;
 
 const INTEGRACOES_VISUAL_MATCH = /93-regressao-visual-google\.spec\.ts/;
 
+const GERAL_VISUAL_MATCH = /90-regressao-visual\.spec\.ts/;
+
+const CALENDARIO_VISUAL_MATCH = /92-regressao-visual-calendario\.spec\.ts/;
+
+const METAS_VISUAL_MATCH = /94-regressao-visual-metas\.spec\.ts/;
+
+const SONHOS_VISUAL_MATCH = /99-regressao-visual-sonhos\.spec\.ts/;
+
 const GOOGLE_TEST_ENV = {
   GOOGLE_CLIENT_ID: FAKE_GOOGLE_CLIENT_ID,
   ['GOOGLE_CLIENT_SECRET']: FAKE_GOOGLE_CLIENT_SECRET,
@@ -46,6 +61,43 @@ const INTEGRACOES_VISUAL_URL = `http://cupula.localhost:${String(INTEGRACOES_VIS
 const INTEGRACOES_SEM_CREDENCIAL_URL = `http://cupula.localhost:${String(
   INTEGRACOES_SEM_CREDENCIAL_PORT,
 )}`;
+
+const GERAL_DESKTOP_PORT = 4460;
+const GERAL_MOBILE_PORT = 4461;
+const CALENDARIO_VISUAL_PORT = 4462;
+const METAS_VISUAL_PORT = 4463;
+const SONHOS_VISUAL_PORT = 4464;
+
+function visualUrl(port: number): string {
+  return `http://cupula.localhost:${String(port)}`;
+}
+
+const GERAL_DESKTOP_URL = visualUrl(GERAL_DESKTOP_PORT);
+const GERAL_MOBILE_URL = visualUrl(GERAL_MOBILE_PORT);
+const CALENDARIO_VISUAL_URL = visualUrl(CALENDARIO_VISUAL_PORT);
+const METAS_VISUAL_URL = visualUrl(METAS_VISUAL_PORT);
+const SONHOS_VISUAL_URL = visualUrl(SONHOS_VISUAL_PORT);
+
+function visualServer(port: number, dirName: string) {
+  const dir = path.join(dataDir, dirName);
+  mkdirSync(dir, { recursive: true });
+  return {
+    command: 'node e2e/server.ts',
+    cwd: REPO_ROOT,
+    url: `${visualUrl(port)}/api/v1/status`,
+    reuseExistingServer: false,
+    timeout: 180_000,
+    stdout: 'pipe' as const,
+    stderr: 'pipe' as const,
+    env: {
+      CUPULA_PORT: String(port),
+      CUPULA_DATA_DIR: dir,
+      CUPULA_E2E: '1',
+      GOOGLE_CLIENT_ID: ' ',
+      ['GOOGLE_CLIENT_SECRET']: ' ',
+    },
+  };
+}
 
 function sweepOldDataDirs(): void {
   const cutoff = Date.now() - 2 * 60 * 60_000;
@@ -91,12 +143,28 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      testIgnore: [NOTAS_VISUAL_MATCH, INTEGRACOES_VISUAL_MATCH, VIAGENS_VISUAL_MATCH],
+      testIgnore: [
+        NOTAS_VISUAL_MATCH,
+        INTEGRACOES_VISUAL_MATCH,
+        VIAGENS_VISUAL_MATCH,
+        GERAL_VISUAL_MATCH,
+        CALENDARIO_VISUAL_MATCH,
+        METAS_VISUAL_MATCH,
+        SONHOS_VISUAL_MATCH,
+      ],
       use: { viewport: { width: 1280, height: 800 } },
     },
     {
       name: 'mobile',
-      testIgnore: [NOTAS_VISUAL_MATCH, INTEGRACOES_VISUAL_MATCH, VIAGENS_VISUAL_MATCH],
+      testIgnore: [
+        NOTAS_VISUAL_MATCH,
+        INTEGRACOES_VISUAL_MATCH,
+        VIAGENS_VISUAL_MATCH,
+        GERAL_VISUAL_MATCH,
+        CALENDARIO_VISUAL_MATCH,
+        METAS_VISUAL_MATCH,
+        SONHOS_VISUAL_MATCH,
+      ],
       use: {
         viewport: { width: 390, height: 844 },
         deviceScaleFactor: 1,
@@ -105,9 +173,64 @@ export default defineConfig({
       },
     },
     {
+      name: 'geral-desktop',
+      testMatch: GERAL_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-desktop-{platform}{ext}',
+      use: {
+        baseURL: GERAL_DESKTOP_URL,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: 'geral-mobile',
+      testMatch: GERAL_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-mobile-{platform}{ext}',
+      use: {
+        baseURL: GERAL_MOBILE_URL,
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 1,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'calendario-visual',
+      testMatch: CALENDARIO_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-desktop-{platform}{ext}',
+      use: {
+        baseURL: CALENDARIO_VISUAL_URL,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: 'metas-visual',
+      testMatch: METAS_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-desktop-{platform}{ext}',
+      use: {
+        baseURL: METAS_VISUAL_URL,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: 'sonhos-visual',
+      testMatch: SONHOS_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-desktop-{platform}{ext}',
+      use: {
+        baseURL: SONHOS_VISUAL_URL,
+        viewport: { width: 1280, height: 900 },
+        reducedMotion: 'reduce',
+      },
+    },
+    {
       name: 'viagens-visual',
       testMatch: VIAGENS_VISUAL_MATCH,
       use: {
+        baseURL: VIAGENS_VISUAL_BASE_URL,
         viewport: { width: 1280, height: 800 },
         reducedMotion: 'reduce',
         launchOptions: { args: ['--enable-unsafe-swiftshader'] },
@@ -204,5 +327,11 @@ export default defineConfig({
         GOOGLE_CLIENT_SECRET: ' ',
       },
     },
+    visualServer(GERAL_DESKTOP_PORT, 'geral-desktop'),
+    visualServer(GERAL_MOBILE_PORT, 'geral-mobile'),
+    visualServer(CALENDARIO_VISUAL_PORT, 'calendario-visual'),
+    visualServer(METAS_VISUAL_PORT, 'metas-visual'),
+    visualServer(SONHOS_VISUAL_PORT, 'sonhos-visual'),
+    visualServer(VIAGENS_VISUAL_PORT, 'viagens-visual'),
   ],
 });
