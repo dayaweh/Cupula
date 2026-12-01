@@ -576,7 +576,7 @@ Rotas `journal.ts`, `reviews.ts`, `focus.ts`, `year.ts`, `life-area-panel.ts`, `
 
 ### 11.29 Aceite do protótipo (30/11/2026)
 
-O dono aprovou o protótipo `design/prototipos/hoje/` (commit `ce66b07`) e as escolhas da 11.28, com quatro ajustes:
+O dono aprovou o protótipo `design/prototipos/hoje/` (commit `9f574a4`) e as escolhas da 11.28, com quatro ajustes:
 
 1. **Início em grade de 3 colunas** no computador (a captura rápida ocupa a largura toda; medidas no `NOTAS.md` do protótipo), uma coluna no celular. A ordem do "Editar Início" é a de leitura: esquerda para a direita, de cima para baixo.
 2. **Clima só com o aprovado**: cidade, agora (ícone, temperatura, condição), mínima e máxima de hoje e os próximos 3 dias, e "atualizado há X". Saem do protótipo vento, umidade, nascer e pôr do sol, a frase por hora ("chuva leve depois das 17h") e "Ver previsão completa".

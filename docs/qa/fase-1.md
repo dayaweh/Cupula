@@ -31,7 +31,7 @@ Pré-requisitos: Node 26, Google Chrome 157.0.8103.79 em `C:\Program Files\Googl
 Observações de infraestrutura que valem para a próxima rodada:
 
 - O servidor reiniciado volta com o cofre **fechado**; os scripts entram pela tela (`Entrar`/`Desbloquear`) antes de cada fluxo.
-- A build usada nos primeiros passos era de 22:32 UTC. Outro agente commitou a correção dos marcadores de lista em `773e653` (20:12 -0300 = 23:12 UTC); a build foi refeita no fim e os pontos afetados foram reverificados (ver QA-1-04).
+- A build usada nos primeiros passos era de 22:32 UTC. Outro agente commitou a correção dos marcadores de lista em `d4cfb5c` (20:12 -0300 = 23:12 UTC); a build foi refeita no fim e os pontos afetados foram reverificados (ver QA-1-04).
 - A fixture `e2e/tests/fixtures/imagem-e2e.png` é um PNG de **1×1 px**; por isso a capa e o bloco de imagem aparecem como uma área vazia nas capturas. Não é defeito do app.
 
 ## O que foi coberto
@@ -143,7 +143,7 @@ Variações reproduzidas com o mesmo resultado: Toggle depois de um título larg
 
 **Onde estava:** `packages/editor/src/editor.css`: o reset do Tailwind zera `list-style` de `ul`/`ol` e a folha do editor só ajustava o recuo. Reproduzia-se com `- item` ou `/lista` e com `1. item`: o texto ficava recuado, **sem bolinha e sem número**, indistinguível de parágrafo (medido: `listStyleType: 'none'`).
 
-**Estado atual:** corrigido por outro agente no commit `773e653` (“fix(editor): marcadores de lista e caixa de tarefa com token”), depois da build inicial desta QA. Com a build refeita, a medição passou a `disc`/`decimal` e os marcadores aparecem.
+**Estado atual:** corrigido por outro agente no commit `d4cfb5c` (“fix(editor): marcadores de lista e caixa de tarefa com token”), depois da build inicial desta QA. Com a build refeita, a medição passou a `disc`/`decimal` e os marcadores aparecem.
 
 **Evidência:** `…\shots\qa1-72-listas-corrigidas-foco-claro-1280.png` (escuro, já corrigido) e `…\shots\qa1-73-nota-topo-claro-1280.png` (claro, já corrigido).
 
@@ -341,7 +341,7 @@ Na hora de fechar esta rodada:
 
 ## Reteste (14/11/2026)
 
-Segunda rodada, depois das correções: `20c2f4a` (QAFIX-W), `e8816b8` (QAFIX-ED) e `e444cb4` (banco de dados, D8), com `773e653` (marcadores) já na base. Build temporária nova (`%TEMP%\opencode\qa1\web-dist`), cofre novo, Chrome 157.0.8103.79, mesmos passos da primeira rodada, em 1280 px e 360 px, mais o banco de dados completo e a exportação `.md` pelo menu. Foram 36 passos distintos (`RETESTE-00` a `RETESTE-35`; 39 registros, contando os refeitos), além do `npm run build` e do `npm run e2e` inteiros. Capturas em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\shots\` (prefixo `reteste-`).
+Segunda rodada, depois das correções: `a373955` (QAFIX-W), `2251d33` (QAFIX-ED) e `ddba12f` (banco de dados, D8), com `d4cfb5c` (marcadores) já na base. Build temporária nova (`%TEMP%\opencode\qa1\web-dist`), cofre novo, Chrome 157.0.8103.79, mesmos passos da primeira rodada, em 1280 px e 360 px, mais o banco de dados completo e a exportação `.md` pelo menu. Foram 36 passos distintos (`RETESTE-00` a `RETESTE-35`; 39 registros, contando os refeitos), além do `npm run build` e do `npm run e2e` inteiros. Capturas em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\shots\` (prefixo `reteste-`).
 
 ### Status de cada achado
 
@@ -350,7 +350,7 @@ Segunda rodada, depois das correções: `20c2f4a` (QAFIX-W), `e8816b8` (QAFIX-ED
 | QA-1-01 — Toggle derrubava a nota          | **Corrigido**                              | `reteste-10-toggle-antes.png`, `reteste-10-toggle-depois.png`, `reteste-11-toggle-callout.png` |
 | QA-1-02 — arrastar movia a página mãe      | **Corrigido**                              | `reteste-28-arrastando-subpagina.png`, `reteste-28-arvore-depois.png`                          |
 | QA-1-03 — busca global abria o Início      | **Corrigido**                              | `reteste-07` (URL `/anotacoes/<id>`)                                                           |
-| QA-1-04 — listas sem marcador              | **Corrigido** (já em `773e653`)            | `reteste-12-listas-tabela-caixa.png`                                                           |
+| QA-1-04 — listas sem marcador              | **Corrigido** (já em `d4cfb5c`)            | `reteste-12-listas-tabela-caixa.png`                                                           |
 | QA-1-05 — banco de dados morto             | **Corrigido**                              | `reteste-36-tabela-sete-campos.png`, `reteste-37-campos-painel.png`, `reteste-23-*.png`        |
 | QA-1-06 — realce do lembrete deslocado     | **Corrigido**                              | `reteste-29-realce.png`                                                                        |
 | QA-1-07 — tabela sem `role="grid"`         | **Corrigido**                              | `reteste-12-listas-tabela-caixa.png`                                                           |

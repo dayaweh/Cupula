@@ -1,6 +1,6 @@
 # Revisão de código da fase 9 — Quadro dos Sonhos (pista R)
 
-Revisão de `git diff 5de776f..HEAD`, conferida contra `docs/contratos/fase-9.md` (25/11/2026), na ordem do contrato: contrato × código → duplicação e erro de domínio → regressão de fases anteriores → correções propostas.
+Revisão de `git diff a2185c9..HEAD`, conferida contra `docs/contratos/fase-9.md` (25/11/2026), na ordem do contrato: contrato × código → duplicação e erro de domínio → regressão de fases anteriores → correções propostas.
 
 - **Não editei código.** Só este documento.
 - As linhas citadas são as do **HEAD**. A árvore de trabalho tem edições em andamento das pistas S e F7 (`apps/server/src/routes/dreams-security.test.ts`, `apps/web/src/pages/dreams/canvas/canvas-controller.ts`, `packages/domain/src/external/openverse.ts`, entre outros). Onde a edição em voo muda o achado, digo no próprio achado.

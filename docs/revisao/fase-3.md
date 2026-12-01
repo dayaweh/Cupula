@@ -1,8 +1,8 @@
 # Revisão de código — Fase 3 (Integração Google Calendar)
 
-Data: 16/11/2026. Escopo: tudo o que entrou na fase 3 — `git log --oneline e20f1ef..HEAD` e `git diff e20f1ef..HEAD --stat`, do contrato (`e20f1ef`) ao `cf1a8b6` (`feat: jobs, integracao e fiacao do motor do Google (fase 3, B6)`): pacotes `contracts` (`google.ts`, `meta.origin`), `crypto` (subchave `tokens`, `sealSecret`/`openSecret`), `db` (migração `0009`, tabelas do Google, `google_sync_hash`), `domain` (módulos puros `google/*`, serviços `google-accounts`, `google-sync-pull`, `google-sync-push`, `google-conflicts`, `google-mirror`, `google-jobs`, ajustes em eventos/calendários/agenda/vault), `server` (rotas do Google, callback e exceção de `Host`/`Origin`, `env`), `web` (cliente, hooks, fake-api, Configurações › Integrações, Calendário) e `test-support` (servidor falso e guarda de rede). Contrato de referência: `docs/contratos/fase-3.md`; decisão 12 em `PROGRESSO.md`. A auditoria de segurança da fase (`docs/seguranca/fase-3.md`) e o QA não existem no intervalo; segurança só é registrada aqui quando nasce de um defeito de correção.
+Data: 16/11/2026. Escopo: tudo o que entrou na fase 3 — `git log --oneline 0b9c1d0..HEAD` e `git diff 0b9c1d0..HEAD --stat`, do contrato (`0b9c1d0`) ao `3926e28` (`feat: jobs, integracao e fiacao do motor do Google (fase 3, B6)`): pacotes `contracts` (`google.ts`, `meta.origin`), `crypto` (subchave `tokens`, `sealSecret`/`openSecret`), `db` (migração `0009`, tabelas do Google, `google_sync_hash`), `domain` (módulos puros `google/*`, serviços `google-accounts`, `google-sync-pull`, `google-sync-push`, `google-conflicts`, `google-mirror`, `google-jobs`, ajustes em eventos/calendários/agenda/vault), `server` (rotas do Google, callback e exceção de `Host`/`Origin`, `env`), `web` (cliente, hooks, fake-api, Configurações › Integrações, Calendário) e `test-support` (servidor falso e guarda de rede). Contrato de referência: `docs/contratos/fase-3.md`; decisão 12 em `PROGRESSO.md`. A auditoria de segurança da fase (`docs/seguranca/fase-3.md`) e o QA não existem no intervalo; segurança só é registrada aqui quando nasce de um defeito de correção.
 
-Base: `e20f1ef` (contrato) até `cf1a8b6` (`HEAD`). Nenhum arquivo do repositório foi alterado por esta revisão além deste relatório. Os testes rápidos rodaram em `packages/domain/src/__revisao-temp.test.ts`, com o servidor falso do Google (sem rede real) e pasta temporária, e o arquivo foi apagado ao fim; o diretório de trabalho ficou limpo.
+Base: `0b9c1d0` (contrato) até `3926e28` (`HEAD`). Nenhum arquivo do repositório foi alterado por esta revisão além deste relatório. Os testes rápidos rodaram em `packages/domain/src/__revisao-temp.test.ts`, com o servidor falso do Google (sem rede real) e pasta temporária, e o arquivo foi apagado ao fim; o diretório de trabalho ficou limpo.
 
 Legenda de estado: **confirmado** (reproduzido em teste rápido ou verificado no plano de consulta), **provável** (verificado por leitura, sem reprodução), **sugestão** (melhoria, não defeito).
 
@@ -21,7 +21,7 @@ A tela cumpriu os estados da 7.3 e a acessibilidade básica (nada só em ícone,
 | Baixa      | 12         |
 | **Total**  | **22**     |
 
-Resultado dos comandos (rodados nesta revisão, na base `cf1a8b6`):
+Resultado dos comandos (rodados nesta revisão, na base `3926e28`):
 
 | Comando                                                            | Resultado                                                                                                                       |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -282,7 +282,7 @@ Resultado dos comandos (rodados nesta revisão, na base `cf1a8b6`):
 
 ## 6. O que não foi revisado
 
-- **e2e (F2), medições (F3) e QA/F4** não existem no intervalo `e20f1ef..cf1a8b6`; não houve execução no Chrome real nem medição de p95 do feed com séries importadas. As metas da fase continuam sem número.
+- **e2e (F2), medições (F3) e QA/F4** não existem no intervalo `0b9c1d0..3926e28`; não houve execução no Chrome real nem medição de p95 do feed com séries importadas. As metas da fase continuam sem número.
 - **`test-support/google-fake-server.ts`** foi lido na superfície (fixtures, `events.list/get/patch/delete/instances`, falhas e etag), não linha a linha; os comportamentos que sustentam os achados foram conferidos na execução dos testes.
 - **`google-sync-pull.test.ts`/`google-sync-push.test.ts`** foram lidos por amostragem (nomes, asserções dos casos ligados aos achados); não revi cada uma das ~1 950 linhas de teste de serviços do Google.
 - **Telas**: `google-card.tsx`, `google-calendar-picker.tsx`, `google-status-line.tsx` e `integrations.tsx` foram lidos inteiros; `calendar-shell.tsx`, `calendar-sidebar.tsx`, `event-dialog.tsx` e `agenda-item.tsx` foram lidos nas partes de Google, foco, escopo e acessibilidade. O desenho visual (360 px, folha inferior por CSS em vez de `DrawerContent`) não foi medido no navegador.

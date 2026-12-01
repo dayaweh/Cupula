@@ -2,7 +2,7 @@
 
 Data: 14/11/2026. Escopo: todo o código da fase 1 — pacotes `contracts` (notas e arquivos), `db` (esquema e migração 0004), `domain` (páginas, conteúdo, versões, banco do bloco, modelos, vínculos, arquivos e jobs), `server` (rotas novas e segurança), `editor` (pacote inteiro) e `web` (`api/notes*`, `pages/notes/*`) —, além do contrato `docs/contratos/fase-1.md` como referência. A auditoria de segurança da fase está em `docs/seguranca/fase-1.md`; aqui o foco é correção, contrato, acoplamento e desempenho, e só se registram problemas de segurança novos.
 
-Base: comecei em `5617496` (`feat(web): celular e acessibilidade de Anotações…`). Durante a revisão, a pista de celular do editor foi commitada como `5ba0225` (`feat(editor): editor no celular`) e o e2e como `fda1cce` (`test(e2e): fluxos de Anotações`); o código do editor lido é exatamente o de `5ba0225`, e as citações feitas antes do commit continuam válidas. Depois da execução final, outra pista começou trabalho não commitado em `nodes/wikilink.ts`, `nodes/file-block.ts`, `nodes/image-block.ts` e `nodes/live-options.ts`, que não faz parte desta leitura. Nenhum arquivo do repositório foi alterado por esta revisão além deste relatório.
+Base: comecei em `b64cced` (`feat(web): celular e acessibilidade de Anotações…`). Durante a revisão, a pista de celular do editor foi commitada como `51f0f30` (`feat(editor): editor no celular`) e o e2e como `11ee6c6` (`test(e2e): fluxos de Anotações`); o código do editor lido é exatamente o de `51f0f30`, e as citações feitas antes do commit continuam válidas. Depois da execução final, outra pista começou trabalho não commitado em `nodes/wikilink.ts`, `nodes/file-block.ts`, `nodes/image-block.ts` e `nodes/live-options.ts`, que não faz parte desta leitura. Nenhum arquivo do repositório foi alterado por esta revisão além deste relatório.
 
 Legenda de estado: **confirmado** (reproduzido em teste rápido ou verificado em execução), **provável** (verificado por leitura, sem reprodução), **sugestão** (melhoria, não defeito).
 
@@ -28,7 +28,7 @@ Resultado dos comandos (rodados nesta revisão, na base acima):
 | `npx prettier --write docs/revisao/fase-1.md`   | executado; `--check` no arquivo passa depois da formatação                                                                                       |
 | `npx vitest run packages/domain`                | ok: 18 arquivos, 338 testes, 13,5 s                                                                                                              |
 | `npx vitest run` (1ª execução limpa)            | **1 falha** em 1 378 testes (85 arquivos): `notes.test.tsx > usa um modelo` estourou o tempo sob carga; o arquivo isolado passa 13/13 (REV-1-13) |
-| `npx vitest run` (execução final, em `fda1cce`) | ok: 85 arquivos, 1 378 testes, 42,5 s, exit 0 — confirma que a falha anterior era instabilidade, não defeito reproduzível                        |
+| `npx vitest run` (execução final, em `11ee6c6`) | ok: 85 arquivos, 1 378 testes, 42,5 s, exit 0 — confirma que a falha anterior era instabilidade, não defeito reproduzível                        |
 | primeira tentativa de suíte                     | descartada: rodou em paralelo com outro `vitest` e teve falhas em cascata por workers abortados (exit 134), sem valor de diagnóstico             |
 | teste rápido fora da suíte                      | usado para confirmar REV-1-02, 03, 04, 06 e 11; arquivo temporário removido ao fim, sem tocar `data/`                                            |
 
@@ -68,7 +68,7 @@ Resultado dos comandos (rodados nesta revisão, na base acima):
 
 **Problema:** nenhuma extensão, regra de digitação ou comando insere o nó `wikilink`. A busca por `useLinkTargets` só encontra o diálogo "Mover para…" (`page-tree.tsx:330`) e o filtro do grafo (`graph-view.tsx:167`) — não o editor. Colar também não resolve: `packages/editor/src/paste.ts:129-141` remove `data-*`, então um `a[data-type="wikilink"]` colado vira marca de link comum, não vínculo. Como consequência, `links` com `relation = 'mentions'` nunca são criados no uso real; backlinks, grafo e `[[ ]]` na exportação ficam sempre vazios, embora todo o caminho de dados (B5, B2, rotas e telas) esteja implementado e testado. `onCreateFromWikilink`/`onOpenPage`, ligados em `page-view.tsx:548-563`, são código inalcançável.
 
-**Nota de estado:** no fim desta sessão havia trabalho **não commitado** em `packages/editor/src/nodes/wikilink.ts` (regra de entrada de `[[título]]` e autocomplete por `searchLinkTargets`) e em `file-block.ts`/`image-block.ts`/`live-options.ts`, de outra pista. A revisão e o achado valem para `fda1cce`; quando esse trabalho entrar, este item deve ser reconferido no app real.
+**Nota de estado:** no fim desta sessão havia trabalho **não commitado** em `packages/editor/src/nodes/wikilink.ts` (regra de entrada de `[[título]]` e autocomplete por `searchLinkTargets`) e em `file-block.ts`/`image-block.ts`/`live-options.ts`, de outra pista. A revisão e o achado valem para `11ee6c6`; quando esse trabalho entrar, este item deve ser reconferido no app real.
 
 **Cenário:** abrir uma nota e digitar `[[Reunião]]` → vira texto literal. O menu `/` não oferece "Nota". `Ctrl+K` cria link externo. A nota "Reunião" nunca recebe backlink; o grafo não tem aresta.
 
@@ -272,14 +272,14 @@ Resultado dos comandos (rodados nesta revisão, na base acima):
 
 ## 5. O que não foi revisado
 
-- O **e2e da fase** (`e2e/tests/notes.spec.ts` e fixtures, commit `fda1cce`) e a regressão visual: entraram depois da leitura do código e não foram executados nem revisados aqui.
+- O **e2e da fase** (`e2e/tests/notes.spec.ts` e fixtures, commit `11ee6c6`) e a regressão visual: entraram depois da leitura do código e não foram executados nem revisados aqui.
 - Os **componentes de `packages/ui`** em detalhe e o CSS/tokens além de conferir que não há cor fixa nem `<style>`/script inline nos arquivos novos.
 - **Cada nó do editor** isoladamente (callout, colunas, toggle, tabela, banco, imagem, arquivo): li o schema, os testes de mapa e os caminhos de colagem/upload, não a implementação de todos os `renderHTML`/`addNodeView`.
 - **`apps/web/src/test/fake-api.ts`** linha a linha: é um servidor de mentira grande (1 161 linhas) e pode divergir do real; usei-o só para localizar os fluxos.
 - **`templates-page.tsx`, `template-editor.tsx`, `graph-view.tsx` e `capture-box.tsx`** por leitura parcial (busca e trechos), não integral.
 - **Acessibilidade em navegador real** (leitor de tela, ordem de foco, teclado virtual): só leitura e os testes de jsdom.
 - **Desempenho medido**: não repeti `scripts/bench-notes.ts`; os números de R5 citados são os do documento da fase.
-- **A pista de celular do editor** (`block-handle`, `note-editor`, `slash-menu`, `editor.css`, `pt-BR.ts`, commit `5ba0225`): li os arquivos para saber se mudavam algo dos achados, mas não revisei o comportamento de toque/teclado em dispositivo.
+- **A pista de celular do editor** (`block-handle`, `note-editor`, `slash-menu`, `editor.css`, `pt-BR.ts`, commit `51f0f30`): li os arquivos para saber se mudavam algo dos achados, mas não revisei o comportamento de toque/teclado em dispositivo.
 - **O trabalho não commitado em `nodes/wikilink.ts` e `nodes/live-options.ts`** que apareceu depois da execução final (autocomplete de `[[ ]]` e opções vivas dos node views): fora da base revisada; o REV-1-01 deve ser reconferido quando entrar.
 - **`packages/db/drizzle/meta/0004_snapshot.json`**, os snapshots de imagem e os protótipos em `design/`.
 - **Cobertura de testes**: a ferramenta continua indisponível, então a avaliação de lacunas é por leitura (não por percentual).

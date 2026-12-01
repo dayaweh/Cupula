@@ -1,8 +1,8 @@
 # Medições de desempenho — Calendário, tarefas e rotinas (fase 2, seção 9.6 F3)
 
 Data: 15/11/2026. Contrato: `docs/contratos/fase-2.md`, seção 9.6 F3 e riscos R7/R8.
-Commit medido: `124e028` (`fix(web): correcoes do front da revisao, QA e seguranca (fase 2)`),
-com as correções de revisão/QA/segurança de `488a72b` e a árvore de trabalho desta tarefa
+Commit medido: `3dc19da` (`fix(web): correcoes do front da revisao, QA e seguranca (fase 2)`),
+com as correções de revisão/QA/segurança de `7a320f4` e a árvore de trabalho desta tarefa
 (nada em `src` foi alterado por ela; os e2e e este documento são os arquivos novos).
 
 Scripts (nenhum toca `data/`; cada um abre um cofre novo em `os.tmpdir()` e remove a pasta no fim):

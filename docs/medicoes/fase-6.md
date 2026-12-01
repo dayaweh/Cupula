@@ -1,7 +1,7 @@
 # Medições de desempenho — Projetos (fase 6, seção 9.5 F3)
 
 Data: 19/11/2026. Contrato: `docs/contratos/fase-6.md`, seções 9.5 (metas F3) e 6.5 (tetos e
-custo). Commit base: `824d204` (`fix(domain): fase 6, blocos de banco, links, arquivos, busca e
+custo). Commit base: `e8ec16f` (`fix(domain): fase 6, blocos de banco, links, arquivos, busca e
 [[ ]] da nota de cupula passam pelo resolvedor unico de acesso`), com a árvore de trabalho desta
 tarefa — os arquivos de Projetos de outras pistas ainda não estavam commitados. Nada do front
 (`apps/web/src/pages/**`) nem do e2e foi tocado.

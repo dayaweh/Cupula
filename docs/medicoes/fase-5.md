@@ -1,15 +1,15 @@
 # Medições de desempenho — Finanças (fase 5, seção 9.5 F3)
 
 Data: 18/11/2026. Contrato: `docs/contratos/fase-5.md`, seções 9.5 (metas F3) e 6.4 (tetos e
-custo). Commit base: `5fa10f2` (`docs(seguranca): auditoria de seguranca da fase 5 (SEG5)`), com
+custo). Commit base: `a0285bb` (`docs(seguranca): auditoria de seguranca da fase 5 (SEG5)`), com
 a árvore de trabalho desta tarefa — os arquivos de Finanças das pistas B5/C1
 (`services/finance-import.ts`, `routes/finance-*.ts` e respectivos testes) ainda não estavam
 commitados. Nada em `src` foi alterado por esta tarefa: o script, este documento e a linha
 `bench:finance` do `package.json` da raiz são os arquivos novos/alterados.
 
-As seções 1 a 6 são a medição de **antes das correções** (commit `148dbf5`) e ficam como
-histórico. A medição final, refeita depois das correções de desempenho (`9eb3880`, `0dd1339`,
-`aa9f705`, `ae7d40d`) e das de QA (`7ce0997`, `444b3f3`, `eb0dd0a`), está na **seção 7**.
+As seções 1 a 6 são a medição de **antes das correções** (commit `ba3bf28`) e ficam como
+histórico. A medição final, refeita depois das correções de desempenho (`b469f58`, `719f501`,
+`9d8a9d3`, `d8c7df4`) e das de QA (`536373a`, `67caf19`, `60c4f54`), está na **seção 7**.
 
 Script:
 
@@ -464,7 +464,7 @@ janela menor por padrão. Nenhuma foi aplicada.
 
 ## 7. Depois das correções (medição final, F3b)
 
-Data: 18/11/2026. Árvore medida: `444b3f3` na rodada 1 (18h27) e `eb0dd0a` na rodada 2 (18h53);
+Data: 18/11/2026. Árvore medida: `67caf19` na rodada 1 (18h27) e `60c4f54` na rodada 2 (18h53);
 entre as duas entrou só a correção da grade do calendário no front (QA-2-09), que nenhum cenário de
 Finanças toca. Contrato: `docs/contratos/fase-5.md`, seções 9.5 (metas F3) e 6.4 (tetos e custo).
 
@@ -472,12 +472,12 @@ Correções que esta seção mede, uma a uma:
 
 | Commit    | O que mudou                                                                                                                                                                                 |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `9eb3880` | Índice `finance_transactions_list_idx` (migração `0012`) e materialização de recorrência em lote (`createMany`)                                                                             |
-| `0dd1339` | Projeção no mês da fatura, visão geral sem N+1, mês por índice (fatura e dia em duas leituras), faturas de todos os cartões em duas consultas, saldo de partida por conta no fluxo de caixa |
-| `aa9f705` | Saldo de conta por agregado (uma linha por conta) em vez da série diária                                                                                                                    |
-| `ae7d40d` | Orçamento do mês e alertas por índice, sem a expressão `coalesce(statement_month, substr(day, 1, 7))`                                                                                       |
-| `7ce0997` | Fluxo de caixa com o saldo inicial da conta aberta na janela (QA-5-05), no módulo puro                                                                                                      |
-| `444b3f3` | QA de tela; nada no domínio de Finanças                                                                                                                                                     |
+| `b469f58` | Índice `finance_transactions_list_idx` (migração `0012`) e materialização de recorrência em lote (`createMany`)                                                                             |
+| `719f501` | Projeção no mês da fatura, visão geral sem N+1, mês por índice (fatura e dia em duas leituras), faturas de todos os cartões em duas consultas, saldo de partida por conta no fluxo de caixa |
+| `9d8a9d3` | Saldo de conta por agregado (uma linha por conta) em vez da série diária                                                                                                                    |
+| `d8c7df4` | Orçamento do mês e alertas por índice, sem a expressão `coalesce(statement_month, substr(day, 1, 7))`                                                                                       |
+| `536373a` | Fluxo de caixa com o saldo inicial da conta aberta na janela (QA-5-05), no módulo puro                                                                                                      |
+| `67caf19` | QA de tela; nada no domínio de Finanças                                                                                                                                                     |
 
 ### 7.1 Máquina e concorrência
 
@@ -563,7 +563,7 @@ mês, conta corrente nos 5 anos).
 **Meta:** p95 < 50 ms — **passou nas oito variantes**, nas duas rodadas.
 
 - **Janela de 5 anos: caiu de 57,9–117,6 ms para 18,0–25,8 ms** (3,2× a 4,6× mais rápido). É o
-  efeito do índice `finance_transactions_list_idx` (`9eb3880`, migração `0012`): um índice parcial
+  efeito do índice `finance_transactions_list_idx` (`b469f58`, migração `0012`): um índice parcial
   (`deleted_at is null`) sobre as colunas `user_id`, `day`, `created_at`, `id`, `kind`, `status`,
   `amount_cents`, `account_id` e `transfer_account_id`. Os totais do filtro saem do próprio índice
   (sem busca na tabela) e a ordem da página (`day desc, created_at desc, id desc`) é percorrida ao
@@ -586,7 +586,7 @@ variantes e nas duas rodadas — o número não mudou com a correção; o que mu
 | visão geral do mês corrente | 2      | 200 | 67,00    | **86,66** | 94,71    | 106,89   |
 
 **Meta:** p95 < 150 ms — **passou**, com folga de 1,7× a 2,4×. **Antes:** 608,31 / 698,91 ms
-(seção 3.2), ou seja, **8,1× a 9,6× mais rápido** com `0dd1339`.
+(seção 3.2), ou seja, **8,1× a 9,6× mais rápido** com `719f501`.
 
 **Consultas por chamada:** **13** no serviço e **14** na rota (eram 18/19). A correção não foi só
 cortar consultas; foi parar de refazer leitura:
@@ -628,13 +628,13 @@ de histórico, `cash-flow` com 90 e com 365 dias.
 
 | Painel             | Rodada 1 | Rodada 2 | Meta  | Antes (seção 3.3) | Commit              | Veredito                             |
 | ------------------ | -------- | -------- | ----- | ----------------- | ------------------- | ------------------------------------ |
-| `categories`       | 4,12     | 4,57     | < 150 | 145,35 / 158,56   | `0dd1339`           | **passou** (35× mais rápido)         |
-| `income-expense`   | 13,46    | 17,06    | < 150 | 98,93 / 114,41    | `0dd1339`           | **passou** (7× a 9×)                 |
-| `net-worth`        | 80,42    | 82,49    | < 150 | 127,63 / 173,13   | `0dd1339`           | **passou** (1,6× a 2,1× mais rápido) |
-| `month-projection` | 15,31    | 20,19    | < 150 | 363,74 / 494,86   | `0dd1339`           | **passou** (24×)                     |
+| `categories`       | 4,12     | 4,57     | < 150 | 145,35 / 158,56   | `719f501`           | **passou** (35× mais rápido)         |
+| `income-expense`   | 13,46    | 17,06    | < 150 | 98,93 / 114,41    | `719f501`           | **passou** (7× a 9×)                 |
+| `net-worth`        | 80,42    | 82,49    | < 150 | 127,63 / 173,13   | `719f501`           | **passou** (1,6× a 2,1× mais rápido) |
+| `month-projection` | 15,31    | 20,19    | < 150 | 363,74 / 494,86   | `719f501`           | **passou** (24×)                     |
 | `top-expenses`     | 111,12   | 138,21   | < 150 | 110,86 / 144,59   | —                   | **passou**, sem folga (7.12)         |
-| `cash-flow` 90 d   | 59,94    | 73,29    | < 150 | 287,84 / 256,84   | `0dd1339`           | **passou** (3,5× a 4,8×)             |
-| `cash-flow` 365 d  | 84,09    | 89,70    | < 150 | 293,68 / 250,80   | `0dd1339`+`7ce0997` | **passou** (2,8× a 3,5×)             |
+| `cash-flow` 90 d   | 59,94    | 73,29    | < 150 | 287,84 / 256,84   | `719f501`           | **passou** (3,5× a 4,8×)             |
+| `cash-flow` 365 d  | 84,09    | 89,70    | < 150 | 293,68 / 250,80   | `719f501`+`536373a` | **passou** (2,8× a 3,5×)             |
 
 **Consultas por chamada** (serviço / rota inteira), iguais nas duas rodadas: `categories` 4/5,
 `income-expense` 4/5, `net-worth` 4/5, `month-projection` 6/7, `top-expenses` 1/2, `cash-flow`
@@ -668,7 +668,7 @@ de histórico, `cash-flow` com 90 e com 365 dias.
 | saldo e dívida do cartão (2 000 parcelas)       | 2      | 200 | 2,32     | **3,84**  | 4,33     | 4,98     |
 
 **Meta:** p95 < 20 ms — **passou nas duas contas**, nas duas rodadas. **Antes:** 31,94 / 23,90 ms
-na conta corrente (1,2× a 1,6× acima da meta). Com `aa9f705`, o saldo do dia sai de **um agregado
+na conta corrente (1,2× a 1,6× acima da meta). Com `9d8a9d3`, o saldo do dia sai de **um agregado
 no SQL** (uma linha por conta, `SUM(CASE kind ...)`, `status = 'cleared'` e `day <= hoje`) em vez da
 série diária de `movementTotals`; a tela não precisa do histórico, só do número. **Consultas por
 chamada:** 4 no serviço e 5 na rota, como antes — o que mudou foi a forma da leitura, não a
@@ -685,7 +685,7 @@ CSV sintético de 10 000 linhas (431 991 bytes), mesmo mapeamento explícito da 
 
 **Meta:** < 2 s — **passou com folga de 14× a 18×** (máximo de 112 a 141 ms). **Consultas por
 prévia:** **3**, as mesmas de antes (linhas existentes para duplicidade, categorizações para
-sugerir categoria e a leitura de conta/mapeamento). O `9eb3880` acrescentou o mapeamento válido ao
+sugerir categoria e a leitura de conta/mapeamento). O `b469f58` acrescentou o mapeamento válido ao
 retorno da prévia, sem custo medível. As 18 linhas marcadas como _provável duplicado_ continuam
 iguais.
 
@@ -699,7 +699,7 @@ iguais.
 | `GET /goals` (20 metas financeiras)            | 2      | 200 | 20,90    | **26,83** | 29,82    | 58,20    |
 
 - **Orçamento do mês:** 3,46 / 3,51 ms no p95, contra 165,68 / 166,97 ms antes — **~48× mais
-  rápido**, com `ae7d40d`. **Consultas:** 5 no serviço e 6 na rota (eram 3/4): as leituras passaram
+  rápido**, com `d8c7df4`. **Consultas:** 5 no serviço e 6 na rota (eram 3/4): as leituras passaram
   a ser duas indexadas (cartão por `statement_month` com `indexed by`, demais contas por `day`) mais
   a lista de contas de cartão; a expressão `coalesce(...)` que varria a tabela saiu.
 - **`GET /goals` com 20 metas financeiras:** 23,84 / 26,83 ms no p95, contra 28,48 / 32,93 ms.
@@ -722,7 +722,7 @@ a faz):
 | 2ª rodada — criados       | 0               | 0               | 0                        |
 | 2ª rodada — consultas SQL | 23              | 23              | 23                       |
 
-**Antes → depois (`9eb3880`):** as 241 ocorrências saíram de 83–95 s para **2,9–3,3 s** (25× a
+**Antes → depois (`b469f58`):** as 241 ocorrências saíram de 83–95 s para **2,9–3,3 s** (25× a
 32×), e o custo por ocorrência caiu de **344–393 ms para 12–14 ms**; as consultas por lançamento
 criado caíram de **23 para 13,5** (3 250 ÷ 241). A rodada agora cria em lote (`createMany`): conta
 e categoria são lidas **uma vez** por recorrência, o teto da soma é conferido no fim e o gancho de
@@ -804,12 +804,12 @@ passa — a maior parte com folga de 2× ou mais. Os dois painéis que ora passa
 
 O balanço:
 
-- **O índice da lista (`9eb3880`) resolveu a janela de 5 anos** e é o número que mais mudou em
+- **O índice da lista (`b469f58`) resolveu a janela de 5 anos** e é o número que mais mudou em
   relação ao tamanho do histórico: 4,6× no pior caso, sem tocar em contrato de resposta.
-- **A visão geral e a projeção do mês (`0dd1339`) foram as maiores quedas**: 8× a 10× e 24×. Ambas
+- **A visão geral e a projeção do mês (`719f501`) foram as maiores quedas**: 8× a 10× e 24×. Ambas
   eram vítimas da mesma coisa — compor a resposta chamando os outros serviços (que refaziam a
   leitura) e filtrar o mês por uma expressão sem índice.
-- **O saldo da conta (`aa9f705`) saiu de 1,2–1,6× acima da meta para 1,3–1,5× abaixo**, porque
+- **O saldo da conta (`9d8a9d3`) saiu de 1,2–1,6× acima da meta para 1,3–1,5× abaixo**, porque
   passou a pedir um número ao SQL em vez da série diária.
 - **`top-expenses` não foi corrigido** e é o único painel sem folga: 111–138 ms contra o teto de
   150, com p99 de 150,36 ms na rodada 2. A causa de 5.7 continua valendo (ordenação por
@@ -819,18 +819,18 @@ O balanço:
 
 | Número                                      | Antes → depois                                       | Commit    | Mecanismo                                                                                                                  |
 | ------------------------------------------- | ---------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Lista, 5 anos (todas as variantes)          | 66,9–117,6 → 18,0–25,8 ms                            | `9eb3880` | Índice parcial de cobertura `finance_transactions_list_idx` (migração `0012`): totais do índice e ordem sem B-tree         |
+| Lista, 5 anos (todas as variantes)          | 66,9–117,6 → 18,0–25,8 ms                            | `b469f58` | Índice parcial de cobertura `finance_transactions_list_idx` (migração `0012`): totais do índice e ordem sem B-tree         |
 | Lista, mês                                  | 3,3–7,3 → 3,3–4,4 ms                                 | —         | Já passava; o índice novo não mudou o patamar                                                                              |
-| Visão geral                                 | 608,3/698,9 → 63,5/86,7 ms                           | `0dd1339` | Movimentos e mês lidos uma vez; saldos e orçamento derivados do mesmo agregado; faturas de todos os cartões em 2 consultas |
-| `categories`                                | 145,4/158,6 → 4,1/4,6 ms                             | `0dd1339` | Duas leituras indexadas do mês (fatura por `statement_month`, demais por `day`) em vez da expressão `coalesce`             |
-| `income-expense`                            | 98,9/114,4 → 13,5/17,1 ms                            | `0dd1339` | Mesma troca, aplicada a cada mês da janela de 12                                                                           |
-| `net-worth`                                 | 127,6/173,1 → 80,4/82,5 ms                           | `0dd1339` | Agregação de movimentos com uma linha por conta e tipo (era por conta, dia e tipo)                                         |
-| `month-projection`                          | 363,7/494,9 → 15,3/20,2 ms                           | `0dd1339` | As três varreduras do mês viraram leituras indexadas; ocorrência virtual na régua da fatura (REV-5-08)                     |
-| `cash-flow` 90 e 365 dias                   | 287,8/256,8 e 293,7/250,8 → 59,9/73,3 e 84,1/89,7 ms | `0dd1339` | Saldo de partida por conta (uma linha por conta) em vez da série diária de 5 anos                                          |
-| `cash-flow` (saldo inicial da conta aberta) | sem número próprio                                   | `7ce0997` | O saldo de partida passou a considerar a conta aberta dentro da janela (QA-5-05), no módulo puro                           |
-| Saldo da conta corrente                     | 31,9/23,9 → 13,2/15,0 ms                             | `aa9f705` | Agregado no SQL (uma linha por conta) em vez de `movementTotals` com a série diária                                        |
-| Orçamento do mês                            | 165,7/167,0 → 3,5/3,5 ms                             | `ae7d40d` | Duas leituras indexadas (cartão com `indexed by` no índice da fatura) no lugar da expressão `coalesce`                     |
-| `materializeDue` (241 ocorrências)          | 94,8/82,9 s → 2,9/3,3 s                              | `9eb3880` | Criação em lote: conta e categoria uma vez, teto no fim, alertas por categoria × mês                                       |
+| Visão geral                                 | 608,3/698,9 → 63,5/86,7 ms                           | `719f501` | Movimentos e mês lidos uma vez; saldos e orçamento derivados do mesmo agregado; faturas de todos os cartões em 2 consultas |
+| `categories`                                | 145,4/158,6 → 4,1/4,6 ms                             | `719f501` | Duas leituras indexadas do mês (fatura por `statement_month`, demais por `day`) em vez da expressão `coalesce`             |
+| `income-expense`                            | 98,9/114,4 → 13,5/17,1 ms                            | `719f501` | Mesma troca, aplicada a cada mês da janela de 12                                                                           |
+| `net-worth`                                 | 127,6/173,1 → 80,4/82,5 ms                           | `719f501` | Agregação de movimentos com uma linha por conta e tipo (era por conta, dia e tipo)                                         |
+| `month-projection`                          | 363,7/494,9 → 15,3/20,2 ms                           | `719f501` | As três varreduras do mês viraram leituras indexadas; ocorrência virtual na régua da fatura (REV-5-08)                     |
+| `cash-flow` 90 e 365 dias                   | 287,8/256,8 e 293,7/250,8 → 59,9/73,3 e 84,1/89,7 ms | `719f501` | Saldo de partida por conta (uma linha por conta) em vez da série diária de 5 anos                                          |
+| `cash-flow` (saldo inicial da conta aberta) | sem número próprio                                   | `536373a` | O saldo de partida passou a considerar a conta aberta dentro da janela (QA-5-05), no módulo puro                           |
+| Saldo da conta corrente                     | 31,9/23,9 → 13,2/15,0 ms                             | `9d8a9d3` | Agregado no SQL (uma linha por conta) em vez de `movementTotals` com a série diária                                        |
+| Orçamento do mês                            | 165,7/167,0 → 3,5/3,5 ms                             | `d8c7df4` | Duas leituras indexadas (cartão com `indexed by` no índice da fatura) no lugar da expressão `coalesce`                     |
+| `materializeDue` (241 ocorrências)          | 94,8/82,9 s → 2,9/3,3 s                              | `b469f58` | Criação em lote: conta e categoria uma vez, teto no fim, alertas por categoria × mês                                       |
 | `GET /goals` (20 metas financeiras)         | 28,5/32,9 → 23,8/26,8 ms                             | —         | Sem correção dirigida; consultas iguais (7/8), diferença dentro da variação da máquina                                     |
 
 ### 7.12 O que continua no fio da meta (sem otimizar)

@@ -2,7 +2,7 @@
 
 Data: 16/11/2026. Escopo: QA manual exploratório de **Configurações › Integrações (Google Calendar)**, da **escolha de calendários** e do **evento espelhado no calendário, na agenda, no Início e na busca**, com o app real (servidor de `apps/server` + build de `apps/web`) no Chrome instalado, dirigido por Playwright, como uma pessoa usaria. Nenhum arquivo de `apps/` ou `packages/` foi alterado; o único arquivo do repositório criado é este.
 
-Base da rodada: commit `cf1a8b6` (`feat: jobs, integracao e fiacao do motor do Google (fase 3, B6)`), árvore limpa às 14:26 (horário local), build em `%TEMP%\opencode\qa3\web-dist`. Durante a rodada outros agentes commitaram (`e976f60`) e deixaram 15 arquivos modificados na árvore em trabalho — inclusive `google-mirror-mark.tsx` e `apps/server/src/routes/google.ts`. **Nada disso foi retestado aqui**; os achados valem para o commit `cf1a8b6`.
+Base da rodada: commit `3926e28` (`feat: jobs, integracao e fiacao do motor do Google (fase 3, B6)`), árvore limpa às 14:26 (horário local), build em `%TEMP%\opencode\qa3\web-dist`. Durante a rodada outros agentes commitaram (`1dcf9ed`) e deixaram 15 arquivos modificados na árvore em trabalho — inclusive `google-mirror-mark.tsx` e `apps/server/src/routes/google.ts`. **Nada disso foi retestado aqui**; os achados valem para o commit `3926e28`.
 
 Regra que esta rodada respeitou: **nenhuma conta real do Google e nenhuma rede real**. Todo o "Google" desta rodada foi o `test-support/google-fake-server.ts` em loopback, com `CUPULA_E2E=1` e `CUPULA_GOOGLE_TEST_ENDPOINTS` apontando para ele.
 
@@ -145,7 +145,7 @@ O `<style data-fullcalendar>` fica com 248 regras e **sem** `@font-face` no fim 
 
 **Evidência:** `…\qa3\shots\qa3-11-mes-com-eventos-1280.png` (a série não aparece; o selo do status aparece) e `qa3-31-reconnect-required-1280.png` (selo); `passos.jsonl` com `"passo":"status e feed"` (`unsupportedSeries: 1` e a lista de itens sem a série) e `"passo":"grade do mês"` (9 eventos, nenhum "Plantão"); o falso tinha o mestre `evt_5` "Plantão (regra estranha)" confirmado.
 
-**Por que importa:** o caminho declarado no contrato para a série rara fica invisível justamente na primeira sincronização — o dono vê o aviso de que há uma série especial e não vê evento nenhum. E, como não há ocorrência, **o diálogo da 7.4 com os escopos desabilitados não pôde ser testado**. Pelo código (`apps/web/src/pages/calendar/google-mirror-mark.tsx`, commit `cf1a8b6`), `googleMirrorOf` sempre devolve `kind: 'event'` porque o contrato ainda não expunha `google_recurring_event_id`; a árvore em trabalho já muda isso (não retestado). O caminho "espelho" precisa materializar na mesma rodada que descobre a série.
+**Por que importa:** o caminho declarado no contrato para a série rara fica invisível justamente na primeira sincronização — o dono vê o aviso de que há uma série especial e não vê evento nenhum. E, como não há ocorrência, **o diálogo da 7.4 com os escopos desabilitados não pôde ser testado**. Pelo código (`apps/web/src/pages/calendar/google-mirror-mark.tsx`, commit `3926e28`), `googleMirrorOf` sempre devolve `kind: 'event'` porque o contrato ainda não expunha `google_recurring_event_id`; a árvore em trabalho já muda isso (não retestado). O caminho "espelho" precisa materializar na mesma rodada que descobre a série.
 
 ### QA-3-04 — A marca de espelhado não existe na grade (mês, semana e dia) (Alta)
 
@@ -273,7 +273,7 @@ O `<style data-fullcalendar>` fica com 248 regras e **sem** `@font-face` no fim 
 
 ### QA-3-11 — "Última alteração" no diálogo é a data local, não a do Google (Cosmética)
 
-**Onde provavelmente está:** `apps/web/src/pages/calendar/google-mirror-mark.tsx` (`googleMirrorOf`), no commit `cf1a8b6` — o próprio comentário dizia que o contrato ainda não devolvia o `updated` do Google e que a data mostrada era a do registro local. A árvore em trabalho já corrige (`externalUpdatedAt`), não retestado.
+**Onde provavelmente está:** `apps/web/src/pages/calendar/google-mirror-mark.tsx` (`googleMirrorOf`), no commit `3926e28` — o próprio comentário dizia que o contrato ainda não devolvia o `updated` do Google e que a data mostrada era a do registro local. A árvore em trabalho já corrige (`externalUpdatedAt`), não retestado.
 
 **Reproduzir:**
 
@@ -340,10 +340,10 @@ Capturas de apoio dos fluxos que funcionaram, na mesma pasta `…\qa3\shots\`: `
 
 ## Situação das verificações do repositório
 
-Na hora de fechar esta rodada, na árvore em trabalho (`e976f60` mais 15 arquivos modificados de outros agentes):
+Na hora de fechar esta rodada, na árvore em trabalho (`1dcf9ed` mais 15 arquivos modificados de outros agentes):
 
 - `npm run typecheck`: **exit 0** (inclui `tsconfig.web.json` e `e2e/tsconfig.json`).
-- `npx vitest run`: **185 arquivos, 2 701 testes passando, 1 falhando** (`apps/web/src/pages/settings/integrations.test.tsx`, 84,3 s). A falha é da árvore em trabalho de outro agente: o teste que ele está mudando (`+54` linhas no `git status`) procura a navegação "Seções das configurações" e não a encontra; não toquei em código nem em teste, e a árvore não foi medida com essa alteração na base desta QA (`cf1a8b6`).
+- `npx vitest run`: **185 arquivos, 2 701 testes passando, 1 falhando** (`apps/web/src/pages/settings/integrations.test.tsx`, 84,3 s). A falha é da árvore em trabalho de outro agente: o teste que ele está mudando (`+54` linhas no `git status`) procura a navegação "Seções das configurações" e não a encontra; não toquei em código nem em teste, e a árvore não foi medida com essa alteração na base desta QA (`3926e28`).
 - `npx prettier --write docs/qa/fase-3.md` e `--check`: limpos.
 - `npx eslint`: **não se aplica** — o único arquivo criado é este `.md`.
 - **Não rodei `npm run e2e`** (ver "O que não foi possível testar").

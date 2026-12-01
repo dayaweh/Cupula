@@ -1,6 +1,6 @@
 # Revisão de código — Fase 7 (Pessoas)
 
-Data: 21/11/2026. Escopo: o diff `git diff 5f2e3e0..HEAD` (340 arquivos, 53 904 inserções, 4 974 remoções) — `1d6ed04` no topo —, que inclui F0, A1–A3, B1–B7, C, E1–E6, S e as limpezas de comentário NC3/NC4. Contrato de referência: `docs/contratos/fase-7.md` (9.6, linha R: contrato × código, duplicação e erro de domínio, regressão e correções). Nenhum arquivo de produto foi alterado por esta revisão além deste relatório e das sondas temporárias descritas em 1.1.
+Data: 21/11/2026. Escopo: o diff `git diff 248cf93..HEAD` (340 arquivos, 53 904 inserções, 4 974 remoções) — `300df5c` no topo —, que inclui F0, A1–A3, B1–B7, C, E1–E6, S e as limpezas de comentário NC3/NC4. Contrato de referência: `docs/contratos/fase-7.md` (9.6, linha R: contrato × código, duplicação e erro de domínio, regressão e correções). Nenhum arquivo de produto foi alterado por esta revisão além deste relatório e das sondas temporárias descritas em 1.1.
 
 Leitura do disco: a M estava editando `packages/domain/src/services/people.ts` e `people.test.ts`, a E7 editava `apps/web/src/pages/people/circle-dialog.tsx` e criava `e2e/tests/pessoas.spec.ts`, e `scripts/bench-people.ts` estava sem commit. As linhas citadas abaixo são do **disco no instante da revisão**; o HEAD puro está indicado quando muda.
 

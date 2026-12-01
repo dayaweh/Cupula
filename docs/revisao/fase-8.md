@@ -1,6 +1,6 @@
 # Revisão de código — Fase 8 (Viagens)
 
-Data: 22/11/2026. Escopo: o diff `git diff 85e1f3a..HEAD` (250 arquivos, 77 885 inserções, 5 536 remoções), com o contrato `docs/contratos/fase-8.md` como fonte da verdade. Ordem da linha R (9.8): contrato × código → duplicação e erro de domínio → regressão de fases anteriores → correções.
+Data: 22/11/2026. Escopo: o diff `git diff 741daec..HEAD` (250 arquivos, 77 885 inserções, 5 536 remoções), com o contrato `docs/contratos/fase-8.md` como fonte da verdade. Ordem da linha R (9.8): contrato × código → duplicação e erro de domínio → regressão de fases anteriores → correções.
 
 Nenhum arquivo de produto foi alterado por esta revisão. Os achados altos e médios foram confirmados com sondas temporárias fora da árvore versionada (a pasta foi apagada; o `git status` não tem resíduo desta pista). As linhas citadas são do **disco no instante da revisão**: a S estava com `entities.ts`, `search.ts` e `map-proxy.ts` modificados sem commit, e a F7 com `router.test.tsx`, `app-shell.test.tsx` e `fake-api.ts`. Onde o HEAD puro difere, o achado diz isso.
 

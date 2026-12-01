@@ -8,8 +8,8 @@ cartão da Início, Ctrl+K pelos dígitos, cadência vencida, aniversários, fon
 calendário, sino, importação/exportação de vCard, apagar com impacto e desfazer, 1280/360 px,
 claro/escuro, console e CSP.
 
-Base: commit de código **`ebb451f`** mais as correções desta rodada (working tree, ainda não
-commitadas); o HEAD `e221178` é o commit de docs da pista D, sem código. O build servido pela
+Base: commit de código **`43df370`** mais as correções desta rodada (working tree, ainda não
+commitadas); o HEAD `083cf7d` é o commit de docs da pista D, sem código. O build servido pela
 instância e pelo e2e é o da árvore de trabalho depois das correções. Nenhum arquivo de outra
 pista foi tocado. Regra respeitada: **sem Google, sem rede externa, sem `data/`, sem a porta
 4317**; a skill subiu o servidor com o Google neutralizado, dados em `%TEMP%` e porta própria.
@@ -373,7 +373,7 @@ o contrato nem o fluxo de navegação.
 
 ## Status depois das correções
 
-Data: 22/11/2026. Base: `ebb451f` + as alterações desta rodada. O build final (0,83 s), o Chrome
+Data: 22/11/2026. Base: `43df370` + as alterações desta rodada. O build final (0,83 s), o Chrome
 (`20261122-033823-hmpm1d`) e o e2e das duas suítes de Pessoas rodaram sobre as correções; os
 quatro fluxos terminaram com zero erro de console/CSP/pageerror.
 

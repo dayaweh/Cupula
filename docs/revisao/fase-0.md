@@ -172,7 +172,7 @@ Com o servidor no ar foram exercitados: configuração inicial, criação de lem
 
 **Local:** `PROGRESSO.md`.
 
-**Problema:** o arquivo está datado de 12/11 e lista `contracts`, `domain`, `server`, `ui` e `web` como pendentes, mas todos estão implementados e com testes. Também não menciona a auditoria de segurança nem as correções do commit `d2635db`.
+**Problema:** o arquivo está datado de 12/11 e lista `contracts`, `domain`, `server`, `ui` e `web` como pendentes, mas todos estão implementados e com testes. Também não menciona a auditoria de segurança nem as correções do commit `c740413`.
 
 **Por que importa:** é o documento usado para retomar sessões. Desatualizado, ele leva a retrabalho ou a decisões baseadas num estado que não existe mais.
 

@@ -4,8 +4,8 @@ Data: 15/11/2026. Escopo: QA manual exploratório de **Calendário, Tarefas e Ro
 
 Esta rodada tem duas bases, e a diferença entre elas importa:
 
-- **Build A** — commit `f698c44` (`feat(web): Inicio com agenda de hoje e integracoes de tela (fase 2, E5)`), árvore limpa, build em `%TEMP%\opencode\qa2\web-dist` às 22:44 UTC. É a base da maior parte do roteiro.
-- **Build B** — a árvore em trabalho às 23:33 UTC, depois do commit `9d6ab6d` (revisão de código) e das correções ainda **não commitadas** de outro agente (a árvore tinha 47 arquivos modificados e 7 novos quando esta seção foi escrita). Serve só para rechecar os achados bloqueantes; está identificada como tal em cada um.
+- **Build A** — commit `30f04d5` (`feat(web): Inicio com agenda de hoje e integracoes de tela (fase 2, E5)`), árvore limpa, build em `%TEMP%\opencode\qa2\web-dist` às 22:44 UTC. É a base da maior parte do roteiro.
+- **Build B** — a árvore em trabalho às 23:33 UTC, depois do commit `5f912a2` (revisão de código) e das correções ainda **não commitadas** de outro agente (a árvore tinha 47 arquivos modificados e 7 novos quando esta seção foi escrita). Serve só para rechecar os achados bloqueantes; está identificada como tal em cada um.
 
 ## Como rodar
 
@@ -368,7 +368,7 @@ Capturas de apoio dos fluxos que funcionaram, na mesma pasta `…\qa2\shots\`: `
 
 ## Situação das verificações do repositório
 
-Na hora de fechar esta rodada, com a árvore em trabalho da build B (commit `9d6ab6d` mais as correções não commitadas de outro agente):
+Na hora de fechar esta rodada, com a árvore em trabalho da build B (commit `5f912a2` mais as correções não commitadas de outro agente):
 
 - `npm run typecheck`: **exit 0** (inclui `tsconfig.web.json` e `e2e/tsconfig.json`).
 - `npx vitest run`: **149 arquivos, 2 138 testes passando**, exit 0 (140,4 s).
@@ -396,7 +396,7 @@ Na hora de fechar esta rodada, com a árvore em trabalho da build B (commit `9d6
 
 ## Rechecagem na árvore em trabalho (build B)
 
-Depois do commit `9d6ab6d` e das correções ainda não commitadas, a árvore foi compilada em `…\qa2\web-dist-b` (23:33 UTC) e os bloqueantes foram refeitos na mesma sessão do Chrome, com o mesmo cofre.
+Depois do commit `5f912a2` e das correções ainda não commitadas, a árvore foi compilada em `…\qa2\web-dist-b` (23:33 UTC) e os bloqueantes foram refeitos na mesma sessão do Chrome, com o mesmo cofre.
 
 | Achado                          | Status na build B                  | Evidência                                                                                                      |
 | ------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -410,7 +410,7 @@ Os demais achados foram conferidos de passagem na build B e continuam: QA-2-06 (
 
 ## Reteste
 
-Data: 15/11/2026, à noite. Base: `7713e5b` — as três correções (`488a72b`, `124e028`, `7713e5b`) sobre a QA anterior —, com `apps/` e `packages/` iguais ao commit (a única mudança não commitada na árvore era de outro agente, em `e2e/`). Escopo: refazer os 13 achados, repetir o critério de pronto da seção 1 do contrato e as ligações da 2.16, conferir 360 px, tema escuro e console. Nenhum arquivo de `apps/` ou `packages/` foi alterado; o único arquivo do repositório tocado continua sendo este.
+Data: 15/11/2026, à noite. Base: `726e0a1` — as três correções (`7a320f4`, `3dc19da`, `726e0a1`) sobre a QA anterior —, com `apps/` e `packages/` iguais ao commit (a única mudança não commitada na árvore era de outro agente, em `e2e/`). Escopo: refazer os 13 achados, repetir o critério de pronto da seção 1 do contrato e as ligações da 2.16, conferir 360 px, tema escuro e console. Nenhum arquivo de `apps/` ou `packages/` foi alterado; o único arquivo do repositório tocado continua sendo este.
 
 ### Como rodou
 
@@ -451,7 +451,7 @@ Nenhum `npm install`, `npx playwright install` ou `git` de escrita foi rodado; `
 | QA-2-06 — concluída não reabre                 | **Corrigido** | Nova aba **Concluídas**; concluir tira a tarefa de Hoje e ela aparece lá; o menu "Ações de …" agora tem **Reabrir** (além de Editar, Mover, Excluir) e reabrir devolve `status: open` e a tarefa à lista. `r50-concluidas.png`, `r50-menu-concluida.png`, `r50-depois-reabrir.png`.                                                                                                                                                                                                                   |
 | QA-2-07 — lembrete de tarefa sem campo         | **Corrigido** | O diálogo de tarefa tem **Lembrete** com "Sem lembrete", "Na hora", 5/10/15/30 min, 1 h, 2 h e 1 dia; a tarefa salva com `reminderOffsetMinutes: 10` e `dueAt` de 20/11 09:00. `r50-dialogo-tarefa.png`, `r50-tarefa-com-lembrete.png`.                                                                                                                                                                                                                                                               |
 | QA-2-08 — lembrete avulso não abre nada        | **Corrigido** | Item do lembrete na agenda → `/?lembrete=<id>`; a linha da Início vem com `data-highlighted="true"`, rola até o centro e o foco cai em "Concluir: Lembrete avulso QA2R". A busca e a notificação usam o mesmo destino. `r60-lembrete-aberto.png`.                                                                                                                                                                                                                                                     |
-| QA-2-09 — fuso do evento divergente            | **Corrigido** | `eb0dd0a`: a grade passou a receber o **fuso do usuário** pelo plugin de fuso nomeado do FullCalendar (`fullcalendar-time-zone.ts`, `IntlTimeZone` sobre o `Intl`, sem dependência nova), e o dia da célula vem do `data-date` da própria biblioteca. Mês, semana e dia posicionam o bloco na mesma hora que o título mostra, no fuso do usuário; item de outro fuso continua com a marca curta da origem. `fullcalendar-time-zone.test.tsx` cobre a conversão e o adaptador com o computador em UTC. |
+| QA-2-09 — fuso do evento divergente            | **Corrigido** | `60c4f54`: a grade passou a receber o **fuso do usuário** pelo plugin de fuso nomeado do FullCalendar (`fullcalendar-time-zone.ts`, `IntlTimeZone` sobre o `Intl`, sem dependência nova), e o dia da célula vem do `data-date` da própria biblioteca. Mês, semana e dia posicionam o bloco na mesma hora que o título mostra, no fuso do usuário; item de outro fuso continua com a marca curta da origem. `fullcalendar-time-zone.test.tsx` cobre a conversão e o adaptador com o computador em UTC. |
 | QA-2-10 — sem filtro por tag nem por nota      | **Corrigido** | A lista de Tarefas ganhou **Filtrar por tag** (select) e **Filtrar por nota** (botão + seletor de nota por busca). Com "Nota QA2R" escolhida, "Sem data" passou a listar **só** o "Item de checklist QA2R" e deixou de listar "Tarefa da captura QA2R"; "Limpar filtros" aparece junto. Sem tags no cofre, o select de tag só tem "Todas as tags" — o filtro de tag não foi exercitado até o fim. `r81-seletor-nota.png`, `r101-filtro-nota-sem-data.png`.                                            |
 | QA-2-11 — `Escape` não devolve o foco          | **Corrigido** | 41 `Tab` até um evento, `Enter` abre o diálogo, `Escape` fecha e o foco volta ao **mesmo botão** ("10:00–11:00, Reunião semanal QA2R, evento do calendário Pessoal"). `r90-foco-depois-escape.png`.                                                                                                                                                                                                                                                                                                   |
 | QA-2-12 — busca abre rotina sem o dia          | **Parcial**   | O destino agora é `/calendario/rotinas?rotina=<id>&dia=2026-11-15`; a página abre "Hoje", destaca o bloco do dia e o editor da rotina. Mas `dia` é sempre **o dia de hoje** (`todayKeyNow()`), nunca o dia da ocorrência — o resultado da busca não carrega data. Para a ocorrência de hoje resolve; para outro dia, não. `r90-busca-rotina.png`.                                                                                                                                                     |

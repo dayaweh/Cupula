@@ -1,6 +1,6 @@
 # Auditoria de segurança: fase 8 (Viagens)
 
-Data: 22/11/2026. Escopo: o código de Viagens já commitado em `8aedbc4` (HEAD na hora da auditoria), com a superfície de contratos, banco, domínio, servidor e a inspeção das telas da fase. A árvore tinha alterações em andamento de outras pistas (probes não versionados em `apps/web` e `.tmp-probe/`); nenhuma delas foi tocada nem contou como superfície desta auditoria. A superfície principal é:
+Data: 22/11/2026. Escopo: o código de Viagens já commitado em `0a47079` (HEAD na hora da auditoria), com a superfície de contratos, banco, domínio, servidor e a inspeção das telas da fase. A árvore tinha alterações em andamento de outras pistas (probes não versionados em `apps/web` e `.tmp-probe/`); nenhuma delas foi tocada nem contou como superfície desta auditoria. A superfície principal é:
 
 - `packages/domain/src/travel/**` (puros, `access.ts` e `status.ts`);
 - `packages/domain/src/external/{http,parse,awesomeapi,frankfurter,nominatim,openfreemap,map-rules}.ts`;

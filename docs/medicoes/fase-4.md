@@ -1,7 +1,7 @@
 # Medições de desempenho — Metas e Hábitos (fase 4, seção 9.5 F3)
 
 Data: 17/11/2026. Contrato: `docs/contratos/fase-4.md`, seção 9.5 (metas F3) e 6.4 (custo).
-Commit medido: `7efff49` (`feat(web): aba Hoje, habitos, detalhe com calor, cartao da Inicio,
+Commit medido: `335af79` (`feat(web): aba Hoje, habitos, detalhe com calor, cartao da Inicio,
 habitos na agenda e preferencia habitsInGrid (fase 4, D3)`), com a árvore de trabalho desta
 tarefa — nada em `src` foi alterado por ela; o script e este documento são os arquivos novos.
 A seção 5 mede de novo depois das correções da FIX-H, na árvore de trabalho.

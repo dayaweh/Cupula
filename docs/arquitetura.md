@@ -533,7 +533,7 @@ Aceitas desde o contrato (seção 1) e confirmadas no código:
 - Série com regra fora da gramática é **espelhada por instância**, numa janela de 7 dias atrás a 120 à frente, e não permite editar a regra na Cúpula.
 - **Spike P0 feito na conta real** (`docs/seguranca/fase-3-spike-p0.md`): `PATCH` no id de instância, apagar ocorrência (`EXDATE`), "este e os próximos" e `If-Match`/`412` passaram. O `409 duplicate` do `iCalUID` não dá para provocar sem perder uma resposta de propósito e segue verificado só no servidor falso. O spike achou e corrigiu um bug: "só este" sem mudar horário mandava ao Google o início da primeira ocorrência.
 
-Abertas ou adiadas depois das três auditorias (revisão, segurança e QA), no código do fechamento da fase (commit `ae5903c`), registradas para quem fechar a fase:
+Abertas ou adiadas depois das três auditorias (revisão, segurança e QA), no código do fechamento da fase (commit `606a5c0`), registradas para quem fechar a fase:
 
 - **REV-3-06, segunda metade.** A puxada já **pula** a instância quando a série tem fila pendente (a edição local sobrevive), mas, quando a exceção local já tem `google_event_id`, ela não entra na regra do "mais recente": o conflito é contado e a fila continua, sem registro em `calendar_sync_conflicts` até o envio resolver. O desfecho é o mesmo (o local sobrevive), mas falta a linha de auditoria.
 - **SEG-3-02 residual.** Com `fields`, a página de 2 500 itens ficou muito abaixo de 1 MiB no caso comum, mas o teto de 1 MiB por resposta continua: uma página patológica ainda é recusada como `network` e a rodada para, com código enganoso ("Sem conexão com o Google"). A correção de fundo seria uma classificação própria (`full_sync_incomplete`) ou redução de `maxResults`.
@@ -698,7 +698,7 @@ Aceitas desde o contrato (seção 1) e confirmadas no código:
 - **Notificação do sistema operacional** não existe; o aviso é o sino do app, e ele só é gerado com o cofre aberto (ADR 0002).
 - Mudar a **meta diária** de um hábito recalcula o passado: "cumprido" é sempre avaliado com a meta atual (R5), sem histórico de metas.
 
-Abertas ou adiadas depois das três auditorias, no código do fechamento da fase (commits `5c2c273` a `fe7fd55`):
+Abertas ou adiadas depois das três auditorias, no código do fechamento da fase (commits `ee52009` a `83be7fa`):
 
 - **Os tetos continuam em `409`** (REV-4-05), contra o `400/422` da 6.3. Ver a divergência acima; é decisão de contrato, não de código pendente.
 - **`LifeWheelService.get` sem rota nem tela** (REV-4-22). O método existe e é testado; a leitura real usa `range`. Se a fase 5 não usar, o caminho é expor `GET /life-wheel/:month` ou tornar o método privado.
@@ -706,7 +706,7 @@ Abertas ou adiadas depois das três auditorias, no código do fechamento da fase
 - **A importação confere dono e limites, mas não o tipo do hábito no registro.** `habit_logs` é validada por valor `0..1 000 000` e dia real; um `value` de `5` numa linha de hábito de caixa passa na importação (o `CHECK` do banco só exige `>= 0`). O serviço recusa na próxima escrita; o dado importado pode ficar acima de 1 até ser reescrito. Fechar isso exige juntar a linha ao `habits.kind` na validação.
 - **O comentário de `HabitsService.archive` está desatualizado.** Ele diz que "o lembrete de hoje continua valendo"; o horizonte gera a pendente do dia do arquivamento, mas o disparo a descarta por `itemIsLive` (hábito arquivado não avisa). O comportamento efetivo é "arquivou, não avisa mais", e é o que o teste cobre.
 - **O detalhe do hábito ainda faz duas chamadas de `stats`** (uma diária do ano e outra do balde do gráfico) e a lista de metas inteira só para filtrar as ligadas (REV-4-21). Caiu de quatro para duas; um `GET /goals?habitId=` e um endpoint leve de taxas fechariam o resto.
-- **O QA não retestou as correções.** A rodada de QA vale para o commit `7efff49` e foi feita antes de `1f17ab4`; os achados QA-4-01 a QA-4-06 estão corrigidos no código (`9ea56f6`, `6c3d05b`) e cobertos por teste automatizado, mas os roteiros no Chrome não foram refeitos. O e2e `metas-habitos.spec.ts` e as 16 baselines visuais da F2 (`455bfce`) percorrem o critério de pronto depois das correções.
+- **O QA não retestou as correções.** A rodada de QA vale para o commit `335af79` e foi feita antes de `b2c5611`; os achados QA-4-01 a QA-4-06 estão corrigidos no código (`b35cc26`, `0f9c5f5`) e cobertos por teste automatizado, mas os roteiros no Chrome não foram refeitos. O e2e `metas-habitos.spec.ts` e as 16 baselines visuais da F2 (`44142d6`) percorrem o critério de pronto depois das correções.
 - **O feed de um mês não foi remedido depois da FIX-H**; a fonte de hábitos não mudou e o número da seção 3.3 (5,82 / 5,50 ms) continua o de referência.
 - **Acessibilidade com leitor de tela real e larguras intermediárias (768–1024 px)** não foram medidas; o QA conferiu papéis, nomes, foco, ordem de Tab e `aria-live` no Chrome, em 1280 e 360 px.
 
@@ -842,7 +842,7 @@ Os contratos são `packages/contracts/src/{finance,finance-import}.ts`, com list
 
 ### Desempenho (números finais)
 
-Medição em `docs/medicoes/fase-5.md` (seção 7, depois das correções `9eb3880`, `0dd1339`, `aa9f705` e `ae7d40d`), cofre temporário com 50 000 lançamentos em 5 anos e as rotas por `app.request` (pilha real), 200 leituras por variante:
+Medição em `docs/medicoes/fase-5.md` (seção 7, depois das correções `b469f58`, `719f501`, `9d8a9d3` e `d8c7df4`), cofre temporário com 50 000 lançamentos em 5 anos e as rotas por `app.request` (pilha real), 200 leituras por variante:
 
 | Cenário                                               | Meta do contrato | Resultado final                                         |
 | ----------------------------------------------------- | ---------------- | ------------------------------------------------------- |
@@ -855,7 +855,7 @@ Medição em `docs/medicoes/fase-5.md` (seção 7, depois das correções `9eb38
 | `GET /finance/accounts/:id`                           | p95 < 20 ms      | **13,2–15,0 ms** na corrente e **2,9–3,8 ms** no cartão |
 | Prévia de importação, 10 000 linhas                   | < 2 s            | **112–141 ms** (máximo)                                 |
 
-`materializeDue` com 20 recorrências e um ano de atraso caiu de 83–95 s para **2,9–3,3 s** com o lote (`9eb3880`); ainda custa 13,5 consultas por ocorrência por causa da atividade de cada linha. `top-expenses` é o único painel sem folga (111–138 ms, p99 de 150,36 ms na rodada 2) porque ordena por `amount_cents` sem índice. A busca textual `q` na lista de 5 anos ficou em **~212 ms**, o item mais caro, porque `LIKE '%texto%'` não usa índice.
+`materializeDue` com 20 recorrências e um ano de atraso caiu de 83–95 s para **2,9–3,3 s** com o lote (`b469f58`); ainda custa 13,5 consultas por ocorrência por causa da atividade de cada linha. `top-expenses` é o único painel sem folga (111–138 ms, p99 de 150,36 ms na rodada 2) porque ordena por `amount_cents` sem índice. A busca textual `q` na lista de 5 anos ficou em **~212 ms**, o item mais caro, porque `LIKE '%texto%'` não usa índice.
 
 ### Divergências entre o contrato e o código
 
@@ -875,13 +875,13 @@ Onde os dois divergem, vale o código (e o registro):
 - **Busca textual na lista de 5 anos em ~212 ms, sem meta de contrato.** O `LIKE '%texto%'` em `description`/`note` não usa índice; com o índice da `0012`, o resto do caminho ficou barato e o `LIKE` passou a dominar. A sugestão é usar o documento de busca (`syncTransactionSearch`) ou FTS5/trigram, não aplicada nesta fase.
 - **`top-expenses` passa sem folga** (111–138 ms contra 150): ordena ~49 mil despesas por `amount_cents` sem índice nessa coluna. Uma janela padrão menor ou um índice parcial fechariam; ficou registrado.
 - **`materializeDue` ainda grava uma atividade por linha.** O lote derrubou o custo por ocorrência de 344–393 ms para 12–14 ms e as consultas de 23 para 13,5; uma entrada por rodada levaria a ~2, mas a atividade por linha é o que o desfazer genérico usa.
-- **O QA no Chrome não refez os roteiros depois das correções.** Os achados QA-5-01 a QA-5-09 estão corrigidos no código (`7ce0997`, `444b3f3`) e cobertos por teste de tela/rota; a rodada de QA vale para os commits anteriores.
+- **O QA no Chrome não refez os roteiros depois das correções.** Os achados QA-5-01 a QA-5-09 estão corrigidos no código (`536373a`, `67caf19`) e cobertos por teste de tela/rota; a rodada de QA vale para os commits anteriores.
 - **Leitor de tela real, larguras intermediárias (768–1024 px), Firefox/Edge/Safari** não foram medidos; o QA cobriu 1280 e 360 px no Chrome, claro e escuro.
 - **A automação e2e de Finanças e as baselines visuais** não fazem parte desta documentação; o critério de pronto foi percorrido no QA manual.
 
 ## Projetos (fase 6)
 
-Contrato em `docs/contratos/fase-6.md` (perguntas 1 a 7 decididas pelo dono em 19/11/2026); segurança em `docs/seguranca/fase-6.md`; QA em `docs/qa/fase-6.md`; números em `docs/medicoes/fase-6.md`; os achados de revisão de código registrados nos commits são `f210155` (R1) e `d6a15d3` (CR2). As decisões estruturais estão em `docs/adr/0014-cupulas-e-projetos.md`, que estende o caminho para multiusuário do ADR 0006. **Zero dependência nova**: o arrastar usa o `@fullcalendar/interaction` 6.1.22 já instalado desde a fase 2, os indicadores são os gráficos da fase 4 e nenhuma rota ou tela fala com o banco (`package.json` e `package-lock.json` sem mudança em toda a fase). A CSP continua exatamente a da fase 5.
+Contrato em `docs/contratos/fase-6.md` (perguntas 1 a 7 decididas pelo dono em 19/11/2026); segurança em `docs/seguranca/fase-6.md`; QA em `docs/qa/fase-6.md`; números em `docs/medicoes/fase-6.md`; os achados de revisão de código registrados nos commits são `05fc8c6` (R1) e `71d1d4f` (CR2). As decisões estruturais estão em `docs/adr/0014-cupulas-e-projetos.md`, que estende o caminho para multiusuário do ADR 0006. **Zero dependência nova**: o arrastar usa o `@fullcalendar/interaction` 6.1.22 já instalado desde a fase 2, os indicadores são os gráficos da fase 4 e nenhuma rota ou tela fala com o banco (`package.json` e `package-lock.json` sem mudança em toda a fase). A CSP continua exatamente a da fase 5.
 
 ### Cúpula: espaço com dono, membros e papéis
 
@@ -1045,7 +1045,7 @@ Os contratos são `packages/contracts/src/{projects,cupolas}.ts`, com listas fec
 
 ### Desempenho (números finais)
 
-Medição em `docs/medicoes/fase-6.md` (seção 7, depois das correções `24901e5`), cofre temporário com 200 projetos e 50 000 tarefas em duas cúpulas de 100, rotas por `app.request` (pilha real) e 200 leituras por variante:
+Medição em `docs/medicoes/fase-6.md` (seção 7, depois das correções `b7057e6`), cofre temporário com 200 projetos e 50 000 tarefas em duas cúpulas de 100, rotas por `app.request` (pilha real) e 200 leituras por variante:
 
 | Cenário                                          | Meta do contrato | Antes             | Final (rodada de referência) |
 | ------------------------------------------------ | ---------------- | ----------------- | ---------------------------- |
@@ -1057,7 +1057,7 @@ Medição em `docs/medicoes/fase-6.md` (seção 7, depois das correções `24901
 
 As duas rodadas finais repetiram o veredito; a rodada 1 ficou em 56,01/80,35 ms no quadro, 7,43 + 55,57 ms no detalhe, 73,55/45,84 ms na agenda, 41,80 ms nas metas e 20,55 ms no bloco. **Consultas por chamada**: quadro 11 no serviço e 12 na rota; detalhe 9/10; tarefas 5/6; agenda do projeto 9/10; feed `projects,events` 7/8 (o feed com as sete fontes passou de 19/20 para 21/22); metas 5/6 (eram 6/7); bloco 17/18.
 
-**As causas corrigidas** (commit `24901e5`, medição seção 4):
+**As causas corrigidas** (commit `b7057e6`, medição seção 4):
 
 - **A agenda pagava a conversão de fuso item a item.** Cada marcador, tarefa de dia inteiro e marco resolvia o início e o fim do dia duas vezes, e `dayStartMs` chamava o `Intl` a cada vez. `agenda/day-bounds.ts` passou a resolver os limites de cada dia **uma vez por consulta** e memorizar por data; são 62 dias distintos em vez de ~2 000 conversões. O serviço da agenda do projeto caiu de 77,06 para 31,66 ms no p50.
 - **A fonte de tarefas não usava o índice da ordem.** O filtro `due_at` na janela **ou** `due_date` na janela impedia o uso de `tasks_order_idx` e varria as 50 000 tarefas. O provedor passou a consultar por faixa de `due_key` (com 2 dias de margem entre a meia-noite UTC e a local), em duas famílias (com hora e dia inteiro) com `.limit(budget.limit + 1)`, mais uma consulta mínima pelo sentinela da data impossível; o SQL caiu de 34–49 ms para 5–8 ms.
@@ -1069,7 +1069,7 @@ As duas rodadas finais repetiram o veredito; a rodada 1 ficou em 56,01/80,35 ms 
 Onde os dois divergem, vale o código (e o registro):
 
 - **A visão de `/projetos` é um caminho, não só `?vista=`.** O contrato 7.1 escreve `/projetos?cupula=&vista=quadro|lista|tarefas|arquivo`; o código registra `/projetos`, `/projetos/lista`, `/projetos/arquivo`, `/projetos/cupulas`, `/projetos/tarefas` e `/projetos/:projectId`, e a entrada `/projetos?vista=…` redireciona com `replace` para o caminho equivalente, preservando a query. O link antigo de `/calendario/tarefas` idem.
-- **Os filhos da nota só passaram inteiros pelo resolvedor depois da auditoria.** A 4.5 já prometia o papel em página, versão, anexo, capa, link e exportação; `note-databases`, o `/links` genérico, o atalho do dono em `files` e o índice de busca ficaram como estavam até `824d204`, e a pendência de `[[ ]]`/backlinks até a mesma correção (SEG-6-01 a 04 e 07).
+- **Os filhos da nota só passaram inteiros pelo resolvedor depois da auditoria.** A 4.5 já prometia o papel em página, versão, anexo, capa, link e exportação; `note-databases`, o `/links` genérico, o atalho do dono em `files` e o índice de busca ficaram como estavam até `e8ec16f`, e a pendência de `[[ ]]`/backlinks até a mesma correção (SEG-6-01 a 04 e 07).
 - **O desfazer ganhou uma barreira que o contrato não nomeia.** `assertUndoDestination` não existia na 4.5/6.7; ele nasceu do SEG-6-05 e vale para todo retrato novo (projeto, status, marco, área, cúpula e remoção de membro), respondendo 409 quando o papel ou o destino mudou.
 - **O horizonte não lê item apagado; a escrita limpa as pendências.** A 4.7 diz que editar, fechar ou apagar "limpa os pendentes do item"; o código faz isso para todos os membros na mesma transação (`clearPendingForItemEverywhere`), em vez de ensinar o horizonte a reconciliar item apagado (SEG-6-06).
 - **Os tetos respondem `409`**, como nas fases 4 e 5, inclusive os de projeto, status, membro, marco e tarefa; a lista de tarefas por cursor responde `400` quando o cursor é inválido.
@@ -1081,9 +1081,9 @@ Onde os dois divergem, vale o código (e o registro):
 - **O feed com as sete fontes orbita o teto de 80 ms** (63,68 ms na rodada 2 e 82,08 ms na rodada 1). O cenário da meta é a fonte Projetos com os blocos (38–46 ms); as próximas economias seriam ler `userTimeZone` uma vez por fonte e a expansão de recorrência dos eventos, nenhuma feita.
 - **O quadro com 200 projetos são duas chamadas**, porque `projectsPerCupola` é 100: uma chamada nunca cruza a cúpula, e o volume inteiro só aparece em duas chamadas em sequência (~115 ms cada).
 - **Multiusuário é de domínio, não de produto.** Não há conta, convite, chave por usuário, servidor nem sincronização; o isolamento é provado com usuário sintético no mesmo banco. Enquanto isso, o Ctrl+K de um membro não acha o projeto ou a nota de outro, e "Hoje" e o calendário continuam pessoais — decisões da 2.4.
-- **O QA no Chrome não cobriu** apagar o bloco e a tarefa ficar, recorrente/subtarefa/cancelada no progresso, lixeira/restauração/purga da nota, renomear/apagar cúpula, editar/remover membro pela tela, `[[ ]]` a partir de nota pessoal, a cadência real do horizonte por 24 h e o "zero requisição" ao Google (só o teste de integração prova). Os quatro achados do QA (QA-6-01 a 04) foram corrigidos em `52ca332` e conferidos numa instância nova da `verify-cupula`.
+- **O QA no Chrome não cobriu** apagar o bloco e a tarefa ficar, recorrente/subtarefa/cancelada no progresso, lixeira/restauração/purga da nota, renomear/apagar cúpula, editar/remover membro pela tela, `[[ ]]` a partir de nota pessoal, a cadência real do horizonte por 24 h e o "zero requisição" ao Google (só o teste de integração prova). Os quatro achados do QA (QA-6-01 a 04) foram corrigidos em `c623249` e conferidos numa instância nova da `verify-cupula`.
 - **Leitor de tela real, larguras intermediárias (768–1024 px), Firefox/Edge/Safari** não foram medidos; o QA cobriu 1280 e 360 px no Chrome, claro e escuro, com árvore ARIA.
-- **O relatório de revisão de código da fase 6 não está na árvore** (`docs/revisao/fase-6.md` não existe); os achados registrados são `R1` (`f210155`) e `CR2` (`d6a15d3`).
+- **O relatório de revisão de código da fase 6 não está na árvore** (`docs/revisao/fase-6.md` não existe); os achados registrados são `R1` (`05fc8c6`) e `CR2` (`71d1d4f`).
 
 ## Pessoas (fase 7)
 

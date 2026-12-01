@@ -1,6 +1,6 @@
 # Auditoria de segurança: fase 1 (Anotações)
 
-Data: 14/11/2026. Escopo: cabeça `2fd9d73` (`perf(notes): salvar conteúdo com p95 de 110 para 10 ms`), com o código da fase 1 de `packages/contracts`, `packages/domain`, `packages/db`, `packages/editor` e `apps/server`, e o front de `apps/web` apenas onde ele exibe dado vindo da API. A árvore de trabalho tinha outras pistas da fase 1 em andamento (arquivos de `apps/web/src/pages/notes` alterados por outros agentes); os números de linha citados são os do arquivo lido nesta auditoria.
+Data: 14/11/2026. Escopo: cabeça `ccdf083` (`perf(notes): salvar conteúdo com p95 de 110 para 10 ms`), com o código da fase 1 de `packages/contracts`, `packages/domain`, `packages/db`, `packages/editor` e `apps/server`, e o front de `apps/web` apenas onde ele exibe dado vindo da API. A árvore de trabalho tinha outras pistas da fase 1 em andamento (arquivos de `apps/web/src/pages/notes` alterados por outros agentes); os números de linha citados são os do arquivo lido nesta auditoria.
 
 Referências: seção "Segurança HTTP" de `docs/arquitetura.md` (itens 1–8), `SECURITY.md`, contrato da fase 1 (`docs/contratos/fase-1.md`, seções 2.5–2.16, 5, 6 e S1–S13), `docs/seguranca/fase-0.md` (formato e régua de severidade), ADRs 0002–0006 e OWASP ASVS nível 2/Top 10 adaptados a um app local de um usuário.
 

@@ -1,7 +1,7 @@
 # Medições de desempenho — Anotações (fase 1, seção 9.6 F3)
 
 Data: 14/11/2026. Contrato: `docs/contratos/fase-1.md`, seção 9.6 F3 e risco R5.
-Commit medido: `dd7784b15d7b02daf0725a96acbeebeab00c9bb8` (`main`), com outras pistas da fase 1
+Commit medido: `6fc26402b9083bdcdac85d2cc4d4a86e7cba9273` (`main`), com outras pistas da fase 1
 em andamento na árvore de trabalho (nada em `src` foi alterado por esta tarefa).
 
 Script: `node scripts/bench-notes.ts`. Ele imprime a tabela com os números abaixo e não toca
@@ -172,7 +172,7 @@ filhas criadas), **25,20 ms no total**, e o cursor fecha em `null` na última p�
 
 Data: 14/11/2026, mesma máquina e mesmos documentos da seção 3 (`node scripts/bench-notes.ts`,
 sem alteração no script). O commit medido é o da árvore de trabalho desta tarefa, sobre
-`8941843`.
+`a097ff4`.
 
 ### 6.1 O que mudou
 

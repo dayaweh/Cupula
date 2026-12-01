@@ -13,7 +13,7 @@ Nenhum arquivo de `apps/` ou `packages/` foi alterado por esta tarefa. Além des
 repositório ganhou o fluxo `projetos` e derivados e o mapa da funcionalidade na skill
 `verify-cupula` (ver "Arquivos criados ou alterados").
 
-Base da rodada: commit **`d6a15d3`** (`fix(web): fase 6, meta de projeto removido continua
+Base da rodada: commit **`71d1d4f`** (`fix(web): fase 6, meta de projeto removido continua
 editavel e o formulario nao reenvia projectId sem mudanca`). No início e no fim, a árvore tinha
 alterações **não commitadas de outro agente** em `packages/domain/src/agenda/providers/*.ts`,
 `packages/domain/src/goals/sources*.ts`, `packages/domain/src/services/projects*.ts`,
@@ -407,7 +407,7 @@ são os da skill de verificação (`.mjs`) e o mapa/relatório (`.md`). Assim:
 
 ## Status depois das correções
 
-Data: 19/11/2026. Base: `2e3c839` (o commit deste QA) com as alterações não commitadas do
+Data: 19/11/2026. Base: `7ae9e42` (o commit deste QA) com as alterações não commitadas do
 outro agente no domínio, que entraram no build. O estado foi conferido no código, nos testes de
 tela, no e2e e numa instância nova da `verify-cupula` (`20261119-204948-lakk8k`), com as
 capturas em `…/evidence/20261119-204948-lakk8k/qa6-fix/` e a leitura em `result.json`.

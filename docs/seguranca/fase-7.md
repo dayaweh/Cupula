@@ -1,6 +1,6 @@
 # Auditoria de segurança: fase 7 (Pessoas)
 
-Data: 21/11/2026. Escopo: o código de Pessoas já commitado em `353af73` (HEAD na hora da auditoria),
+Data: 21/11/2026. Escopo: o código de Pessoas já commitado em `ed88f02` (HEAD na hora da auditoria),
 com a superfície de contratos, banco, domínio, servidor e front da fase. A árvore tinha alterações
 em andamento de outras pistas (E5 em `apps/web/src/pages/calendar/**`, M em `scripts/` e
 `package.json`, D em `packages/i18n`); nenhuma delas foi tocada nem contou como superfície desta
