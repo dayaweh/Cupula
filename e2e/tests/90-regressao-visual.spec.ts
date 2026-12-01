@@ -27,7 +27,7 @@ interface Screen {
 
 const CAPA_REMINDERS = ['Lembrete da capa um', 'Lembrete da capa dois', 'Lembrete da capa três'];
 
-const CAPA_DUE_OFFSET_MS = 24 * 60 * 60_000;
+const CAPA_DUE_AT = Date.parse('2030-01-07T12:00:00.000Z');
 
 const CAPA_TAG = 'Tag da capa';
 
@@ -56,7 +56,7 @@ async function ensureCapaReminders(page: Page): Promise<void> {
     if (titles.has(title)) continue;
     await apiCreate(page, '/api/v1/reminders', {
       title,
-      dueAt: Date.now() + CAPA_DUE_OFFSET_MS + index * 60_000,
+      dueAt: CAPA_DUE_AT + index * 60_000,
     });
   }
 }
@@ -114,6 +114,7 @@ const screens: Screen[] = [
     fullPage: true,
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.getByText('Revisão da semana pendente', { exact: true })).toBeVisible();
       const reminders = page.getByRole('region', { name: 'Lembretes' });
       await expect(reminders).toBeVisible();
       await expect(reminders.getByText('3 pendentes', { exact: true })).toBeVisible();
