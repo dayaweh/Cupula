@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { PersonPage } from './person-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderDates(api: FakeApi, personId: string) {
   api.install();
@@ -24,7 +25,7 @@ describe('datas da pessoa', () => {
   it('edita o aniversário com ano opcional e não calcula idade sem ano', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado', { birthMonth: 11, birthDay: 12 });
     renderDates(api, helena.id);
 
@@ -46,7 +47,7 @@ describe('datas da pessoa', () => {
   it('mostra a regra do 29 de fevereiro', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderDates(api, helena.id);
 
@@ -62,7 +63,7 @@ describe('datas da pessoa', () => {
   it('cria uma data anual com ano e recusa única sem ano', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderDates(api, helena.id);
 
@@ -99,7 +100,7 @@ describe('datas da pessoa', () => {
   it('edita e apaga uma data com desfazer', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     const date = api.addPersonDate(helena.id, {
       label: 'Casamento',
@@ -137,7 +138,7 @@ describe('datas da pessoa', () => {
   it('mostra e salva quantos dias antes o sino avisa', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado', { remindDaysBefore: 4 });
     renderDates(api, helena.id);
 

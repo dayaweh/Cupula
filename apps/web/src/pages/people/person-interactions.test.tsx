@@ -6,6 +6,7 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { shiftDay, todayDayKey } from './people-format.ts';
 import { PersonPage } from './person-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderPerson(api: FakeApi, path: string) {
   api.install();
@@ -23,10 +24,10 @@ function renderPerson(api: FakeApi, path: string) {
 
 function setupInteractions() {
   const api = new FakeApi();
-  api.now = Date.now();
+  api.now = FIXED_NOW;
   const helena = api.addPerson('Helena Prado');
   api.addCalendar('Pessoal');
-  const yesterday = Date.now() - 86_400_000;
+  const yesterday = FIXED_NOW - 86_400_000;
   const event = api.addEvent({
     title: 'Almoço no parque',
     startAt: yesterday,

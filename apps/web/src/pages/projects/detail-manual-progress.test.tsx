@@ -4,12 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { DetailManualProgress } from './detail-manual-progress.tsx';
 import { loadProject, renderDetailView } from './detail-harness.test-utils.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 describe('progresso manual do projeto', () => {
   it('salva um valor de 0 a 100 quando não há tarefa contável', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const detail = await loadProject(api, project.id);
     renderDetailView(
@@ -34,7 +35,7 @@ describe('progresso manual do projeto', () => {
 
   it('esconde o controle quando há tarefa contável', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     api.addTask('Demolir', { projectId: project.id });
     const detail = await loadProject(api, project.id);
@@ -50,7 +51,7 @@ describe('progresso manual do projeto', () => {
 
   it('leitor vê o percentual sem o formulário', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const detail = await loadProject(api, project.id);
     renderDetailView(

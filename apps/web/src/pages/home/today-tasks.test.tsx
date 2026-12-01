@@ -8,9 +8,10 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { todayClock } from './today-agenda.tsx';
 import { TodayTasks } from './today-tasks.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TIME_ZONE = 'America/Sao_Paulo';
-const CLOCK = todayClock(Date.now(), TIME_ZONE);
+const CLOCK = todayClock(FIXED_NOW, TIME_ZONE);
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 
 function previousDay(day: string): string {

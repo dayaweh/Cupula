@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { PeoplePage } from './people-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderPeople(api: FakeApi) {
   api.install();
@@ -22,7 +23,7 @@ describe('lista de pessoas: círculos e formulário completo', () => {
   it('abre o diálogo de círculos pela barra da lista', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     renderPeople(api);
 
@@ -37,7 +38,7 @@ describe('lista de pessoas: círculos e formulário completo', () => {
   it('chega ao formulário completo pela criação rápida', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     renderPeople(api);
 

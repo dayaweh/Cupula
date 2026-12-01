@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { createInput, createValues, editValues, updateInput } from './task-form-values.ts';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TODAY = '2026-11-18';
 
 describe('valores do formulário de tarefa com pessoas', () => {
   it('leva as pessoas do detalhe para o formulário e para a entrada', () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     const task = api.addTask('Almoço com a Helena', { personIds: [helena.id] });
 
@@ -32,7 +33,7 @@ describe('valores do formulário de tarefa com pessoas', () => {
 
   it('não envia personIds quando o detalhe não traz people', () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const task = api.addTask('Sem pessoas');
 
     const values = editValues({ ...task, people: undefined });

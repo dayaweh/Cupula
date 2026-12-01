@@ -12,6 +12,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -45,7 +46,7 @@ async function createEvent(
   calendarId: string,
   body: EventBody = {},
 ): Promise<Record<string, unknown>> {
-  const startAt = typeof body.startAt === 'number' ? body.startAt : Date.now() + HOUR;
+  const startAt = typeof body.startAt === 'number' ? body.startAt : FIXED_NOW + HOUR;
   const response = await call(signed.app, `${API}/events`, {
     cookie: signed.cookie,
     json: {

@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsBoardPage } from './board.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -63,7 +64,7 @@ function lifeArea(api: FakeApi, name: string): LifeArea {
 describe('quadro de projetos', () => {
   it('mostra as colunas por tipo e o card com progresso, atraso, área e tarefas abertas', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const today = todayDay(api.now);
     const casa = api.addCupola('Casa');
     const area = lifeArea(api, 'Casa');
@@ -101,8 +102,9 @@ describe('quadro de projetos', () => {
   });
 
   it('arrasta o card para outra coluna e desfaz pela atividade', async () => {
+    const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
     const active = statuses.find((item) => item.kind === 'active');
@@ -143,7 +145,7 @@ describe('quadro de projetos', () => {
     expect(toast).toBeVisible();
     expect(screen.getByText('Projeto movido para Pausado.')).toBeVisible();
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Desfazer' }));
+    await user.click(screen.getByRole('button', { name: 'Desfazer' }));
     await waitFor(() => {
       expect(
         api.calls.some((call) => call.method === 'POST' && call.path.startsWith('/activity/')),
@@ -154,7 +156,7 @@ describe('quadro de projetos', () => {
   it('move pelo menu "Mover para…" sem depender de ponteiro fino', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
     const active = statuses.find((item) => item.kind === 'active');
@@ -179,7 +181,7 @@ describe('quadro de projetos', () => {
 
   it('mostra o vazio quando a cúpula não tem projeto', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderBoard(api, `/projetos?cupula=${casa.id}`);
     expect(await screen.findByText('Nenhum projeto ainda')).toBeVisible();
@@ -187,7 +189,7 @@ describe('quadro de projetos', () => {
 
   it('mostra o erro com "tentar de novo" quando o quadro não carrega', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     api.force('GET /projects', 500, 'internal_error');
     renderBoard(api, `/projetos?cupula=${casa.id}`);
@@ -198,7 +200,7 @@ describe('quadro de projetos', () => {
   it('abre o editor de status pelo cabeçalho do quadro', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderBoard(api, `/projetos?cupula=${casa.id}`);
 
@@ -211,7 +213,7 @@ describe('quadro de projetos', () => {
   it('só oferece apagar projeto ao dono da cúpula', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
     const active = statuses.find((item) => item.kind === 'active');

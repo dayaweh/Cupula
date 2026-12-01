@@ -7,6 +7,7 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { shiftDay, todayDayKey } from './people-format.ts';
 import { PersonPage } from './person-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function LocationProbe() {
   const location = useLocation();
@@ -45,7 +46,7 @@ function mentionDoc(api: FakeApi, personId: string) {
 describe('detalhe da pessoa', () => {
   it('mostra cabeçalho, círculos, aniversário e cadência', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.addCircle('Família', { palette: 'magenta' });
     const helena = api.addPerson('Helena Prado', {
       nickname: 'Lena',
@@ -75,7 +76,7 @@ describe('detalhe da pessoa', () => {
   it('troca de aba pela query ?aba= e grava a aba na URL', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado', { birthMonth: 11, birthDay: 12 });
     api.addPersonInteraction(helena.id, {
       kind: 'call',
@@ -99,7 +100,7 @@ describe('detalhe da pessoa', () => {
 
   it('abre direto na aba pedida pela URL', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado', { birthMonth: 11, birthDay: 12 });
     renderPerson(api, `/pessoas/${helena.id}?aba=datas`);
 
@@ -113,7 +114,7 @@ describe('detalhe da pessoa', () => {
   it('registra “falei com ela” pela barra de ações', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderPerson(api, `/pessoas/${helena.id}`);
 
@@ -127,7 +128,7 @@ describe('detalhe da pessoa', () => {
   it('adia o contato por 3 dias pela barra de ações', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado', {
       contactEveryDays: 7,
       cadenceStartedDay: shiftDay(todayDayKey(), -30),
@@ -147,7 +148,7 @@ describe('detalhe da pessoa', () => {
   it('abre o formulário de edição', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderPerson(api, `/pessoas/${helena.id}`);
 
@@ -160,7 +161,7 @@ describe('detalhe da pessoa', () => {
 
   it('abre a edição pelo endereço ?editar=1', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderPerson(api, `/pessoas/${helena.id}?editar=1`);
 
@@ -171,7 +172,7 @@ describe('detalhe da pessoa', () => {
   it('mostra o impacto antes de apagar a pessoa', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     api.addPersonInteraction(helena.id, { summary: 'Conversa' });
     api.addCalendar('Pessoal');

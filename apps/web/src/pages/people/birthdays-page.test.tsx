@@ -5,17 +5,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { BirthdaysPage } from './birthdays-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
-function currentMonth(): number {
-  return new Date(Date.now()).getUTCMonth() + 1;
+function currentMonth(now: number): number {
+  return new Date(now).getUTCMonth() + 1;
 }
 
-function currentYear(): number {
-  return new Date(Date.now()).getUTCFullYear();
+function currentYear(now: number): number {
+  return new Date(now).getUTCFullYear();
 }
 
-function currentDay(): number {
-  return new Date(Date.now()).getUTCDate();
+function currentDay(now: number): number {
+  return new Date(now).getUTCDate();
 }
 
 function renderBirthdays(api = new FakeApi()) {
@@ -40,12 +41,12 @@ describe('visão Aniversários', () => {
     vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
     const api = new FakeApi();
     api.now = fixedNow;
-    const month = currentMonth();
-    const day = currentDay();
+    const month = currentMonth(fixedNow);
+    const day = currentDay(fixedNow);
     const helena = api.addPerson('Helena Prado', {
       birthMonth: month,
       birthDay: day,
-      birthYear: currentYear() - 34,
+      birthYear: currentYear(fixedNow) - 34,
     });
     api.addPerson('Tomás Alves', { birthMonth: month, birthDay: day, birthYear: null });
     renderBirthdays(api);
@@ -62,7 +63,7 @@ describe('visão Aniversários', () => {
   it('troca o mês e mostra o vazio do mês', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado', { birthMonth: 2, birthDay: 12, birthYear: 1992 });
     api.addPerson('Marina Costa', { birthMonth: 2, birthDay: 3, birthYear: null });
     renderBirthdays(api);

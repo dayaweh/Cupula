@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { todayClock } from './today-agenda.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
-const CLOCK = todayClock(Date.now(), 'America/Sao_Paulo');
+const CLOCK = todayClock(FIXED_NOW, 'America/Sao_Paulo');
 
 function captureForm(): Promise<HTMLElement> {
   return screen.findByRole('form', { name: 'Captura rápida' });

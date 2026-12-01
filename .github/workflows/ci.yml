@@ -20,6 +20,9 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - name: Antivírus do runner não inspeciona a pasta do repositório nem a temporária
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath "${{ github.workspace }}", "$env:RUNNER_TEMP", "$env:TEMP"
       - name: Scripts de instalação continuam bloqueados
         shell: bash
         run: grep -qx 'ignore-scripts=true' .npmrc

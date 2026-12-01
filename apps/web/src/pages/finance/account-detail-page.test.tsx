@@ -11,6 +11,7 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { monthShortLabel, monthOf, shiftMonth, todayDay } from './finance-format.ts';
 import { FinanceAccountDetailPage } from './account-detail-page.tsx';
 import { StatementStateBadge } from './statement-panel.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TODAY = todayDay(TIME_ZONE);
 const THIS_MONTH = monthOf(TODAY);
@@ -23,6 +24,7 @@ function dayIn(month: string, day: number): string {
 }
 
 function renderDetail(api: FakeApi, accountId: string) {
+  api.now = FIXED_NOW;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
   });
@@ -113,7 +115,7 @@ describe('detalhe da conta comum', () => {
     const api = new FakeApi();
     const account = api.addFinanceAccount('Carteira', 'cash', {
       openingBalanceCents: 5_000,
-      archivedAt: Date.now(),
+      archivedAt: FIXED_NOW,
     });
     renderDetail(api, account.id);
 

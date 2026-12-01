@@ -12,6 +12,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -529,7 +530,7 @@ describe('lista, arquivo e overview (9.3 C1, item 6)', () => {
     const statusId = (name: string): string =>
       text(statuses.find((item) => item.name === name)?.id);
     const days = (count: number): string =>
-      formatDay(Date.now() + count * 86_400_000, 'America/Sao_Paulo');
+      formatDay(FIXED_NOW + count * 86_400_000, 'America/Sao_Paulo');
 
     const reform = await createProject(signed, {
       cupolaId,
@@ -581,7 +582,7 @@ describe('agenda do projeto (2.7)', () => {
     const signed = await signedIn();
     const space = await createCupola(signed);
     const days = (count: number): string =>
-      formatDay(Date.now() + count * 86_400_000, 'America/Sao_Paulo');
+      formatDay(FIXED_NOW + count * 86_400_000, 'America/Sao_Paulo');
     const project = await createProject(signed, {
       cupolaId: text(space.id),
       name: 'Reforma da cozinha',
@@ -594,7 +595,7 @@ describe('agenda do projeto (2.7)', () => {
       json: { title: 'Demolição', day: days(2) },
     });
 
-    const from = Date.now();
+    const from = FIXED_NOW;
     const to = from + 5 * 86_400_000;
     const response = await call(
       signed.app,
@@ -761,7 +762,7 @@ describe('404 para id alheio ou inexistente (9.3 C1, item 7)', () => {
   it('responde 404 em toda rota com id de cúpula, status, projeto ou marco', async () => {
     const signed = await signedIn();
     const wide = 62 * 86_400_000;
-    const from = Date.now();
+    const from = FIXED_NOW;
     const cases: readonly (readonly [string, string, Record<string, unknown> | undefined])[] = [
       ['GET', `/cupolas/${MISSING_ID}`, undefined],
       ['PATCH', `/cupolas/${MISSING_ID}`, { baseRevision: 1, name: 'x' }],

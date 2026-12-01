@@ -6,6 +6,7 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { shiftDay, todayDayKey } from './people-format.ts';
 import { PeoplePage } from './people-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function LocationProbe() {
   const location = useLocation();
@@ -28,7 +29,7 @@ function renderPeople(api = new FakeApi(), path = '/pessoas') {
 describe('lista de pessoas', () => {
   it('mostra nome, apelido, empresa e a contagem', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado', {
       nickname: 'Lena',
       company: 'Ateliê Prado',
@@ -48,7 +49,7 @@ describe('lista de pessoas', () => {
   it('busca com debounce e anuncia a contagem', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     api.addPerson('Tomás Alves');
     renderPeople(api);
@@ -66,7 +67,7 @@ describe('lista de pessoas', () => {
   it('filtra por círculo, tag, área e "a contatar"', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.addCircle('Família', { palette: 'magenta' });
     const trabalho = api.addCircle('Trabalho', { palette: 'blue' });
     const casa = api.addLifeArea('Casa');
@@ -118,7 +119,7 @@ describe('lista de pessoas', () => {
   it('ordena por nome, último contato e próximo prazo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado', {
       contactEveryDays: 7,
       cadenceStartedDay: '2026-01-01',
@@ -150,7 +151,7 @@ describe('lista de pessoas', () => {
   it('mostra cada pessoa como cartão e abre os filtros numa folha', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.addCircle('Família', { palette: 'magenta' });
     const trabalho = api.addCircle('Trabalho', { palette: 'blue' });
     api.addPerson('Helena Prado', { circleIds: [familia.id] });
@@ -174,7 +175,7 @@ describe('lista de pessoas', () => {
   it('navega pela lista com setas, Home e End, e abre com Enter', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     api.addPerson('Marta Lima');
     api.addPerson('Tomás Alves');
@@ -202,7 +203,7 @@ describe('lista de pessoas', () => {
   it('abre a criação rápida com N e cria a pessoa com nome, apelido e círculo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.addCircle('Família', { palette: 'magenta' });
     api.addPerson('Helena Prado');
     renderPeople(api);
@@ -230,7 +231,7 @@ describe('lista de pessoas', () => {
 
   it('mostra o prazo da cadência na linha', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const today = todayDayKey();
     const helena = api.addPerson('Helena Prado', { contactEveryDays: 7 });
     api.addPersonInteraction(helena.id, { occurredOn: shiftDay(today, -4) });
@@ -245,7 +246,7 @@ describe('lista de pessoas', () => {
   it('lê os filtros do endereço e grava a escolha de volta', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.addCircle('Família', { palette: 'magenta' });
     api.addPerson('Helena Prado', {
       circleIds: [familia.id],
@@ -271,7 +272,7 @@ describe('lista de pessoas', () => {
   it('mostra o vazio do filtro e limpa a busca e os filtros', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     renderPeople(api);
 
@@ -286,7 +287,7 @@ describe('lista de pessoas', () => {
 
   it('mostra o vazio, o carregando e o erro com tentar de novo', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const view = renderPeople(api);
 
     expect(screen.getByRole('status', { name: 'Carregando pessoas' })).toBeVisible();
@@ -295,7 +296,7 @@ describe('lista de pessoas', () => {
     view.unmount();
 
     const broken = new FakeApi();
-    broken.now = Date.now();
+    broken.now = FIXED_NOW;
     broken.addPerson('Helena Prado');
     broken.force('GET /people', 500, 'internal_error');
     renderPeople(broken);

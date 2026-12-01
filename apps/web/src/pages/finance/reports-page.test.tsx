@@ -15,6 +15,7 @@ import {
   todayDay,
 } from './finance-format.ts';
 import { FinanceReportsPage } from './reports-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 interface Fixture {
   api: FakeApi;
@@ -23,7 +24,7 @@ interface Fixture {
 }
 
 function setup(): Fixture {
-  const today = dayInZone(Date.now(), TIME_ZONE);
+  const today = dayInZone(FIXED_NOW, TIME_ZONE);
   const month = today.slice(0, 7);
   const year = Number(month.slice(0, 4));
   const number = Number(month.slice(5, 7));

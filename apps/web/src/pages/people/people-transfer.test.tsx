@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { PeoplePage } from './people-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const VCARD = [
   'BEGIN:VCARD',
@@ -69,7 +70,7 @@ describe('importação e exportação de contatos', () => {
   it('mostra a prévia, pula o duplicado, importa o resto e desfaz o lote', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado', {
       phones: [{ label: 'Celular', number: '(11) 98765-4321' }],
     });
@@ -122,7 +123,7 @@ describe('importação e exportação de contatos', () => {
   it('importa o duplicado quando o dono marca "criar mesmo assim"', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado', {
       phones: [{ label: 'Celular', number: '(11) 98765-4321' }],
     });
@@ -145,7 +146,7 @@ describe('importação e exportação de contatos', () => {
   it('recusa arquivo acima de 10 MB antes de chamar a prévia', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     renderPeople(api);
     await screen.findByRole('link', { name: 'Helena Prado' });
@@ -163,7 +164,7 @@ describe('importação e exportação de contatos', () => {
   it('explica a prévia vencida sem fechar o diálogo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado', {
       phones: [{ label: 'Celular', number: '(11) 98765-4321' }],
     });
@@ -183,7 +184,7 @@ describe('importação e exportação de contatos', () => {
   it('exporta todas as pessoas e o filtro atual em .vcf', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.addCircle('Família', { palette: 'magenta' });
     api.addPerson('Helena Prado', { circleIds: [familia.id] });
     const clicked = vi
@@ -217,7 +218,7 @@ describe('importação e exportação de contatos', () => {
   it('exporta o filtro de círculo da lista', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.addCircle('Família', { palette: 'magenta' });
     api.addPerson('Helena Prado', { circleIds: [familia.id] });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);

@@ -114,6 +114,7 @@ describe('gaveta do celular', () => {
 
 describe('paleta de comandos do app', () => {
   it('abre com Ctrl+K e leva a qualquer área', async () => {
+    await import('../pages/finance/index.ts');
     const user = userEvent.setup();
     renderApp();
     await user.keyboard('{Control>}k{/Control}');

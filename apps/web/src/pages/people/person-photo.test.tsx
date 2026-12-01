@@ -6,6 +6,7 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { PersonForm } from './person-form.tsx';
 import { cropPhotoSquare, validatePhotoFile } from './person-photo.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 let canvasWidth = 0;
 
@@ -70,7 +71,7 @@ describe('foto da pessoa', () => {
 
   it('avisa o tipo errado sem abrir o recorte', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderForm(api);
 
     const dialog = await screen.findByRole('dialog', { name: 'Nova pessoa' });
@@ -85,7 +86,7 @@ describe('foto da pessoa', () => {
   it('recorta, envia e cria a pessoa já com a foto', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderForm(api);
 
     const dialog = await screen.findByRole('dialog', { name: 'Nova pessoa' });
@@ -113,7 +114,7 @@ describe('foto da pessoa', () => {
   it('remove a foto da pessoa com a revisão atual', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado', { photoFileId: api.id() });
     renderForm(api, helena.id);
 

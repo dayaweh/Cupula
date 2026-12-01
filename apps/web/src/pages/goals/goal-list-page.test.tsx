@@ -10,9 +10,10 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { dateKeyOf } from '../calendar/task-dialog.tsx';
 import { todayKey } from '../calendar/task-item.tsx';
 import { GoalsListPage } from './goals-list-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const DAY = 86_400_000;
-const TODAY = todayKey(Date.now());
+const TODAY = todayKey(FIXED_NOW);
 
 function shiftDay(day: string, days: number): string {
   const [year, month, date] = day.split('-').map(Number);
@@ -45,7 +46,7 @@ function activeList(): HTMLElement {
 describe('tela de metas', () => {
   it('mostra percentual, status e as arquivadas à parte', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const completed = api.addGoal('Ler 600 páginas', {
       startValue: 0,
       targetValue: 600,
@@ -85,7 +86,7 @@ describe('tela de metas', () => {
   it('filtra por status e mostra o vazio do filtro', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const completed = api.addGoal('Ler 600 páginas', {
       startValue: 0,
       targetValue: 600,
@@ -114,7 +115,7 @@ describe('tela de metas', () => {
   it('reordena por teclado e salva a ordem completa', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addGoal('Primeira', { startDay: TODAY });
     api.addGoal('Segunda', { startDay: TODAY });
     renderList(api);
@@ -130,7 +131,7 @@ describe('tela de metas', () => {
 
   it('isola a direção do título e do nome da área no `<bdi>` (SEG-4-04)', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const marked = '\u202Egnp.100';
     const area: LifeArea = {
       id: api.id(),
@@ -154,7 +155,7 @@ describe('tela de metas', () => {
 
   it('trata o título como texto, nunca como HTML', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addGoal('<b>negrito</b>', {
       description: '<script>alert(1)</script>',
       startDay: TODAY,
@@ -176,7 +177,7 @@ describe('tela de metas', () => {
   it('apaga a meta e desfaz pelo aviso, casando a atividade goal_delete', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const goal = api.addGoal('Casa de pedra', { startDay: TODAY });
     renderList(api);
 

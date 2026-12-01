@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { routes } from './router.tsx';
 import { FakeApi } from './test/fake-api.ts';
 import { renderApp } from './test/render-app.tsx';
+import { FIXED_NOW } from '../../../test-support/clock.ts';
 
 const LAZY_TIMEOUT = 10_000;
 
@@ -461,7 +462,7 @@ describe('rotas do Quadro dos Sonhos', () => {
 describe('rotas de pessoas', () => {
   it('/pessoas abre a lista', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     renderApp('/pessoas', { api });
 
@@ -473,7 +474,7 @@ describe('rotas de pessoas', () => {
 
   it('/pessoas/a-contatar abre a visão A contatar', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderApp('/pessoas/a-contatar', { api });
 
     expect(
@@ -484,7 +485,7 @@ describe('rotas de pessoas', () => {
 
   it('/pessoas/aniversarios abre a visão de aniversários', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderApp('/pessoas/aniversarios', { api });
 
     expect(
@@ -494,7 +495,7 @@ describe('rotas de pessoas', () => {
 
   it('/pessoas/:personId abre o detalhe real com as abas', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderApp(`/pessoas/${helena.id}`, { api });
 

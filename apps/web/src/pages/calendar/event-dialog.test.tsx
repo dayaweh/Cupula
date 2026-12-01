@@ -11,6 +11,7 @@ import {
   type EventFormValues,
   type EventSaveInput,
 } from './event-dialog.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TIME_ZONE = 'America/Sao_Paulo';
 
@@ -40,7 +41,7 @@ const SERIES_VALUES: EventFormValues = {
 };
 
 function renderDialog(overrides: Partial<EventDialogProps> = {}, api = new FakeApi()) {
-  api.now = Date.now();
+  api.now = FIXED_NOW;
   api.install();
   const onSubmit = vi.fn<(input: EventSaveInput) => void>();
   const onDelete = vi.fn();
