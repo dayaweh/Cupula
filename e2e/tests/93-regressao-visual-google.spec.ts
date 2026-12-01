@@ -243,12 +243,11 @@ function snapshotName(state: StateName, width: 1280 | 360, theme: Theme): string
 }
 
 async function ensureSyncError(): Promise<void> {
+  armSyncFailures();
   const status = await request().get(`${VISUAL_URL}/api/v1/integrations/google/status`);
   const body: unknown = await status.json();
   const error = isRecord(body) ? body['error'] : null;
   if (error !== null && error !== undefined) return;
-  if (fake === null) throw new Error('O servidor falso não foi iniciado.');
-  fake.failNext({ status: 500, pathIncludes: '/events' });
   await syncOnce();
   const after = await request().get(`${VISUAL_URL}/api/v1/integrations/google/status`);
   const afterBody: unknown = await after.json();
@@ -256,6 +255,18 @@ async function ensureSyncError(): Promise<void> {
   if (afterError === null || afterError === undefined) {
     throw new Error('A sincronização não deixou o erro de Google que a baseline precisa.');
   }
+}
+
+function armSyncFailures(): void {
+  if (fake === null) throw new Error('O servidor falso não foi iniciado.');
+  fake.failNext({ status: 500, pathIncludes: '/events', times: 1000 });
+}
+
+async function syncError(): Promise<boolean> {
+  const status = await request().get(`${VISUAL_URL}/api/v1/integrations/google/status`);
+  const body: unknown = await status.json();
+  const error = isRecord(body) ? body['error'] : null;
+  return error !== null && error !== undefined;
 }
 
 function defineSemCredencial(width: 1280 | 360): void {
@@ -352,6 +363,18 @@ test.describe('Integrações com erro em 1280 px', () => {
 });
 
 test.describe('Integrações com erro em 360 px', () => {
-  test.use({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+  test.use({ viewport: { width: 360, height: 1300 }, isMobile: true, hasTouch: true });
   defineErro(360);
+});
+
+test.describe('Integrações com erro resistem a novas rodadas', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('o erro continua depois de outra tentativa de sincronização', async () => {
+    await ensureSyncError();
+    await expect(syncError()).resolves.toBe(true);
+
+    await syncOnce();
+    await expect.poll(syncError).toBe(true);
+  });
 });

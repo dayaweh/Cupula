@@ -56,6 +56,32 @@ export async function patchSettings(page: Page, patch: Record<string, unknown>):
   expect(status, `PATCH /settings falhou: ${JSON.stringify(body)}`).toBe(200);
 }
 
+export const HOME_QUOTE = {
+  text: 'A vida é o que acontece enquanto você faz planos.',
+  author: 'Ana Terra',
+} as const;
+
+export async function seedHomeQuote(page: Page): Promise<void> {
+  const body = await apiGet(page, '/api/v1/quotes');
+  const items = body['items'];
+  let found = false;
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (
+        typeof item === 'object' &&
+        item !== null &&
+        Reflect.get(item, 'text') === HOME_QUOTE.text
+      ) {
+        found = true;
+      }
+    }
+  }
+  if (!found) {
+    await apiCreate(page, '/api/v1/quotes', { text: HOME_QUOTE.text, author: HOME_QUOTE.author });
+  }
+  await patchSettings(page, { quotes: { builtIn: false } });
+}
+
 export async function seedReminders(
   page: Page,
   count: number,
