@@ -1548,6 +1548,154 @@ Onde os dois divergem, vale o código (e o registro; a lista também está na 11
 - **Leitor de tela real, Firefox/Edge/Safari, papéis editor/leitor no navegador (até a 13.5), o arrastar do recorte da exportação com o mouse e o Openverse real** não foram exercitados, como nas fases anteriores; a matriz 404/403 é coberta pelos testes de rota e o Openverse, pelo fake.
 - **O e2e e as baselines da fase 9 são da F7 e do Q**: `e2e/tests/sonhos.spec.ts` (jornada do critério de pronto, zero CSP, zero erro de console e zero requisição externa) e `99-regressao-visual-sonhos.spec.ts` (**36 baselines**: 9 telas × 2 temas × 1280 e 360 px).
 
+## Início, busca, diário e revisão (fase 10)
+
+Contrato em `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 estão na seção 11, as escolhas do contrato na 11.28, o aceite do protótipo na 11.29 e os ajustes da construção na 11.30); segurança em `docs/seguranca/fase-10.md`; revisão em `docs/revisao/fase-10.md`; números em `docs/medicoes/fase-10.md`; QA em `docs/qa/fase-10.md`. As decisões estruturais estão em `docs/adr/0018-diario-e-revisao-como-notas-pessoais.md`. **Nenhuma dependência nova** (o gráfico de humor, os números do "Meu ano" e o PNG usam SVG/canvas próprios, e o Open-Meteo é `fetch` nativo pelo `http.ts`), e a CSP não mudou.
+
+**Diário e revisão são notas comuns; a data mora na tabela.** O dia é uma página da coleção "Diário" (modelo `b.journal`) e a semana é uma página da coleção "Revisões"; as coleções são páginas-mãe em `special_pages`. O que o calendário, a revisão e o "Meu ano" leem sem abrir o texto fica em `journal_days` e `weekly_reviews`. **Diário, revisão, foco, buscas recentes, frases, Início e clima são sempre pessoais**: não há papel de cúpula, e a fronteira é o guarda único `special-page-guard.ts`, usado pelo serviço de páginas, pelo vínculo de projeto e pela busca. O clima é repassado pelo servidor com hosts fixos, coordenadas arredondadas e interruptor.
+
+### Modelo das 7 tabelas
+
+A migração `0017_today.sql` cria as tabelas com `baseColumns()` (`id`, `user_id`, `created_at`, `updated_at`, `deleted_at`), os `CHECK` das listas fechadas e os índices parciais `deleted_at is null`, como nas fases anteriores. **Não há reconstrução de tabela nem coluna nova em tabela existente**; a última migração era a `0016_dreams`. `migrate.test.ts` aplica a `0017` sobre um banco com as migrações até a `0016` e dados de todas as áreas e confere contagens, ids, revisões, FKs e que nenhuma linha nova nasce; `export.test.ts` leva as seis tabelas pessoais, recusa escopo trocado e lista fechada, anula/descarta ligação órfã com aviso e reindexa, e confere que `weather_cache` fica fora.
+
+- **`special_pages`** guarda `kind` (`journal` | `reviews`) e `page_id` (**NOT NULL**) → `pages`; o único `special_pages_kind_uq (user_id, kind)` entre vivos garante uma coleção de cada tipo. É organização, não a fonte da data: apagar a mãe e abrir o diário cria outra.
+- **`journal_days`** guarda `day` (texto `AAAA-MM-DD`), `page_id` nulo enquanto a nota não existe, `mood` inteiro nulo com `CHECK` 1–5, `starred` (0/1) e `highlight` (≤ 280). O único `(user_id, day)` e os índices parciais `(user_id, starred)` e `(user_id, page_id)` sustentam o calendário e o "Meu ano".
+- **`weekly_reviews`** guarda `week_start` (com `CHECK` de data real e `strftime('%w') = '1'`, sempre segunda), `status` (`done` | `skipped`), `page_id` nulo (o `CHECK` exige nulo em `skipped`), `answers_json`, `highlight` (≤ 500), `completed_at` e `revision`. O único `(user_id, week_start)` entre vivos impede duas revisões da mesma semana.
+- **`task_focus`** guarda `task_id` → `tasks` e `week_start` (com o mesmo `CHECK` de segunda); o único `(user_id, task_id, week_start)` entre vivos impede a marca repetida e o índice `(user_id, week_start)` serve a lista e o teto.
+- **`search_recents`** guarda `query` (até 200), `query_key` normalizado e `used_at`; o único `(user_id, query_key)` faz a busca repetida subir em vez de duplicar, e o índice `(user_id, used_at desc)` devolve as 10 últimas.
+- **`quotes`** guarda `text` (500), `author` (120) nulo e `position`; o índice `(user_id, position)` entre vivos serve a ordem.
+- **`weather_cache`** guarda `latitude`/`longitude` em **centésimos** (inteiros), `payload_json` e `fetched_at`, com o único `(user_id, latitude, longitude)`; **não tem `deleted_at`** e é a única tabela da fase **fora** da exportação e da importação — é cache autoconfigurado.
+
+**Reuso sem esquema novo.** `settings` ganha as chaves `home`, `journal`, `review`, `quotes`, `weather` e `year`; `pages` continua sendo a nota; a atividade usa `journal_open`, `journal_star`, `review_complete`, `review_skip`, `task_focus` e `task_unfocus`; o sino usa `journal_daily` e `weekly_review` em `REMINDER_SOURCES`, sem job novo; a busca usa o índice da fase 1 e o tipo `page` ganha a marca `special`; a exportação leva as seis tabelas pessoais e o `settleTodayImport` corrige ligações órfãs.
+
+### Serviços e regras puras
+
+As regras puras vivem em `packages/domain/src/today/` e recebem fuso, `today` e limites por parâmetro: `week.ts` (`weekStartOf`, `weekRange`, `pendingWeek`, `weekNumber` ISO), `journal-title.ts` (título do dia e da semana, "Diário: 30 de novembro de 2026" e "Revisão: semana 48 (23 a 29 de nov. de 2026)"), `home-cards.ts` (`normalizeHomeCards`), `quotes.ts` (as 60 embutidas com autor e obra), `quote-of-day.ts` (`pick`, `hash(userId, dia) mod n`, estável no dia), `weather-codes.ts` (WMO → 9 condições) e `review-doc.ts` (o documento da nota da revisão). Nada aqui toca banco.
+
+- **`special-pages.ts`**: `ensure(ctx, kind)`, idempotente; a coleção nasce no primeiro uso, com o título do dia/semana vindo de `journal-title.ts`.
+- **`journal.ts`**: `open` (transação, cria a nota sob a coleção e liga a data; idempotente, inclusive sob concorrência, e a perdedora vai para a lixeira), `get`, `update` (humor/estrela/destaque; humor não registra atividade), `month` (calendário, com um `leftJoin` em `pages`), `summary` (painel "O dia": ocorrências visíveis da agenda, tarefas concluídas, hábitos marcados, gasto total e 5 maiores despesas, viagens começando/terminando e sonhos realizados).
+- **`weekly-reviews.ts`**: `pending`, `summary`, `get`, `complete`, `skip` e o desfazer pelo retrato. `summary` monta os cinco passos: números da semana e da anterior (`previous`), dinheiro, metas/sonhos/viagens, humor de 7 dias e o foco que sobrou. `complete` roda numa transação: grava a linha, cria/atualiza a nota com `review-doc.ts`, aplica o foco da semana seguinte e registra a atividade; `skip` numa semana `done` responde 409.
+- **`task-focus.ts`**: `list`, `mark`, `unmark` e `applyFocusWeek`; a marca é do membro (`user_id`), só tarefa aberta pode ser marcada (`requireOpen` no passo 5), concluir mantém a marca até o fim da semana, o teto duro é 50 e `applyFocusWeek` **une** o desejado às linhas existentes da semana-alvo. A resposta traz `count` e `myRole` (o papel do usuário na cúpula do projeto da tarefa, nulo na tarefa pessoal), resolvido em lote por `projectRolesOf`.
+- **`year-summary.ts`**: `read(ctx, year)` agrega por área, mês e categoria; sonhos, viagens, metas, sequências, finanças, humor, notas e destaques (respostas "Destaque da semana" das revisões + dias com estrela **e** destaque não vazio). Aceita 2000 até o ano corrente; futuro é 400.
+- **`life-area-panel.ts`**: `read(ctx, areaId)` devolve projetos (com status e progresso agregado no SQL), as 20 tarefas abertas mais próximas do prazo e as concluídas nos últimos 30 dias, metas, hábitos, sonhos, viagens, pessoas, notas ligadas (até 20) e 12 meses de Roda da Vida; área alheia ou apagada 404.
+- **`home.ts`**: `finance(ctx)` (gasto do mês, orçamento, 3 categorias perto do limite e 3 vencimentos, sem pagar a visão geral inteira) e `goals(ctx)` (3 metas ativas mais próximas do prazo); sem conta/meta, `204`/lista vazia e o cartão some.
+- **`quotes.ts`**: CRUD e `today(ctx)`, com o conjunto do dia = próprias + embutidas (se `settings.quotes.builtIn`), teto de 500 e reordenação numa transação.
+- **`weather.ts`**: `searchPlaces` e `read`, com `WeatherClient` injetável (fake em `test-support/weather-fake.ts`); fila de 1 pedido por segundo por usuário na busca de cidade, cache de 50 buscas de cidade no processo, cache de 1 h em `weather_cache`, `stale`/`fetchedAt` na falha, `204` sem dado e cache servido com "Recursos online" desligado.
+- **Ajustes em serviços existentes**: `search.ts` (filtros, `special`, recentes), `pages.ts` e `projects.ts` (o guarda), `tasks.ts` (`focusWeek` e `q`), `reminder-horizon.ts`/`reminders.ts` (duas fontes), `settings.ts` (seis chaves), `exporter.ts`/`vault.ts` (tabelas e `settleTodayImport`).
+- **Cliente externo**: `external/open-meteo.ts` (`forecast(lat, lon, timeZone)` e `geocode(name)`), pelo `http.ts` (host fixo, sem redirect, timeout de 8 s, leitura de até 256 KiB, `User-Agent` do app).
+
+### Início em grade, 15 cartões e "Editar Início"
+
+- **Identificadores fechados** em `HOME_CARD_IDS`: `capture`, `journal`, `agenda`, `tasks`, `focus`, `habits`, `finance`, `goals`, `projects`, `people`, `trip`, `dream`, `weather`, `quote`, `reminders`. O padrão é a ordem da seção 1 do contrato, todos visíveis, guardado em `settings.home`.
+- **Grade de três colunas** no computador (`md:grid-cols-3`), com a captura rápida ocupando a largura toda, e uma coluna em 360 px. A ordem do "Editar Início" é a de leitura (esquerda para a direita, de cima para baixo). O cartão que devolve `null` (vazio ou desligado) usa `empty:hidden`, então não reserva célula (QA-10-02).
+- **Leitura tolerante**: id desconhecido é descartado, id que falta entra visível no fim (cartão de fase futura aparece sozinho) e repetido fica só o primeiro; "Restaurar padrão" volta aos 15. Testado no contrato e na tela.
+- **"Editar Início"**: botão no cabeçalho e atalho dos Ajustes (`/?editar=inicio`, lido e limpo pela `HomePage`); cada cartão vira uma linha com alça de arrastar, interruptor "Mostrar" e "Mover para cima/baixo" por teclado, com anúncio em `aria-live`; "Concluir" grava de uma vez, "Cancelar" descarta; o modo de edição não carrega os dados dos cartões.
+- **Cartões novos**: Diário de hoje (5 humores com desfazer, estrela, "Abrir diário"; marcar humor não cria a nota), Foco da semana (até 5, com "feita" e "+N"; a conclusão respeita o papel), Finanças do mês (gasto × orçamento, 3 categorias e 3 vencimentos; sem orçamento mostra só o gasto, e sem conta o cartão some), Metas em andamento (3 com prazo mais próximo e percentual), Clima (cidade, agora, mínima/máxima e 3 dias, "atualizado há X" quando velho) e Frase do dia (texto e autor, rodízio estável no dia).
+- **Aviso "Revisão da semana pendente"**: faixa acima da grade, com "Fazer agora" e "Pular esta semana"; não entra em `settings.home` e não pode ser escondida enquanto a semana pendente não tem linha. O "Pular" oferece desfazer e restaura a pendência.
+
+### Diário: nota comum + `journal_days`
+
+- **Coleção "Diário"** criada no primeiro uso em `special_pages` (`kind = 'journal'`), com a página-mãe em Anotações. Se o usuário apagar a mãe, a próxima abertura cria outra; as notas existentes continuam onde estão.
+- **Abrir um dia** (`POST /journal/:day/open`) é idempotente: cria a nota com o título longo e o modelo `b.journal` sob a coleção, liga em `journal_days.page_id` e devolve o `pageId`. Se a nota ligada foi para a lixeira, abrir cria outra e religa; restaurar a antiga **não** troca a ligação. Duas aberturas simultâneas devolvem a mesma nota e criam uma única coleção.
+- **Datas**: `day` no fuso do usuário; futuro é 400 `journal_future_day`, passado sem limite. Renomear a nota é livre e não muda o dia.
+- **Humor, estrela e destaque**: escala fechada `MOODS = [1,2,3,4,5]` (péssimo, ruim, ok, bom, ótimo), `PUT /journal/:day` grava na hora; humor não entra na atividade (ruído), estrela e destaque entram.
+- **Painel "O dia"** (`GET /journal/:day/summary`) lê ao vivo a agenda visível, as tarefas concluídas, os hábitos marcados, o gasto e as 5 maiores despesas, as viagens começando/terminando e os sonhos realizados. Fica ao lado da nota em 1280 px e abaixo, recolhido, em 360 px. **"Inserir resumo"** cola no fim da nota um bloco de texto comum, montado no front pelo editor, com desfazer do editor — não há bloco especial nem dado vivo dentro da nota.
+- **Calendário** (`/diario`, `GET /journal?month=`): grade com dias que têm nota, humor e estrela, navegação por setas e o atalho "Diário de hoje".
+
+### Revisão em 5 passos e o retrato para desfazer
+
+- **Semana fixa de segunda a domingo**, chave `weekStart` = segunda, no fuso do usuário, independente de `settings.calendar.weekStartsOn`. `:weekStart` que não é segunda responde 400 `review_invalid_week`; semana futura 400 `review_future_week`.
+- **Pendência** (`GET /reviews/pending`): no domingo é a semana corrente; de segunda a sábado, a anterior. Só a mais recente fica pendente; as antigas não acumulam, mas podem ser feitas por `/revisao/:weekStart`.
+- **Passos**: (1) a semana em números — tarefas concluídas, atrasadas no fim da semana, hábitos marcados sobre o esperado, eventos visíveis, humor médio e gráfico de 7 dias, com a diferença sobre a semana anterior (`previous`) quando há dado; (2) dinheiro — gasto da semana, do mês até domingo contra o orçado e 3 maiores despesas; (3) metas, sonhos e viagens — metas com check-in/progresso, sonhos que mudaram de status e viagens que começaram, terminaram ou estão a menos de 30 dias; (4) perguntas — uma caixa por pergunta dos Ajustes, com contador e teto de 10 000; (5) próxima semana — o foco que sobrou, "manter/soltar" um a um ou "manter todos", e a escolha de novas tarefas por busca no servidor.
+- **Concluir** (`POST /reviews/:weekStart/complete`) roda numa transação: grava `weekly_reviews` (`done`), cria ou atualiza a nota da coleção "Revisões" com as respostas em seções e os números dos passos 1–3 como texto fixo, e aplica o foco escolhido na semana seguinte **unindo** ao que já estava marcado (teto de 50). **Pular** (`POST .../skip`) grava `skipped` sem nota; pular uma semana `done` responde 409.
+- **Reabrir** uma semana `done` carrega as respostas; concluir de novo atualiza a mesma nota. Uma semana `skipped` pode ser feita depois e vira `done`.
+- **Desfazer**: o retrato `reviewCompleteSnapshot` guarda a linha, a nota e o foco das duas semanas; desfazer apaga a linha, manda a nota criada para a lixeira (ou restaura a anterior) e reverte o foco; `reviewSkipSnapshot` apaga a linha do pulo. O QA-10-01 corrigiu o `sameJson` que bloqueava o desfazer da conclusão original depois de desfazer a reabertura.
+
+### Foco da semana: `focusWeek` e `myRole`
+
+`task_focus` é uma marca pessoal por tarefa e semana. `PUT /tasks/:id/focus { weekStart }` marca, `DELETE /tasks/:id/focus?weekStart=` desmarca e `GET /tasks/focus?weekStart=` lista (só tarefas que o usuário lê), com `count` e `myRole`. A lista de Tarefas ganhou o filtro "Foco da semana" e o selo "Foco"; o filtro usa o servidor (`GET /tasks?focusWeek=`) e a chave de cache considera `q` e `focusWeek`. Acima de 5 a tela avisa; o teto duro de 50 responde `focus_limit`. Concluir a tarefa mantém a marca até o fim da semana; apagar a tarefa esconde a marca nas leituras e o desfazer a traz de volta.
+
+### Busca: filtros, grupos, recentes e `q` no `GET /tasks`
+
+- **`GET /search`** aceita `lifeAreaId`, `from`/`to` (dias, sobre a atualização do item), `scope` (`all` | `personal` | id de cúpula) e `entityTypes`, limitado a `MAX_SEARCH_LIMIT` (50). O filtro de área vale para os tipos que têm área; os outros somem quando a área é pedida. Tarefa de projeto de cúpula resolve o escopo pelo projeto.
+- **A `/busca`** agrupa por tipo na ordem notas, tarefas, eventos, projetos, metas, hábitos, pessoas, viagens, sonhos e finanças; cada grupo mostra 5 e "Ver mais" filtra pelo tipo. O resultado de página traz `special: 'journal' | 'review'` para o ícone. Em 360 os filtros abrem numa gaveta.
+- **Diário e revisões** entram na busca normal como páginas pessoais; outro membro não as encontra.
+- **Recentes** (`search_recents`): gravadas ao enviar a busca na `/busca` e ao escolher um resultado no Ctrl+K com texto digitado; `query_key` normalizado (NFKC/NFD sem acento, minúsculas, espaços colapsados), único por usuário, guarda as 10 últimas por uso, com `GET`, `DELETE` (limpar tudo) e `DELETE /:id`. Limpar apaga a linha de verdade.
+- **Ctrl+K**: comandos "Diário de hoje", "Fazer revisão da semana" (pendente ou corrente), "Meu ano" e "Buscar em tudo" (`/busca?q=`, com `pinLast`, sempre na última linha quando há texto); as recentes aparecem com o campo vazio. **Nenhum atalho de tecla única novo**; a lupa da `/busca` fica na barra superior.
+- **`GET /tasks`** ganhou `q` (FTS no título, termos normalizados, até 200 caracteres), usado pelo passo 5 da revisão e pelo filtro de foco.
+
+### "Meu ano" e exportação PNG
+
+`GET /year/:year` (2000 até o ano corrente; futuro 400) devolve o período de 1/jan a 31/dez ou até hoje: por área (tarefas concluídas, metas concluídas, dias de hábito, sonhos realizados, viagens feitas, projetos fechados e média da Roda da Vida); listas de sonhos, viagens e metas; as 3 maiores sequências de hábitos; finanças (receitas, despesas, saldo e 3 maiores categorias); humor por mês e distribuição 1–5; notas escritas (sem contar diário e revisões, que têm contagem própria: dias com diário e revisões feitas); e destaques em ordem de data. **Os totais do cabeçalho e do PNG somam as áreas**, então tarefa concluída sem área não entra no total (observação da QA, registrada). A exportação é no navegador: história **1080 × 1920** ou quadrada **2160 × 2160**, até 6 destaques, com a frase de abertura de `settings.year.titles`; sem link público e sem chamada ao servidor.
+
+### Painel por área
+
+`GET /life-areas/:id/panel` devolve, só com o que o usuário lê: projetos associados à área por ele (status e progresso), as 20 tarefas abertas mais próximas do prazo e as concluídas nos últimos 30 dias, metas, hábitos, sonhos, viagens, pessoas, as notas ligadas a qualquer desses itens (até 20, pelo `links`) e 12 meses de Roda da Vida. "Avaliar este mês" abre `/metas/roda-da-vida` com a área focada; a Roda ganhou "Ver área" em cada fatia e na lista. Finanças fica fora (lançamentos não têm área); área apagada ou de outro usuário 404.
+
+### Lembretes do diário e da revisão
+
+Duas fontes novas em `REMINDER_SOURCES`, sem job novo, na janela do horizonte existente e no fuso do usuário:
+
+- **`journal_daily`**: com `settings.journal.reminder.enabled` (padrão desligado), uma ocorrência por dia no horário escolhido (padrão 21:00), só se o dia ainda não tem nota nem humor; abrir o diário ou marcar o humor limpa a pendência do dia. A entidade é o dia (`AAAA-MM-DD`).
+- **`weekly_review`**: com `settings.review.reminder.enabled` (padrão ligado), no dia da semana e hora escolhidos (padrão domingo 18:00), só se a **semana pendente** daquele dia não tem linha; concluir ou pular limpa. A entidade é a segunda da semana pendente (`pendingWeek`), não `weekStartOf`.
+
+### Clima e frases
+
+- **Clima**: cidade escolhida à mão pela busca do próprio Open-Meteo (`GET /weather/places?q=`, 2 a 80 caracteres, 503 `online_disabled` com o interruptor desligado); previsão (`GET /weather`) com coordenadas a 2 casas e o fuso da cidade; 9 condições fechadas; cache de 1 h em `weather_cache` com `stale`/`fetchedAt`; sem dado, `204` e o cartão some; com o interruptor desligado, o cache é servido marcado `stale` e nenhum cliente é chamado. Hosts fixos, sem redirect, timeout, teto de leitura e fila de 1/s por usuário na busca de cidade.
+- **Frases**: 60 embutidas em domínio público, com autor e obra (`today/quotes.ts`), mais as próprias em `quotes` (teto de 500, texto 500, autor 120, CRUD e ordem nos Ajustes); o conjunto do dia é próprias + embutidas (se `settings.quotes.builtIn`) e a escolhida é `hash(userId, dia) mod n`, estável no dia e trocando à meia-noite do fuso. Sem nenhuma frase, o cartão some.
+
+### API e fiação do servidor
+
+`apps/server/src/routes/{journal,reviews,focus,year,life-area-panel,home,quotes,weather}.ts`, registrados em `app.ts`, mais os acréscimos em `search.ts`, `tasks.ts` e `pages.ts`; as estáticas (`/journal` com `month`, `/reviews/pending`, `/tasks/focus`, `/quotes/today`, `/search/recents`) entram antes das de `:id`. As rotas cobrem diário (mês, dia, abrir, humor/estrela, resumo), revisão (pendente, lista por ano, detalhe, resumo, concluir, pular), foco (listar, marcar, desmarcar), ano, painel por área, cartões da Início, frases e clima. Fora das rotas novas: `GET /search` com filtros e `special`, `GET /tasks` com `q` e `focusWeek`, `GET/PATCH /settings` com as seis chaves, o `GET /year` e o `GET /life-areas/:id/panel`.
+
+Os contratos são `packages/contracts/src/today.ts`, com acréscimos em `settings.ts`, `search.ts`, `tasks.ts`, `reminders.ts`, `activity.ts`, `notes.ts` e `index.ts`; o `LIMITS` ganhou `focusPerWeek` 50, `quotes` 500, `quoteText` 500, `quoteAuthor` 120, `journalHighlight` 280, `reviewHighlight` 500, `reviewQuestions` 8, `reviewQuestion` 120, `reviewAnswer` 10 000 e `searchRecents` 10. O cliente do front vive em `apps/web/src/api/{journal,reviews,focus,year,life-area-panel,home,quotes,weather}.ts`, com React Query, chaves por módulo e invalidação cruzada (concluir revisão invalida foco; diário invalida Início e sino); a `fake-api` é fiel, inclusive à pendência pelo relógio do fake, e sustenta `/diario`, `/diario/:day`, `/revisao`, `/revisao/:weekStart`, `/meu-ano/:ano`, `/areas/:id` e `/busca`.
+
+**A tela não recalcula**: os números da semana, do ano, do painel da área e dos cartões chegam prontos; a tela formata, desenha o SVG/canvas e trata teclado, celular e leitor de tela.
+
+### Desempenho (números finais)
+
+Medição em `docs/medicoes/fase-10.md` (seções 3, 4 e 6), cofre temporário semeado pelo domínio com **5 anos, 1 800 dias de diário, 260 revisões, 20 080 tarefas, 30 000 lançamentos e 52 907 documentos de busca**, leitura pelo serviço em processo novo e 40–50 amostras por cenário (as duas rodadas concordam):
+
+| Cenário                      | Meta do contrato | Código final (p95, pior rodada) |
+| ---------------------------- | ---------------- | ------------------------------- |
+| Início inteira (15 leituras) | < 150 ms         | **58,54 ms**                    |
+| `journal.summary` (o dia)    | < 50 ms          | **5,97 ms**                     |
+| `weeklyReviews.summary`      | < 80 ms          | **62,18 ms**                    |
+| `yearSummary.read`           | < 300 ms         | **47,56 ms**                    |
+| `lifeAreaPanel.read`         | < 100 ms         | **26,24 ms**                    |
+| `search` com filtros         | < 100 ms         | **28,17 ms**                    |
+
+As seis metas passaram. As correções antes/depois estão na seção 5 das medições: busca agrupada por tipo (R10-15), papel do usuário no foco em lote (R10-23), atrasadas em `NOT EXISTS` numa varredura só, resumo do dia sem join das conclusões, progresso da área agregado no SQL e finanças do mês sem a visão geral inteira.
+
+### Divergências entre o contrato e o código
+
+Onde os dois divergem, vale o código (e o registro; a lista também está na 11.30 do contrato):
+
+- **`GET /reviews` exige `year`** e **`GET /journal` exige `month`**; a 5.1/5.2 mostrava as rotas sem dizer que o parâmetro é obrigatório.
+- **`settings.year.titles`** guarda a frase de abertura do "Meu ano": anos de 2000 até o corrente + 1, texto de 1 a 120 caracteres, até 50 anos, e `null` apaga o ano. A 11.29 criou o campo; a 2.8 não o listava.
+- **`ReviewSummary.previous`** (tarefas concluídas, atrasadas, hábitos, eventos e gasto da semana anterior, ou `null`) alimenta a comparação do passo 1; a 2.6 descrevia só a semana atual.
+- **`GET /tasks` aceita `focusWeek` e `q`** (FTS no título, até 200 caracteres), e **`GET /tasks/focus` traz `myRole`**; a 2.7/5.2 não listava `q` nem o papel, e o front precisava de um `GET /projects/:id` por linha.
+- **Pular semana já concluída responde 409** e a nota continua a mesma; a 2.6 dizia só "pular grava `skipped` sem nota" (R10-05).
+- **O foco da semana seguinte é unido, não substituído**, ao concluir a revisão, com teto de 50; a 2.6/2.7 não previa o que já estava marcado (R10-08).
+- **`taskFocus.carryOver` foi removido**: não tinha rota nem chamada de produção e o `entityId` da atividade não era o id inserido (R10-22).
+- **`weather_cache` fica fora da importação** (além da exportação); a 3.3 dizia só "fora do backup e da exportação" (SEG-10-03).
+- **A nota especial só vira de cúpula pelo vínculo de projeto** (`POST`/`PATCH /projects` com `pageId`), e isso é recusado com 400 `special_page_personal`; o `PATCH /pages/:id` com `cupolaId` que a 2.10 citava não existe na API (SEG-10-01/02).
+- **O total do "Meu ano" soma só por área**: a tarefa concluída sem área fica fora do cabeçalho e do PNG; a 2.8 só define números por área e a QA registrou a observação.
+- **A entrega do sino no horário exato não foi observada na QA**; o horizonte e as limpezas são cobertos por teste de domínio, o mesmo limite de relógio das fases anteriores.
+
+### Limitações conhecidas da fase 10
+
+- **R10-16 (foco "manter" como padrão)**: quem conclui sem passar pelo passo 5 mantém o foco não feito, e reabrir uma semana antiga e concluir de novo reaplica as escolhas à semana seguinte daquela semana. Depois de R10-08 a conclusão não apaga mais o que já estava marcado; o que resta é UX (exigir escolha explícita ou mostrar o foco já marcado), desfazível pelo histórico.
+- **R10-22 parcial**: `PageUpdateServiceInput.cupolaId`/`PageMoveServiceInput.cupolaId` continuam sem rota (código alcançável só pelo serviço) e o número da semana ISO existe em cinco cópias (domínio e front), hoje concordantes; mover para `@cupula/contracts` atravessa pistas.
+- **Seletor de nota do projeto**: o `link-targets` ainda lista a nota de diário, de revisão e a página-mãe, e a escolha só é recusada no salvamento, com `special_page_personal`; o guarda garante a regra, mas o filtro no seletor seria melhor UX e fica para uma fase futura.
+- **SEG-10-04**: o cache de 50 buscas de cidade é do processo e global; com dois usuários, um pode despejar as buscas do outro. É cache, sem vazamento; o teto por usuário fica para a 13.5.
+- **O total do "Meu ano" soma só por área** e a tarefa sem área fica fora do total (QA); decidir se o total deve incluir as sem área é produto, não defeito.
+- **O sino não foi entregue dentro da rodada de QA no horário exato**: a prova foi o horizonte depois do tick e a limpeza ao abrir o diário; a cadência real não foi esperada.
+- **A busca repete o título no trecho** quando o item não tem trecho próprio (cosmético, vem do contrato de resultado) e o mural de lembretes do horizonte fica alto com uma ocorrência por dia (desenho para uma fase futura).
+- **O "sonhando" do painel da área** aparece em gerúndio no cartão de Sonhos, diferente do resto do app (cosmético).
+- **Leitor de tela real, Firefox/Edge/Safari, papéis editor/leitor no navegador (até a 13.5), o arrastar do recorte da exportação e o Open-Meteo real** não foram exercitados; a acessibilidade foi conferida por árvore ARIA, papéis, nomes e teclado, a matriz 404/403 é coberta por teste de rota e o clima, pelo fake.
+- **O e2e e as baselines da fase 10 são da F6 e do Q**: `e2e/tests/hoje.spec.ts` (jornada do critério de pronto, zero CSP, zero erro de console e zero requisição externa) e `100-regressao-visual-hoje.spec.ts` (**36 baselines**: 9 telas × 2 temas × 1280 e 360 px), com 28 baselines antigas regravadas pela Início em grade, pelas seções novas dos Ajustes, pelas atividades novas, pela lupa e pelo filtro de foco.
+
 ## Desenvolvimento
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.
