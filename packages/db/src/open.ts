@@ -118,7 +118,10 @@ export function openDatabase(options: OpenDatabaseOptions): DatabaseHandle {
     sqlite,
     close() {
       if (sqlite.open) {
+        const inicio = performance.now();
         sqlite.close();
+        const ms = performance.now() - inicio;
+        if (ms > 200) console.warn(`[medicao-limpeza] sqlite.close ${ms.toFixed(0)}ms ${options.path}`);
       }
     },
   };

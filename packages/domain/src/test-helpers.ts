@@ -46,10 +46,16 @@ export function newVault(dataDir: string, clock: TestClock): Vault {
 
 export function cleanup(): void {
   for (const vault of vaults.splice(0)) {
+    const inicio = performance.now();
     vault.close();
+    const ms = performance.now() - inicio;
+    if (ms > 200) console.warn(`[medicao-limpeza] vault.close ${ms.toFixed(0)}ms`);
   }
   for (const dir of dirs.splice(0)) {
+    const inicio = performance.now();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    const ms = performance.now() - inicio;
+    if (ms > 200) console.warn(`[medicao-limpeza] rmSync ${ms.toFixed(0)}ms`);
   }
 }
 
