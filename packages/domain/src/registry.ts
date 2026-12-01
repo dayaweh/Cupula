@@ -79,7 +79,11 @@ export interface UndoHandler {
   ) => void;
 }
 
-function sameJson(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+function sameJson(
+  a: JsonValue | undefined,
+  b: JsonValue | undefined,
+  ignore: ReadonlySet<string>,
+): boolean {
   if (a === b) {
     return true;
   }
@@ -91,11 +95,11 @@ function sameJson(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
       Array.isArray(a) &&
       Array.isArray(b) &&
       a.length === b.length &&
-      a.every((item, index) => sameJson(item, b[index]))
+      a.every((item, index) => sameJson(item, b[index], ignore))
     );
   }
   if (typeof a === 'object' && typeof b === 'object') {
-    return sameSnapshot(a, b, new Set());
+    return sameSnapshot(a, b, ignore);
   }
   return false;
 }
@@ -107,7 +111,7 @@ export function sameSnapshot(
 ): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const key of keys) {
-    if (!ignore.has(key) && !sameJson(a[key], b[key])) {
+    if (!ignore.has(key) && !sameJson(a[key], b[key], ignore)) {
       return false;
     }
   }

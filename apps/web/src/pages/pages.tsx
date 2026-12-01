@@ -314,7 +314,7 @@ export function HomePage() {
               {visible.map((card) => (
                 <div
                   key={card.id}
-                  className={cn('min-w-0', card.id === 'capture' && 'md:col-span-3')}
+                  className={cn('min-w-0 empty:hidden', card.id === 'capture' && 'md:col-span-3')}
                 >
                   <HomeCardBody id={card.id} />
                 </div>

@@ -42,6 +42,16 @@ function renderReview(api: FakeApi, week = WEEK) {
 }
 
 describe('página da revisão semanal', () => {
+  it('semana pendente não pede a revisão que ainda não existe', async () => {
+    const api = new FakeApi();
+    renderReview(api);
+
+    await screen.findByRole('navigation', { name: 'Passos da revisão' }, { timeout: LAZY_TIMEOUT });
+
+    expect(api.callsTo('GET', `/reviews/${WEEK}`)).toHaveLength(0);
+    expect(api.callsTo('GET', '/reviews').length).toBeGreaterThan(0);
+  });
+
   it('mostra os cinco passos como lista ordenada, com o passo atual em aria-current', async () => {
     const api = new FakeApi();
     renderReview(api);
@@ -321,7 +331,7 @@ describe('página da revisão semanal', () => {
       newFocus: [novo.id],
     });
     expect(api.weeklyReviews[0]?.status).toBe('done');
-    expect(screen.getByText('Concluída')).toBeInTheDocument();
+    expect(await screen.findByText('Concluída')).toBeInTheDocument();
   });
 
   it('reabrir uma semana concluída preenche as respostas gravadas', async () => {
@@ -342,7 +352,7 @@ describe('página da revisão semanal', () => {
     expect(
       await screen.findByRole('group', { name: 'Tarefas concluídas' }, { timeout: LAZY_TIMEOUT }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Concluída')).toBeInTheDocument();
+    expect(await screen.findByText('Concluída')).toBeInTheDocument();
     for (let index = 0; index < 3; index += 1) {
       await user.click(screen.getByRole('button', { name: 'Próximo' }));
     }
@@ -369,13 +379,13 @@ describe('página da revisão semanal', () => {
     expect(
       await screen.findByRole('group', { name: 'Tarefas concluídas' }, { timeout: LAZY_TIMEOUT }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Pulada')).toBeInTheDocument();
+    expect(await screen.findByText('Pulada')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Concluir revisão' }));
 
     await screen.findByText('Revisão concluída');
     expect(api.callsTo('POST', `/reviews/${WEEK}/complete`)).toHaveLength(1);
     expect(api.weeklyReviews[0]?.status).toBe('done');
-    expect(screen.getByText('Concluída')).toBeInTheDocument();
+    expect(await screen.findByText('Concluída')).toBeInTheDocument();
   });
 
   it('passo 5 encontra tarefa aberta além das primeiras 50', async () => {

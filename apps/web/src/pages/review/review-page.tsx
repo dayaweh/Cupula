@@ -7,7 +7,12 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useSettings } from '../../api/hooks.ts';
-import { useCompleteReview, useReview, useReviewSummary } from '../../api/reviews-hooks.ts';
+import {
+  useCompleteReview,
+  useReview,
+  useReviewSummary,
+  useReviews,
+} from '../../api/reviews-hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
 import { StepChanges } from './step-changes.tsx';
@@ -43,7 +48,9 @@ export function ReviewPage() {
   const weekStart = params.weekStart ?? '';
   const valid = isMonday(weekStart);
   const summary = useReviewSummary(weekStart, valid);
-  const review = useReview(weekStart, valid);
+  const yearReviews = useReviews(weekStart.slice(0, 4), valid);
+  const exists = yearReviews.data?.items.some((item) => item.weekStart === weekStart) === true;
+  const review = useReview(weekStart, valid && exists);
   const settings = useSettings();
   const complete = useCompleteReview();
   const { toast } = useToast();

@@ -46,6 +46,24 @@ afterEach(() => {
 });
 
 describe('Busca: resultados e agrupamento (2.10)', () => {
+  it('prende o título do resultado na largura da coluna', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    hit(api, 'page', 'Projeto Cúpula');
+    api.install();
+
+    renderSearch(api);
+    await user.type(screen.getByLabelText('Buscar em tudo'), 'projeto');
+    await user.click(screen.getByRole('button', { name: 'Buscar' }));
+
+    const titles = await screen.findAllByText('Projeto Cúpula');
+    const title = titles.find((element) => element.className.includes('truncate'));
+    if (title === undefined) throw new Error('sem o título truncável do resultado');
+    expect(title.classList.contains('w-0')).toBe(true);
+    expect(title.classList.contains('min-w-0')).toBe(true);
+    expect(title.classList.contains('truncate')).toBe(true);
+  });
+
   it('busca pelo texto e agrupa por tipo na ordem do contrato', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

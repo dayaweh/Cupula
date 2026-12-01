@@ -92,6 +92,20 @@ function renderHome(api: FakeApi) {
 }
 
 describe('Início personalizável', () => {
+  it('célula de cartão que se esconde não deixa buraco na grade', async () => {
+    const api = new FakeApi().install();
+
+    renderHome(api);
+
+    const grid = await screen.findByRole('group', { name: 'Cartões da Início' });
+    await within(grid).findByRole('region', { name: 'Diário de hoje' });
+    const emptyCells = Array.from(grid.children).filter((cell) => cell.textContent.trim() === '');
+    expect(emptyCells.length).toBeGreaterThan(0);
+    for (const cell of emptyCells) {
+      expect(cell.className).toContain('empty:hidden');
+    }
+  });
+
   it('na ordem padrão, mostra os quinze cartões na ordem de leitura', async () => {
     const api = new FakeApi().install();
     seedAllCards(api);

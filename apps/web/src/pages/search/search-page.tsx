@@ -487,7 +487,7 @@ export function SearchPage() {
                         className="flex min-h-row items-center gap-3 rounded-md px-2 py-1.5 text-ink-2 hover:bg-surface-3 hover:text-ink"
                       >
                         <HitIcon hit={hit} />
-                        <span className="min-w-0 flex-1 truncate">{hit.title}</span>
+                        <span className="w-0 min-w-0 flex-1 truncate">{hit.title}</span>
                         {hit.snippet === '' ? null : (
                           <span className="max-sm:hidden max-w-64 truncate text-xs text-ink-3">
                             {hit.snippet}

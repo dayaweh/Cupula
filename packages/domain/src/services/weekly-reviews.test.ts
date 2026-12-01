@@ -637,6 +637,38 @@ describe('desfazer a revisão (2.6)', () => {
     expect(weekly.pending(ctx)).toEqual({ weekStart: '2027-01-11' });
     expect(pages.listTrash(ctx, { limit: 10 }).items.map((item) => item.id)).toContain(pageId);
   });
+
+  it('desfaz a conclusão original depois de desfazer a reabertura', () => {
+    at('2027-01-17', '19:00');
+    weekly.complete(ctx, '2027-01-11', {
+      answers: { good: 'Primeira.' },
+      keepFocus: [],
+      newFocus: [],
+    });
+    at('2027-01-17', '19:05');
+    weekly.complete(ctx, '2027-01-11', {
+      answers: { good: 'Segunda.' },
+      keepFocus: [],
+      newFocus: [],
+    });
+    const completions = activity
+      .list(ctx, { limit: 50 })
+      .items.filter(
+        (item) =>
+          item.entityType === 'review_complete' && item.undoOfId === null && item.undoneAt === null,
+      );
+    expect(completions).toHaveLength(2);
+
+    activity.undo(ctx, completions[0]?.id ?? '');
+    expect(weekly.get(ctx, '2027-01-11')).toMatchObject({
+      status: 'done',
+      answers: { good: 'Primeira.' },
+    });
+
+    activity.undo(ctx, completions[1]?.id ?? '');
+    expect(() => weekly.get(ctx, '2027-01-11')).toThrow();
+    expect(weekly.pending(ctx)).toEqual({ weekStart: '2027-01-11' });
+  });
 });
 
 describe('pular a revisão (2.6)', () => {

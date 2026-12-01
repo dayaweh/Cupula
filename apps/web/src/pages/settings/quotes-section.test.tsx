@@ -27,6 +27,21 @@ describe('Ajustes: frases (2.14)', () => {
     expect(api.callsTo('PATCH', '/settings')[0]?.body).toEqual({ quotes: { builtIn: false } });
   });
 
+  it('prende o texto da frase na largura do cartão', async () => {
+    const api = new FakeApi();
+    addQuote(api, 'Uma frase longa o bastante para não caber em 360 px de largura.', 'Ana');
+    renderApp('/configuracoes/frases', { api });
+
+    const card = await screen.findByRole('group', { name: 'Frases' });
+    const text = await within(card).findByText(
+      'Uma frase longa o bastante para não caber em 360 px de largura.',
+    );
+    const cell = text.parentElement;
+    if (cell === null) throw new Error('sem a célula do texto da frase');
+    expect(cell.classList.contains('w-0')).toBe(true);
+    expect(cell.classList.contains('min-w-0')).toBe(true);
+  });
+
   it('cria uma frase própria com autor', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
