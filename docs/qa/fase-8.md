@@ -9,7 +9,7 @@ sem WebGL, movimento reduzido, "Quero conhecer"/"Por onde andei", interruptor "R
 cartão de embarque antes/durante/sem viagem, cúpula e papéis, 1280/1024/768/360 px, claro/escuro,
 console e CSP.
 
-Base: árvore de trabalho com as correções desta rodada sobre o HEAD `bfc7b56`, mais o commit
+Base: árvore de trabalho com as correções desta rodada sobre o HEAD `878b18d`, mais o commit
 `9d565bf` do QA. As capturas "antes" usam o build do repositório de 23/11 00:13 (o `apps/web/dist`
 que existia); o roteiro principal do QA usou um build da mesma árvore feito **fora** de
 `apps/web/dist` (`vite build --outDir %TEMP%\…\dist-fix`) porque a skill não roda build; no
@@ -553,7 +553,7 @@ desaparecerem — isso depende de login multi-usuário, que só chega na 13.5. E
 
 ## Status depois das correções
 
-Data: 23/11/2026. Base: `bfc7b56` + as correções das duas rodadas (QA e fechamento). O roteiro final
+Data: 23/11/2026. Base: `878b18d` + as correções das duas rodadas (QA e fechamento). O roteiro final
 (`20261123-011621-qmfiod-fix`) rodou sobre o build da árvore corrigida, com os fakes; os onze fluxos
 terminaram com zero erro de console/CSP/pageerror fora os 409 deliberados e zero requisição externa.
 O reteste de fechamento (`20261123-021030-ugadko-fix`) usou o `apps/web/dist` regravado e confirmou

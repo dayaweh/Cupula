@@ -1,6 +1,6 @@
 # Auditoria de segurança: fase 10 (Início, busca, diário e revisão)
 
-Data: 30/11/2026. Escopo: o código da fase 10 commitado até `2235823` (HEAD na hora do fechamento), com a superfície de contratos, banco, domínio, servidor e a inspeção das telas. A árvore tinha alterações em andamento de outras pistas de fechamento; nenhuma delas foi tocada nem contou como superfície desta auditoria. A superfície principal é:
+Data: 30/11/2026. Escopo: o código da fase 10 commitado até `e47223c` (HEAD na hora do fechamento), com a superfície de contratos, banco, domínio, servidor e a inspeção das telas. A árvore tinha alterações em andamento de outras pistas de fechamento; nenhuma delas foi tocada nem contou como superfície desta auditoria. A superfície principal é:
 
 - `packages/domain/src/today/**` (`week.ts`, `journal-title.ts`, `home-cards.ts`, `quotes.ts`, `quote-of-day.ts`, `weather-codes.ts`, `review-doc.ts`);
 - `packages/domain/src/services/{journal,weekly-reviews,task-focus,year-summary,life-area-panel,home,quotes,weather,special-pages,special-page-guard,search,pages,projects,reminder-horizon,reminders,settings,exporter}.ts`;
@@ -47,7 +47,7 @@ O que os testes provam, em resumo: nenhum membro de cúpula, em nenhum papel, l�
 
 **Impacto.** Vazamento do conteúdo mais íntimo do app (diário e reflexão semanal) para os membros de uma cúpula, com escrita possível por `editor`. É exatamente o risco R2 do contrato ("diário vazar para cúpula"). Por isso a severidade é alta.
 
-**Correção.** O predicado "é página especial" saiu de `pages.ts` e virou o módulo único `packages/domain/src/services/special-page-guard.ts` (`specialPageKindOf`, `assertPageIsNotSpecial`, `SpecialPagePersonalError` com código `special_page_personal` e a mensagem "Diário e revisões são sempre pessoais."). O `pages.update`/`pages.move` passou a usá-lo, e `assertLinkablePage` (o vínculo de projeto) passou a chamar `assertPageIsNotSpecial` **antes** de qualquer checagem de vínculo, então `POST /projects` e `PATCH /projects/:id` respondem 400 `special_page_personal` para nota de dia, de revisão e página-mãe. A busca e a importação usam o mesmo módulo/SQL, para não existirem duas regras. Correção em `0fe0977` (FX3), com TDD: os testes ficaram vermelhos antes do guarda.
+**Correção.** O predicado "é página especial" saiu de `pages.ts` e virou o módulo único `packages/domain/src/services/special-page-guard.ts` (`specialPageKindOf`, `assertPageIsNotSpecial`, `SpecialPagePersonalError` com código `special_page_personal` e a mensagem "Diário e revisões são sempre pessoais."). O `pages.update`/`pages.move` passou a usá-lo, e `assertLinkablePage` (o vínculo de projeto) passou a chamar `assertPageIsNotSpecial` **antes** de qualquer checagem de vínculo, então `POST /projects` e `PATCH /projects/:id` respondem 400 `special_page_personal` para nota de dia, de revisão e página-mãe. A busca e a importação usam o mesmo módulo/SQL, para não existirem duas regras. Correção em `a96ef8e` (FX3), com TDD: os testes ficaram vermelhos antes do guarda.
 
 **Evidência.** `today-security.test.ts`: `POST e PATCH /projects com pageId respondem 400 special_page_personal e a nota continua pessoal` (os três tipos de página, `POST` e `PATCH`, com `pages.cupola_id` conferido nulo depois de cada recusa) e `a nota especial recusada continua legível só pelo dono, nunca pelos membros da cúpula` (dono 200 com o título; `editor`, `viewer` e não membro 404 e sem o texto). `projects.test.ts` cobre o serviço, `pages-special.test.ts` o `pages.update`/`pages.move`.
 
@@ -57,7 +57,7 @@ O que os testes provam, em resumo: nenhum membro de cúpula, em nenhum papel, l�
 
 **Impacto.** O item 2 da 6.7 parecia coberto sem estar, e o caminho real (o vínculo de projeto, SEG-10-01) não tinha teste. O risco concreto era o de SEG-10-01; este achado é o da prova e do texto.
 
-**Correção.** A prova foi reescrita pelo caminho real: `POST` com as três páginas e `PATCH` com a de diário, esperando 400 e o **código** `special_page_personal`, além de `pages.cupola_id` nulo. O contrato foi alinhado em `0fe0977`: a 2.10 e a 6.7.2 passaram a citar `POST /projects`/`PATCH /projects/:id { pageId }`, e a 6.7.2 a exigir o código, não só o 400. O `PageUpdateServiceInput.cupolaId`/`PageMoveServiceInput.cupolaId` continua alcançável só pelo serviço (não pela rota), o que ficou registrado como código sem consumidor na revisão (R10-22).
+**Correção.** A prova foi reescrita pelo caminho real: `POST` com as três páginas e `PATCH` com a de diário, esperando 400 e o **código** `special_page_personal`, além de `pages.cupola_id` nulo. O contrato foi alinhado em `a96ef8e`: a 2.10 e a 6.7.2 passaram a citar `POST /projects`/`PATCH /projects/:id { pageId }`, e a 6.7.2 a exigir o código, não só o 400. O `PageUpdateServiceInput.cupolaId`/`PageMoveServiceInput.cupolaId` continua alcançável só pelo serviço (não pela rota), o que ficou registrado como código sem consumidor na revisão (R10-22).
 
 **Evidência.** O teste citado em SEG-10-01; e a prova de que o teste falha sem o guarda foi feita por mutação na pista FX3 (remover a chamada de `assertLinkablePage` deixa o teste vermelho).
 
@@ -65,7 +65,7 @@ O que os testes provam, em resumo: nenhum membro de cúpula, em nenhum papel, l�
 
 **Descrição.** A exportação normal já excluía `weather_cache` (tabela derivada, `NOT_EXPORTED_TABLES` em `packages/db/src/export.ts`), mas a importação só ignorava `sessions`, `backups`, `jobs` e `search_docs`. Um `data.json` forjado com `weather_cache` era carregado. O conteúdo é cache autoconfigurado (previsão de cidade com coordenadas a 2 casas, dona pela FK de usuário), então não havia vazamento entre usuários nem execução; o efeito era gravar cache sem passar pela validação do serviço.
 
-**Correção.** `weather_cache` entrou em `IMPORT_EXCLUDED_TABLES` (`0fe0977`), e o teste `ignora weather_cache forjado na importação` (`exporter.test.ts`) prova que a linha forjada não chega ao banco.
+**Correção.** `weather_cache` entrou em `IMPORT_EXCLUDED_TABLES` (`a96ef8e`), e o teste `ignora weather_cache forjado na importação` (`exporter.test.ts`) prova que a linha forjada não chega ao banco.
 
 **Evidência.** `exporter.test.ts`: `ignora weather_cache forjado na importação`; `today-security.test.ts`: `o arquivo exportado tem as tabelas pessoais e não tem weather_cache`; `packages/db/src/export.test.ts` cobre a lista de tabelas.
 
@@ -167,9 +167,9 @@ Integralmente ou por trechos relevantes: `docs/contratos/fase-10.md`; `SECURITY.
 
 | Id        | Estado    | Correção / teste                                                                                                                                                                  |
 | --------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SEG-10-01 | Corrigido | `special-page-guard.ts` como guarda único; `pages.update`/`pages.move` e `assertLinkablePage` chamam `assertPageIsNotSpecial`; teste de rota pelo vínculo de projeto (`0fe0977`). |
-| SEG-10-02 | Corrigido | Prova reescrita para `POST`/`PATCH /projects` com `pageId` e código `special_page_personal`; contrato 2.10/6.7.2 alinhado (`0fe0977`).                                            |
-| SEG-10-03 | Corrigido | `weather_cache` em `IMPORT_EXCLUDED_TABLES`; teste de importação forjada (`0fe0977`).                                                                                             |
+| SEG-10-01 | Corrigido | `special-page-guard.ts` como guarda único; `pages.update`/`pages.move` e `assertLinkablePage` chamam `assertPageIsNotSpecial`; teste de rota pelo vínculo de projeto (`a96ef8e`). |
+| SEG-10-02 | Corrigido | Prova reescrita para `POST`/`PATCH /projects` com `pageId` e código `special_page_personal`; contrato 2.10/6.7.2 alinhado (`a96ef8e`).                                            |
+| SEG-10-03 | Corrigido | `weather_cache` em `IMPORT_EXCLUDED_TABLES`; teste de importação forjada (`a96ef8e`).                                                                                             |
 | SEG-10-04 | Aceito    | Cache de 50 buscas global, sem vazamento; recomendação de teto por usuário para a 13.5.                                                                                           |
 
 Arquivos alterados nesta pista: `docs/seguranca/fase-10.md`. Nenhum arquivo de código ou de outra pista foi alterado.

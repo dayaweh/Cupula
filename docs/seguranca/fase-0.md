@@ -1,6 +1,6 @@
 # Auditoria de segurança: fase 0 (fundação)
 
-Data: 13/11/2026. Escopo: commit `b238a7e` (branch `main`), código de `packages/*`, `apps/server`, `apps/web`, `scripts/`, CI e configuração do repositório.
+Data: 13/11/2026. Escopo: commit `12f6c5e` (branch `main`), código de `packages/*`, `apps/server`, `apps/web`, `scripts/`, CI e configuração do repositório.
 
 Referências: `SECURITY.md`, `docs/arquitetura.md`, ADRs 0002, 0003 e 0005, OWASP ASVS nível 2 e OWASP Top 10, adaptados a um app local de um usuário.
 

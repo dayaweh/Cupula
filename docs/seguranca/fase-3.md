@@ -1,6 +1,6 @@
 ﻿# Auditoria de segurança: fase 3 (Google Calendar)
 
-Data: 16/11/2026. Escopo: o código da fase 3 entre `e20f1ef` (contrato) e `cf1a8b6`
+Data: 16/11/2026. Escopo: o código da fase 3 entre `0b9c1d0` (contrato) e `3926e28`
 (`feat: jobs, integracao e fiacao do motor do Google`), na árvore de trabalho limpa. A superfície
 nova é `packages/contracts/src/google.ts` (+ `meta.origin` em `agenda.ts` e `origin`/campos
 Google em `events.ts`), `packages/db/drizzle/0009_google_calendar.sql` e
@@ -525,7 +525,7 @@ fim. Rodaram com `node <sonda>.ts` (Node 26 executa `.ts` direto), importando o 
 
 ## 9. Verificações
 
-Execução em 16/11/2026, na árvore limpa sobre `cf1a8b6`:
+Execução em 16/11/2026, na árvore limpa sobre `3926e28`:
 
 - `npm run typecheck`: passou (três projetos: raiz, web e e2e).
 - `npx vitest run --maxWorkers=4` (suíte inteira): **185 arquivos, 2 692 testes, todos verdes**

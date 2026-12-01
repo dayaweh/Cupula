@@ -8,7 +8,7 @@ meta concluída → sugestão → realizado → mural → "Levar de volta", "Tra
 `@`, conexões, cartão da Início, Ctrl+K, roda da vida, Ajustes, exportação 9:16, cúpula, 1280/360
 px, claro/escuro, console e CSP.
 
-Base: HEAD `dd21c5a` (fase 9, correções da revisão e da segurança) mais as correções desta rodada.
+Base: HEAD `7d4a166` (fase 9, correções da revisão e da segurança) mais as correções desta rodada.
 Regra respeitada: **sem Google, sem rede externa, sem `data/`, sem a porta 4317** — instâncias com
 dados em `%TEMP%\cupula-verify-*`, portas 4460–4465 e o fake do Openverse.
 

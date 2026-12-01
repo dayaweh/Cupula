@@ -1,7 +1,7 @@
 # Auditoria de segurança: fase 6 (Projetos)
 
-Data: 19/11/2026. Escopo: os 22 commits de `ab53473` a `c3b7fb4` (HEAD na hora da auditoria), na
-base `2986e7a`, com a superfície nova de contratos, banco, domínio, servidor e front. A árvore
+Data: 19/11/2026. Escopo: os 22 commits de `43c86c0` a `36d0028` (HEAD na hora da auditoria), na
+base `fed0314`, com a superfície nova de contratos, banco, domínio, servidor e front. A árvore
 estava limpa; nenhuma pista estava no disco sem commit. A superfície principal é
 `packages/contracts/src/{projects,cupolas}.ts` e os acréscimos em
 `{tasks,events,goals,agenda,reminders,notes,pages,settings,common}.ts`,
@@ -413,7 +413,7 @@ Texto exato, inalterado em `apps/server/src/security.ts:44-49` (e afirmado por
 default-src 'self'; script-src 'self'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 ```
 
-**Continua idêntica à da fase 5.** `git diff 2986e7a..HEAD -- apps/server/src/security.ts` vem
+**Continua idêntica à da fase 5.** `git diff fed0314..HEAD -- apps/server/src/security.ts` vem
 vazio; `Permissions-Policy` também. A fase 6 não injeta `<style>`: os arquivos de
 `apps/web/src/pages/projects` não têm `style=`, `<style>`, `#RRGGBB`, `rgb(` ou `hsl(`, e o
 `no-fixed-colors.test.ts` varre `apps/web`/`packages/ui`. O único `style` que aparece em nota é
@@ -624,7 +624,7 @@ não foram repetidos nas sondas porque a suíte existente já os cobre e passou.
 
 ## 10. Verificações
 
-Execução em 19/11/2026, na árvore limpa em `c3b7fb4`:
+Execução em 19/11/2026, na árvore limpa em `36d0028`:
 
 - `npx vitest run packages/domain/src/services/cupolas.test.ts packages/domain/src/services/projects.test.ts packages/domain/src/services/project-statuses.test.ts packages/domain/src/services/pages-cupola.test.ts packages/domain/src/services/page-access.test.ts --project node`:
   **5 arquivos, 56 testes, verdes** (7,2 s).

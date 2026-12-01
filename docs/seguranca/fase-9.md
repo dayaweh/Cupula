@@ -1,6 +1,6 @@
 # Auditoria de segurança: fase 9 (Quadro dos Sonhos)
 
-Data: 25/11/2026. Escopo: o código de Sonhos commitado até `2209cb1` (HEAD na hora da auditoria), com a superfície de contratos, banco, domínio, servidor e a inspeção das telas da fase. A árvore tinha alterações em andamento de outras pistas; nenhuma delas foi tocada nem contou como superfície desta auditoria. A superfície principal é:
+Data: 25/11/2026. Escopo: o código de Sonhos commitado até `b46555f` (HEAD na hora da auditoria), com a superfície de contratos, banco, domínio, servidor e a inspeção das telas da fase. A árvore tinha alterações em andamento de outras pistas; nenhuma delas foi tocada nem contou como superfície desta auditoria. A superfície principal é:
 
 - `packages/domain/src/dreams/**` (`access.ts`, `horizon.ts`, `status.ts`, `layout.ts`, `today.ts`, `contrast.ts`, `credit.ts`, `revisit.ts`);
 - `packages/domain/src/services/{dreams,dream-boards,dream-links,dream-images,dream-mentions,file-refs,files,settings,search,life-areas,reminder-horizon,pages,pages-content,page-versions,note-templates}.ts`;

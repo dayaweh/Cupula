@@ -1,6 +1,6 @@
 # Auditoria de segurança: fase 2 (Calendário, tarefas e rotinas)
 
-Data: 15/11/2026. Escopo: o código da fase 2 na árvore de trabalho sobre o cabeça `3294a35`
+Data: 15/11/2026. Escopo: o código da fase 2 na árvore de trabalho sobre o cabeça `a457a4d`
 (`docs(qa): QA da fase 2 no Chrome (13 achados)`), com as alterações ainda não commitadas de
 outros agentes nos arquivos que a revisão está corrigindo. O alvo é a superfície
 nova: `packages/contracts` (agenda, calendário, eventos, tarefas, rotinas, lembretes, settings,
@@ -442,7 +442,7 @@ Fuso (sonda `probe1.ts`):
   o padrão (`America/Sao_Paulo`) na leitura.
 
 > **Atualização (18/11/2026):** `Etc/GMT+12` e outros aliases IANA que o Node não lista passam a
-> ser **aceitos** (`1b06bc1`): a validação deixou a lista de `Intl.supportedValuesOf` e passou a
+> ser **aceitos** (`2035268`): a validação deixou a lista de `Intl.supportedValuesOf` e passou a
 > aceitar o que o `Intl.DateTimeFormat` do processo resolve, com o mesmo formato de antes
 > (`SECURITY.md`, "Fuso vindo do cliente"). A sonda desta seção vale como histórico.
 
@@ -519,7 +519,7 @@ Desfazer, purga e poda (sondas `probe2.ts`/`probe3.ts`/`probe6.ts`/`probe11.ts`)
 - **Aliases de fuso** (`Etc/GMT+12`, `US/Eastern`, `GMT`) são recusados pela lista de
   `Intl.supportedValuesOf`; é o contrato e não abre caminho de leitura. `UTC` é aceito.
 
-> **Atualização (18/11/2026):** este risco deixou de existir (`1b06bc1`): a lista de
+> **Atualização (18/11/2026):** este risco deixou de existir (`2035268`): a lista de
 > `supportedValuesOf` saiu e o fuso é aceito quando o `Intl.DateTimeFormat` do processo o
 > resolve, então esses aliases IANA passam a ser aceitos e `UTC` não é mais caso especial. Não é
 > caminho de leitura novo — o motor é o mesmo que formata as datas (`SECURITY.md`, "Fuso vindo
@@ -564,7 +564,7 @@ node --no-warnings --experimental-loader "file:///%TEMP%/opencode/seg2/hooks.mjs
 
 ## 9. Verificações
 
-Execução final em 15/11/2026, 20:54, sobre a árvore em correção (cabeça `3294a35` + alterações
+Execução final em 15/11/2026, 20:54, sobre a árvore em correção (cabeça `a457a4d` + alterações
 não commitadas de outros agentes; arquivos de outros agentes mudaram durante a auditoria e os
 números abaixo são da última execução, depois de a árvore voltar a compilar):
 

@@ -6,7 +6,7 @@ instalado, com Playwright, na pista **Q** da seção 9.6 do contrato: Início co
 área, busca e recentes, sino, Ajustes das seções novas, clima pelo **fake**, frases próprias,
 1280/360 px, claro/escuro, console/CSP e zero rede externa.
 
-Base: HEAD `063cb69` (fase 10 com FX1–FX5 e M). Regra respeitada: **sem Google, sem rede externa,
+Base: HEAD `5458f2f` (fase 10 com FX1–FX5 e M). Regra respeitada: **sem Google, sem rede externa,
 sem `data/`, sem a porta 4317** — dados em `%TEMP%\cupula-verify-qa10-*`, portas 4460–4465 e o
 fake do Open-Meteo.
 

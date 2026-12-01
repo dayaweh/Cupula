@@ -1,7 +1,7 @@
 # Medições de desempenho — Integração Google Calendar (fase 3, seção 9.6 F3)
 
 Data: 16/11/2026. Contrato: `docs/contratos/fase-3.md`, seção 9.6 F3 e riscos R7/R13.
-Commit medido: `bc079f0` (`feat(web): calendario no dialogo de evento, calendario padrao e
+Commit medido: `cfe3518` (`feat(web): calendario no dialogo de evento, calendario padrao e
 conflitos resolvidos (fase 3, FIX-CAL)`), com a árvore de trabalho desta tarefa (nada em `src`
 foi alterado por ela; o script, o e2e e este documento são os arquivos novos).
 
