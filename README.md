@@ -1,10 +1,42 @@
 # Cúpula
 
-A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda anotações, finanças, projetos, pessoas, rotinas e documentos em um banco criptografado, aberto pela sua senha mestra.
+A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda anotações, calendário, tarefas, metas e hábitos, finanças, projetos, pessoas, viagens, sonhos, diário e revisão semanal em um banco criptografado, aberto pela sua senha mestra.
 
-**Local-first, na prática:** os dados ficam nesta máquina, cifrados, e não vão para servidor nenhum. A única integração externa é a do Google Calendar, **opcional e desligada por padrão**: nada sai do computador até você conectar a sua conta, e o passo a passo está em [Google Calendar (opcional)](#google-calendar-opcional). A integração de IA vem depois, também opcional e ligada por módulo.
+**Local-first, na prática:** os dados ficam nesta máquina, cifrados, e não são guardados em servidor nenhum. Há dois tipos de contato com a internet, e nenhum leva o seu conteúdo:
 
-Fase atual: 3 (Google Calendar), em andamento. O que já funciona e o que vem depois está em [PROGRESSO.md](PROGRESSO.md).
+- **Google Calendar**, **opcional e desligado por padrão**: nada vai para o Google até você conectar a sua conta. O passo a passo está em [Google Calendar (opcional)](#google-calendar-opcional).
+- **Recursos online**, ligados por padrão e desligáveis em **Configurações** com um interruptor: mapa e busca de lugares das viagens (OpenFreeMap e Nominatim), cotação de moedas (AwesomeAPI e Frankfurter), busca de imagens livres para o Quadro dos Sonhos (Openverse) e clima da Início (Open-Meteo). Quem fala com esses serviços é o servidor local, com endereços fixos, e só sai o mínimo para a resposta (o termo buscado, o par de moedas, a coordenada arredondada da cidade). Com o interruptor desligado, nenhum pedido sai e o app continua funcionando com o que já está guardado. Os detalhes estão em [SECURITY.md](SECURITY.md).
+
+A integração de IA vem na fase 11, também opcional.
+
+**Estado:** fases 0 a 10 concluídas (a mais recente, a 10, trouxe a Início personalizável, a busca, o diário e a revisão semanal). A próxima é a 11 (MCP e chat). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
+
+## O que já funciona
+
+| Fase | Área                            | Em uma linha                                                                                       |
+| ---- | ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 0    | Fundação                        | Cofre com senha mestra, banco cifrado, backup, exportação, restauração e importação.               |
+| 1    | Anotações                       | Editor de blocos, coleções, modelos, `[[ligações]]`, banco de dados no bloco e busca.              |
+| 2    | Calendário, tarefas e rotinas   | Agenda local com recorrência, tarefas, rotinas, lembretes e o sino.                                |
+| 3    | Google Calendar                 | Sincronização opcional nos dois sentidos, com escopo mínimo.                                       |
+| 4    | Metas e hábitos                 | Metas com progresso, hábitos com marcações e a Roda da Vida.                                       |
+| 5    | Finanças                        | Contas, lançamentos, recorrências, orçamento, importação de extrato e relatórios.                  |
+| 6    | Projetos                        | Quadro, tarefas de projeto e cúpulas (espaços compartilháveis) com papéis.                         |
+| 7    | Pessoas                         | Contatos, aniversários, encontros, menções `@` e importação de vCard.                              |
+| 8    | Viagens                         | Roteiro, reservas, orçamento em moeda estrangeira, globo, lugares e fotos.                         |
+| 9    | Quadro dos Sonhos               | Área livre e mosaico, imagens próprias ou do Openverse, exportação como papel de parede.           |
+| 10   | Início, busca, diário e revisão | Início com 15 cartões editáveis, busca com filtros, diário com humor, revisão semanal e "Meu ano". |
+
+## Como a Cúpula é construída
+
+A Cúpula também é um estudo de como construir software sério com IA. O código é escrito por agentes, dentro de um processo de engenharia que não depende de confiar no agente:
+
+- **Contrato antes do código.** Cada fase começa com uma entrevista do dono do produto, que vira um contrato em `docs/contratos/` com as decisões, a API, os limites, os riscos e as metas de desempenho. Telas novas passam por um protótipo aprovado antes de serem construídas.
+- **Pistas paralelas com posse de arquivos.** Um orquestrador divide a fase em pistas (banco, domínio, servidor, telas, e2e) com arquivos exclusivos, e os agentes trabalham em paralelo sem pisar uns nos outros. Cada entrega é revisada e commitada pelo orquestrador.
+- **TDD.** Todo comportamento nasce de um teste que falha antes. As pistas provam isso com mutações: tiram a correção e mostram o teste ficando vermelho.
+- **Quem escreve não aprova.** Segurança, revisão de código, QA no navegador real e medições de desempenho são pistas separadas do autor, cada uma com relatório próprio em `docs/seguranca/`, `docs/revisao/`, `docs/qa/` e `docs/medicoes/`. Os achados viram correções com teste.
+- **Verificação completa antes de enviar.** Tipos, lint, cerca de 8 000 testes de unidade e integração, build e a suíte de ponta a ponta inteira (490 testes, com regressão visual em 1280 e 360 px, tema claro e escuro) rodam antes de cada push, e o CI repete.
+- **Decisões registradas.** Escolhas de arquitetura viram ADRs em `docs/adr/` (18 até agora), e o que mudou durante a construção volta para o contrato, para que documento e código digam a mesma coisa.
 
 ## Requisitos
 
@@ -77,7 +109,7 @@ Valem só naquela janela do terminal. Abra a Cúpula no endereço com a porta es
 | `CUPULA_PORT`     | `4317`         | Porta do servidor e do endereço canônico. Precisa ser um número entre 1 e 65535.                               |
 | `CUPULA_DATA_DIR` | `data` na raiz | Pasta de dados. Caminho relativo vale a partir da raiz do projeto, não da pasta de onde você chamou o comando. |
 
-O `.env.example` lista também `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. As duas do Google alimentam a integração opcional de [Google Calendar](#google-calendar-opcional) e só fazem falta se você quiser usá-la; sem elas, o app funciona igual. `ANTHROPIC_API_KEY` ainda não é lida pelo código: fica reservada para a fase de IA.
+O `.env.example` lista também `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. As duas do Google alimentam a integração opcional de [Google Calendar](#google-calendar-opcional) e só fazem falta se você quiser usá-la; sem elas, o app funciona igual. `ANTHROPIC_API_KEY` ainda não é lida pelo código: fica reservada para a fase 11 (MCP e chat).
 
 Os comandos `npm run restore` e `npm run import` rodam em outro processo e leem só as variáveis do terminal, não o `.env`. Se você usa uma pasta de dados diferente da padrão, defina `CUPULA_DATA_DIR` na mesma janela antes de restaurar ou importar; o [guia de backup](docs/guia-backup.md) mostra o passo a passo. No modo de desenvolvimento (`npm run dev`), o Vite e o `scripts/dev.mjs` também leem a porta só do terminal: se você definir `CUPULA_PORT` no `.env`, exporte a mesma variável antes de rodar `npm run dev`.
 
@@ -214,9 +246,10 @@ Depois de uma restauração, aparece também `_antes-da-restauracao-<carimbo>/` 
 | `packages/storage`   | Interface `FileStore` e a implementação em disco.                                  |
 | `packages/crypto`    | Argon2id, cofre de chaves, AES-256-GCM e tokens.                                   |
 | `packages/ui`        | Design system Ateliê: tokens, componentes e `/styleguide`.                         |
+| `packages/editor`    | Editor de blocos das anotações.                                                    |
 | `packages/i18n`      | Textos em pt-BR.                                                                   |
 | `e2e`                | Testes de ponta a ponta com Playwright.                                            |
-| `scripts`            | `dev`, `restore`, `import` e a varredura de segredos.                              |
+| `scripts`            | `dev`, `restore`, `import`, a varredura de segredos e as medições (`bench-*`).     |
 
 ## Segurança
 
@@ -230,7 +263,9 @@ O resumo completo, as ameaças e os riscos aceitos estão em [SECURITY.md](SECUR
 ## Documentação
 
 - [Guia de backup e restauração](docs/guia-backup.md): backup diário, manual, restaurar, exportar, importar e o que fazer quando algo dá errado.
-- [Arquitetura](docs/arquitetura.md): o contrato técnico da fundação, com banco, API, estados e segurança HTTP.
-- [Decisões (ADRs)](docs/adr/): por que cada escolha da fundação foi feita.
+- [Arquitetura](docs/arquitetura.md): banco, API, estados e segurança HTTP, com uma seção por fase.
+- [Decisões (ADRs)](docs/adr/): por que cada escolha de arquitetura foi feita.
+- [Contratos das fases](docs/contratos/): o que cada fase prometeu entregar e o que mudou na construção.
+- Relatórios de cada fase: [segurança](docs/seguranca/), [revisão de código](docs/revisao/), [QA no navegador](docs/qa/) e [medições de desempenho](docs/medicoes/).
 - [Progresso](PROGRESSO.md): o que está feito, o que está em andamento e as próximas fases.
 - [Segurança](SECURITY.md): o que protegemos, de quem e como.
