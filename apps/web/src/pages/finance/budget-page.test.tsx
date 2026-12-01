@@ -7,9 +7,10 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceBudgetPage } from './budget-page.tsx';
 import { monthInZone, monthLabel, shiftMonth } from './finance-format.ts';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function setup(): { api: FakeApi; month: string } {
-  const month = monthInZone(Date.now(), TIME_ZONE);
+  const month = monthInZone(FIXED_NOW, TIME_ZONE);
   const year = Number(month.slice(0, 4));
   const number = Number(month.slice(5, 7));
   const api = new FakeApi();

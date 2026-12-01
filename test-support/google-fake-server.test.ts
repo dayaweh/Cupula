@@ -720,10 +720,10 @@ describe('servidor falso: injeção de falha e relógio', () => {
   it('atrasa a próxima requisição com delay(ms)', async () => {
     const { access } = await connect();
     fake.delay(60);
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const response = await callApi('/calendar/v3/users/me/calendarList', access);
     expect(response.status).toBe(200);
-    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(40);
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(40);
   });
 
   it('updated e created saem do relógio injetado, nunca do relógio real', async () => {

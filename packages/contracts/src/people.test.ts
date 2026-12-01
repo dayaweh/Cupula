@@ -31,6 +31,7 @@ import {
   personTasksQuerySchema,
   personUpdateInputSchema,
 } from './index.ts';
+import { FIXED_NOW } from '../../../test-support/clock.ts';
 
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
 const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
@@ -453,8 +454,8 @@ describe('pessoa — saída (5.6)', () => {
   });
 });
 
-const today = new Date().toISOString().slice(0, 10);
-const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+const today = new Date(FIXED_NOW).toISOString().slice(0, 10);
+const tomorrow = new Date(FIXED_NOW + 86_400_000).toISOString().slice(0, 10);
 
 describe('interação — entrada e saída (2.3)', () => {
   it('os tipos são a lista fixa do contrato', () => {

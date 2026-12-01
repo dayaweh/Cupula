@@ -13,6 +13,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -21,11 +22,11 @@ const TIME_ZONE = 'America/Sao_Paulo';
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 function today(): string {
-  return formatDay(Date.now(), TIME_ZONE);
+  return formatDay(FIXED_NOW, TIME_ZONE);
 }
 
 function daysFromToday(days: number): string {
-  return formatDay(Date.now() + days * 86_400_000, TIME_ZONE);
+  return formatDay(FIXED_NOW + days * 86_400_000, TIME_ZONE);
 }
 
 async function createRoutine(

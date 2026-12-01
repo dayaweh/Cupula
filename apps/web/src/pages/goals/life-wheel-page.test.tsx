@@ -8,10 +8,11 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { LifeWheelPage } from './life-wheel-page.tsx';
 import { currentMonth, monthLabel, shiftMonth } from './life-wheel-months.ts';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function setup(): FakeApi {
   const api = new FakeApi();
-  api.now = Date.now();
+  api.now = FIXED_NOW;
   api.install();
   return api;
 }
@@ -19,7 +20,7 @@ function setup(): FakeApi {
 describe('Roda da Vida: sonhos por área (fase 9, 2.16)', () => {
   it('mostra "N sonhos" por área e abre a biblioteca filtrada', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const lar = addArea(api, 'Lar', 0);
     const saude = addArea(api, 'Saúde', 1);
     api.addDream('Casa de pedra', { lifeAreaId: lar.id });
@@ -82,7 +83,7 @@ describe('Roda da Vida: sonhos por área (fase 9, 2.16)', () => {
 
   it('mostra zero para a área sem sonhos e nenhum item para sonho sem área', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const lar = addArea(api, 'Lar', 0);
     const saude = addArea(api, 'Saúde', 1);
     api.addDream('Casa de pedra', { lifeAreaId: lar.id });

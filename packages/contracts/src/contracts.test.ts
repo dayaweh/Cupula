@@ -35,6 +35,7 @@ import {
   timestampSchema,
   isActivityEntityType,
 } from './index.ts';
+import { FIXED_NOW } from '../../../test-support/clock.ts';
 
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
 const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
@@ -247,7 +248,7 @@ describe('settings', () => {
 
   it('as chaves de ano vão de 2000 até o ano corrente mais um, só dígitos', () => {
     const patch = (key: string) => ({ year: { titles: { [key]: 'Um ano' } } });
-    const current = new Date().getFullYear();
+    const current = new Date(FIXED_NOW).getFullYear();
     expect(settingsPatchSchema.safeParse(patch('2000')).success).toBe(true);
     expect(settingsPatchSchema.safeParse(patch(String(current + 1))).success).toBe(true);
     expect(settingsPatchSchema.safeParse(patch('1999')).success).toBe(false);

@@ -18,6 +18,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -38,15 +39,15 @@ function numeric(value: unknown): number {
 }
 
 function today(): string {
-  return formatDay(Date.now(), TIME_ZONE);
+  return formatDay(FIXED_NOW, TIME_ZONE);
 }
 
 function daysAgo(days: number): string {
-  return formatDay(Date.now() - days * 86_400_000, TIME_ZONE);
+  return formatDay(FIXED_NOW - days * 86_400_000, TIME_ZONE);
 }
 
 function daysAhead(days: number): string {
-  return formatDay(Date.now() + days * 86_400_000, TIME_ZONE);
+  return formatDay(FIXED_NOW + days * 86_400_000, TIME_ZONE);
 }
 
 function docWithMention(blockId: string, personId: string, name: string): unknown {
@@ -531,7 +532,7 @@ describe('pessoa: interações, "falei com ela", adiar e cadência', () => {
     const created = await createPerson(signed, { name: 'Helena Prado' });
     const id = text(created.id);
     const calendar = await calendarId(signed);
-    const endAt = Date.now() - 3_600_000;
+    const endAt = FIXED_NOW - 3_600_000;
     const startAt = endAt - 3_600_000;
 
     const event = await call(signed.app, `${API}/events`, {
@@ -765,7 +766,7 @@ describe('pessoa: tarefas, eventos, impacto, notas e menções', () => {
     expect(task.status).toBe(201);
     expect((await readJson(task)).people).toMatchObject([{ id, name: 'Helena Prado' }]);
 
-    const startAt = Date.now() - 86_400_000;
+    const startAt = FIXED_NOW - 86_400_000;
     const event = await call(signed.app, `${API}/events`, {
       cookie: signed.cookie,
       json: {
@@ -791,7 +792,7 @@ describe('pessoa: tarefas, eventos, impacto, notas e menções', () => {
     const events = await readJson(
       await call(
         signed.app,
-        `${API}/people/${id}/events?from=${startAt - 86_400_000}&to=${Date.now()}`,
+        `${API}/people/${id}/events?from=${startAt - 86_400_000}&to=${FIXED_NOW}`,
         { cookie: signed.cookie },
       ),
     );

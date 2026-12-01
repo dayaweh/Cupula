@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { CupolasPage } from './cupolas.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderCupolas(api: FakeApi, entry = '/projetos/cupulas') {
   const client = new QueryClient({
@@ -31,7 +32,7 @@ describe('tela de cúpulas', () => {
   it('lista as cúpulas com papel, membros e projetos e cria uma nova', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addCupola('Casa');
     renderCupolas(api);
 
@@ -54,7 +55,7 @@ describe('tela de cúpulas', () => {
   it('renomeia e apaga uma cúpula sem projetos', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderCupolas(api);
 
@@ -94,7 +95,7 @@ describe('tela de cúpulas', () => {
   it('avisa quando a cúpula ainda tem projetos e não apaga a pessoal', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     renderCupolas(api);
@@ -114,7 +115,7 @@ describe('tela de cúpulas', () => {
   it('mostra os membros em leitura com o aviso da fase', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addCupola('Casa');
     renderCupolas(api);
 

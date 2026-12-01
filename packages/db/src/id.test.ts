@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { FIXED_NOW } from '../../../test-support/clock.ts';
 import { isId, newId } from './id.ts';
 
 describe('newId', () => {
@@ -9,12 +10,11 @@ describe('newId', () => {
   });
 
   it('carrega o instante atual nos 48 primeiros bits', () => {
-    const before = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(FIXED_NOW);
     const id = newId();
-    const after = Date.now();
     const ms = Number.parseInt(id.replaceAll('-', '').slice(0, 12), 16);
-    expect(ms).toBeGreaterThanOrEqual(before);
-    expect(ms).toBeLessThanOrEqual(after + 50);
+    expect(ms).toBe(FIXED_NOW);
   });
 
   it('não colide e sai em ordem crescente em 10 mil gerações', () => {

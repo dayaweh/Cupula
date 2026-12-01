@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 async function settleApp(router: ReturnType<typeof renderApp>['router']): Promise<void> {
   await act(async () => {
@@ -28,7 +29,7 @@ async function settleApp(router: ReturnType<typeof renderApp>['router']): Promis
 
 function connectedApi(): FakeApi {
   const api = new FakeApi();
-  api.now = Date.now();
+  api.now = FIXED_NOW;
   api.connectGoogle('dona@exemplo.com');
   return api;
 }

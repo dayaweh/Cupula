@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { PersonForm, type PersonFormProps } from './person-form.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderForm(api: FakeApi, props: Partial<PersonFormProps> = {}) {
   api.install();
@@ -28,7 +29,7 @@ describe('formulário da pessoa', () => {
   it('cria a pessoa com todos os campos e listas', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.circles.find((circle) => circle.name === 'Família');
     if (familia === undefined) throw new Error('Sem círculo semeado.');
     const casa = api.addLifeArea('Casa');
@@ -93,7 +94,7 @@ describe('formulário da pessoa', () => {
   it('valida nome e e-mail pelos schemas antes de enviar', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderForm(api);
 
     const dialog = await screen.findByRole('dialog', { name: 'Nova pessoa' });
@@ -113,7 +114,7 @@ describe('formulário da pessoa', () => {
   it('edita com revisão e substitui listas, círculos e tags', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const familia = api.circles.find((circle) => circle.name === 'Família');
     const trabalho = api.circles.find((circle) => circle.name === 'Trabalho');
     if (familia === undefined || trabalho === undefined) throw new Error('Sem círculos semeados.');
@@ -154,7 +155,7 @@ describe('formulário da pessoa', () => {
   it('mostra a barra de conflito quando a revisão venceu', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderForm(api, { personId: helena.id });
 

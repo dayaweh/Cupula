@@ -9,9 +9,10 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { dateKeyOf } from '../calendar/task-dialog.tsx';
 import { todayKey } from '../calendar/task-item.tsx';
 import { GoalDetailPage } from './goal-detail-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const DAY = 86_400_000;
-const TODAY = todayKey(Date.now());
+const TODAY = todayKey(FIXED_NOW);
 
 function shiftDay(day: string, days: number): string {
   const [year, month, date] = day.split('-').map(Number);
@@ -43,7 +44,7 @@ describe('detalhe da meta', () => {
   it('desenha real × ideal, mostra a tabela equivalente e o check-in muda o percentual', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const goal = api.addGoal('Ler 600 páginas', {
       startValue: 0,
       targetValue: 600,
@@ -79,7 +80,7 @@ describe('detalhe da meta', () => {
 
   it('meta de projeto mostra tarefas inteiras no eixo e não repete o dia', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const active = api.projectStatuses.find(
       (item) => item.cupolaId === casa.id && item.kind === 'active',
@@ -121,7 +122,7 @@ describe('detalhe da meta', () => {
   it('marca marcos, muda o progresso e reordena por teclado', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const goal = api.addGoal('Publicar livro', { kind: 'milestones', startDay: TODAY });
     api.addGoalMilestone(goal.id, 'Escrever', { done: true });
     const review = api.addGoalMilestone(goal.id, 'Revisar');
@@ -152,7 +153,7 @@ describe('detalhe da meta', () => {
   it('conclui e reabre uma meta de sim ou não', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const goal = api.addGoal('Viajar para o Chile', {
       kind: 'boolean',
       startDay: TODAY,
@@ -173,7 +174,7 @@ describe('detalhe da meta', () => {
 
   it('mostra o percentual vindo das contas e ele muda com um depósito (I3)', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const savings = api.addFinanceAccount('Poupança', 'savings');
     api.addFinanceTransaction('Depósito', {
       kind: 'income',
@@ -216,7 +217,7 @@ describe('detalhe da meta', () => {
 
   it('avisa quando a conta ligada foi arquivada (2.7)', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const savings = api.addFinanceAccount('Poupança', 'savings', {
       openingBalanceCents: 100_000,
     });
@@ -240,7 +241,7 @@ describe('detalhe da meta', () => {
 
   it('avisa quando a conta ligada foi apagada (2.7)', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const savings = api.addFinanceAccount('Poupança', 'savings', {
       openingBalanceCents: 100_000,
     });
@@ -270,7 +271,7 @@ describe('detalhe da meta', () => {
   it('avisa hábito removido e converte a meta para manual', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const habit = api.addHabit('Ler páginas', {
       kind: 'quantity',
       target: 20,

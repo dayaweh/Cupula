@@ -14,6 +14,7 @@ import {
   signedIn,
   text,
 } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -180,8 +181,8 @@ describe('404 de outro dono na matriz de rotas de pessoa', () => {
     const signed = await signedIn();
     const foreign = await foreignWorld();
     const id = foreign.personId;
-    const from = Date.now() - 86_400_000;
-    const to = Date.now();
+    const from = FIXED_NOW - 86_400_000;
+    const to = FIXED_NOW;
     const ownTask = await readJson(
       await call(signed.app, `${API}/tasks`, {
         cookie: signed.cookie,
@@ -1035,8 +1036,8 @@ describe('tetos e log', () => {
         calendarId: '01234567-89ab-7def-8123-456789abcdef',
         title: 'Evento',
         allDay: false,
-        startAt: Date.now() + 3_600_000,
-        endAt: Date.now() + 7_200_000,
+        startAt: FIXED_NOW + 3_600_000,
+        endAt: FIXED_NOW + 7_200_000,
         timeZone: 'America/Sao_Paulo',
         personIds: Array.from({ length: LIMITS.eventPeople + 1 }, () => text(person.id)),
       },

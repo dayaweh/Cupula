@@ -12,6 +12,7 @@ import {
   signedIn,
   text,
 } from './test-helpers.ts';
+import { FIXED_NOW } from '../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -292,7 +293,7 @@ describe('reminders e notifications', () => {
     const { app, cookie, vault } = await signedIn();
     const created = await call(app, `${API}/reminders`, {
       cookie,
-      json: { title: 'Pagar o aluguel', dueAt: Date.now() - 60_000 },
+      json: { title: 'Pagar o aluguel', dueAt: FIXED_NOW - 60_000 },
     });
     expect(created.status).toBe(201);
     const id = text((await readJson(created)).id);
@@ -332,7 +333,7 @@ describe('reminders e notifications', () => {
   it('erros: lembrete sem título, status inválido, ids inexistentes', async () => {
     const { app, cookie } = await signedIn();
     expect(
-      (await call(app, `${API}/reminders`, { cookie, json: { dueAt: Date.now() } })).status,
+      (await call(app, `${API}/reminders`, { cookie, json: { dueAt: FIXED_NOW } })).status,
     ).toBe(400);
     expect((await call(app, `${API}/reminders?status=talvez`, { cookie })).status).toBe(400);
     expect(
@@ -359,7 +360,7 @@ describe('search', () => {
     const { app, cookie } = await signedIn();
     await call(app, `${API}/reminders`, {
       cookie,
-      json: { title: 'Renovar o passaporte', dueAt: Date.now() + 86_400_000 },
+      json: { title: 'Renovar o passaporte', dueAt: FIXED_NOW + 86_400_000 },
     });
     const hits = await readItems(
       await call(app, `${API}/search?q=passaporte&entityTypes=reminder,file`, { cookie }),

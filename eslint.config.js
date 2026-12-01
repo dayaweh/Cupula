@@ -1,5 +1,6 @@
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
+import { dateGuardRules } from './test-support/date-guard.ts';
 
 export default tseslint.config(
   {
@@ -32,6 +33,13 @@ export default tseslint.config(
     files: ['**/*.tsx'],
     plugins: { 'react-hooks': reactHooks },
     rules: reactHooks.configs.flat.recommended.rules,
+  },
+  {
+    files: ['**/*.test.ts', '**/*.test.tsx'],
+    ignores: ['test-support/fixed-clock.test.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...dateGuardRules],
+    },
   },
   {
     files: ['**/*.js', '**/*.mjs', '**/*.cjs'],

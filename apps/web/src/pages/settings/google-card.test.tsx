@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { GoogleCard, GoogleDisconnectNotice, type GoogleCardProps } from './google-card.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const NOW = Date.UTC(2026, 10, 16, 12, 0);
 
@@ -284,7 +285,7 @@ describe('cartão do Google: conflitos resolvidos (2.6 e REV-3-10)', () => {
   it('conta os das últimas 24 h e lista título, vencedor e quando', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now() - 60_000;
+    api.now = FIXED_NOW - 60_000;
     const calendar = api.addCalendar('Pessoal');
     const event = api.addEvent({
       title: 'Standup',
@@ -305,7 +306,7 @@ describe('cartão do Google: conflitos resolvidos (2.6 e REV-3-10)', () => {
 
   it('sem conflito nas últimas 24 h, o status não mostra contagem', async () => {
     const api = new FakeApi();
-    api.now = Date.now() - 3 * 86_400_000;
+    api.now = FIXED_NOW - 3 * 86_400_000;
     const calendar = api.addCalendar('Pessoal');
     const event = api.addEvent({ title: 'Antigo', calendarId: calendar.id });
     api.addGoogleConflict({ eventId: event.id, winner: 'remote' });

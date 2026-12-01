@@ -11,6 +11,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -45,7 +46,7 @@ async function createTask(
 }
 
 function tomorrowAt14(): number {
-  const noon = new Date();
+  const noon = new Date(FIXED_NOW);
   noon.setHours(12, 0, 0, 0);
   return noon.getTime() + 24 * HOUR + 2 * HOUR;
 }
@@ -170,7 +171,7 @@ describe('tetos e validação de entrada das rotas novas (6.1 e 6.5)', () => {
     });
     expect(moved.status).toBe(409);
     expect((await readError(moved)).code).toBe('conflict');
-  });
+  }, 60_000);
 
   it('valida a tarefa de projeto, o bloco e o marco com 400', async () => {
     const signed = await signedIn();

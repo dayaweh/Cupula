@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { TaskDialog, type TaskDialogProps, type TaskFormValues } from './task-dialog.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TODAY = '2026-11-18';
 
@@ -63,7 +64,7 @@ const HOTEL = summary({
 const SUBTASKS: readonly TaskSummary[] = [PASSAGENS, HOTEL];
 
 function renderDialog(overrides: Partial<TaskDialogProps> = {}, api = new FakeApi()) {
-  api.now = Date.now();
+  api.now = FIXED_NOW;
   api.install();
   const onSubmit = vi.fn<(values: TaskFormValues) => void>();
   const onOpenChange = vi.fn<(open: boolean) => void>();

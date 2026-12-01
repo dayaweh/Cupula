@@ -105,9 +105,9 @@ describe('S21 — flattenHtml achata HTML de fora', () => {
 
   it('SEG-3-01: 1 MiB de `<` sem `>` é cortado e achatado em tempo limitado', () => {
     const hostile = '<'.repeat(1_024 * 1_024);
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const flat = flattenHtml(hostile, 10_000);
-    const elapsed = Date.now() - startedAt;
+    const elapsed = performance.now() - startedAt;
     expect(elapsed).toBeLessThan(1_000);
     expect(flat).toHaveLength(10_000);
     expect(flat).not.toContain('>');

@@ -7,6 +7,7 @@ import type { PersonRef } from '@cupula/contracts';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { PersonPicker, type PersonPickerProps } from './person-picker.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function Harness(props: Partial<PersonPickerProps>) {
   const [value, setValue] = useState<readonly PersonRef[]>(props.value ?? []);
@@ -38,7 +39,7 @@ describe('seletor de pessoas', () => {
   it('busca por nome, escolhe e mostra o chip', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado', { nickname: 'Lena' });
     api.addPerson('Tomás Alves');
     renderPicker(api);
@@ -55,7 +56,7 @@ describe('seletor de pessoas', () => {
   it('remove o chip pelo botão', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderPicker(api, {
       value: [{ id: helena.id, name: helena.name, nickname: null, photoFileId: null }],
@@ -67,7 +68,7 @@ describe('seletor de pessoas', () => {
 
   it('respeita o limite e desabilita a busca', () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderPicker(api, {
       max: 1,
@@ -81,7 +82,7 @@ describe('seletor de pessoas', () => {
   it('não repete quem já foi escolhido e mostra o vazio', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderPicker(api, {
       value: [{ id: helena.id, name: helena.name, nickname: null, photoFileId: null }],
@@ -93,7 +94,7 @@ describe('seletor de pessoas', () => {
 
   it('mostra o erro e a ajuda passados pelo formulário', () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderPicker(api, { error: 'Escolha uma pessoa.', help: 'Até 20.' });
 
     expect(screen.getByText('Escolha uma pessoa.')).toBeVisible();
@@ -102,7 +103,7 @@ describe('seletor de pessoas', () => {
 
   it('abre a pessoa pelo link do chip, mantendo o botão de remover', () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     renderPicker(api, {
       value: [{ id: helena.id, name: helena.name, nickname: null, photoFileId: null }],
