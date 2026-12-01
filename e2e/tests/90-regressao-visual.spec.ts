@@ -27,7 +27,7 @@ interface Screen {
 
 const CAPA_REMINDERS = ['Lembrete da capa um', 'Lembrete da capa dois', 'Lembrete da capa três'];
 
-const CAPA_DUE_AT = Date.parse('2030-01-07T12:00:00.000Z');
+const CAPA_DUE_AT = Date.parse('2099-01-05T12:00:00.000Z');
 
 const CAPA_TAG = 'Tag da capa';
 
