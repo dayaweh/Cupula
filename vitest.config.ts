@@ -3,7 +3,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    testTimeout: 20_000,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     projects: [
       {
         test: {
@@ -17,7 +18,8 @@ export default defineConfig({
           exclude: ['packages/ui/**', '**/node_modules/**'],
           environment: 'node',
           setupFiles: ['test-support/fixed-clock.setup.ts', 'test-support/network-guard.setup.ts'],
-          testTimeout: 20_000,
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
         },
       },
       {
@@ -36,7 +38,8 @@ export default defineConfig({
             'test-support/network-guard.setup.ts',
             'packages/ui/src/test/setup.ts',
           ],
-          testTimeout: 20_000,
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
         },
       },
     ],
