@@ -33,6 +33,26 @@ describe('regra de lint contra a data real nos testes', () => {
     expect(messages[0]?.message).toContain('relógio fixo do setup');
   });
 
+  it('recusa Date() chamado sem new, que também devolve a data real', async () => {
+    const messages = await lint('const agora = Date();\n', 'amostra.test.ts');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.message).toContain('relógio fixo do setup');
+  });
+
+  it('recusa o relógio real lido por globalThis ou window', async () => {
+    const messages = await lint(
+      [
+        'const a = globalThis.Date.now();',
+        'const b = window.Date.now();',
+        'const c = new globalThis.Date();',
+        'const d = new window.Date();',
+        '',
+      ].join('\n'),
+      'amostra.test.ts',
+    );
+    expect(messages).toHaveLength(4);
+  });
+
   it('aceita instante explícito e performance.now()', async () => {
     const messages = await lint(
       'const agora = new Date(0);\nconst medida = performance.now();\n',
