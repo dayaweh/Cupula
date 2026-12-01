@@ -42,7 +42,6 @@ describe('Ajustes: lembrete do diário (2.12)', () => {
   });
 
   it('muda o horário do lembrete', async () => {
-    const user = userEvent.setup();
     const api = new FakeApi();
     api.settings.journal.reminder.enabled = true;
     renderApp('/configuracoes/diario', { api });
