@@ -6,6 +6,7 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { shiftDay, todayDayKey } from './people-format.ts';
 import { ToContactPage } from './to-contact-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderToContact(api = new FakeApi()) {
   api.install();
@@ -22,7 +23,7 @@ function renderToContact(api = new FakeApi()) {
 describe('visão A contatar', () => {
   it('lista só quem venceu, com o tempo sem contato e o atraso', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const today = todayDayKey();
     const helena = api.addPerson('Helena Prado', {
       contactEveryDays: 7,
@@ -46,7 +47,7 @@ describe('visão A contatar', () => {
   it('registra “falei com ela” e tira a pessoa da lista', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const today = todayDayKey();
     const helena = api.addPerson('Helena Prado', {
       contactEveryDays: 7,
@@ -66,7 +67,7 @@ describe('visão A contatar', () => {
   it('adia o contato por 1, 3 ou 7 dias', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const today = todayDayKey();
     const helena = api.addPerson('Helena Prado', {
       contactEveryDays: 7,
@@ -87,7 +88,7 @@ describe('visão A contatar', () => {
   it('desfaz o contato pelo aviso e devolve a pessoa à lista', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const today = todayDayKey();
     api.addPerson('Helena Prado', {
       contactEveryDays: 7,
@@ -107,7 +108,7 @@ describe('visão A contatar', () => {
   it('desfaz o adiamento pelo aviso e devolve a pessoa à lista', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const today = todayDayKey();
     api.addPerson('Helena Prado', {
       contactEveryDays: 7,

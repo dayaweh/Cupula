@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceAccountsPage } from './accounts-page.tsx';
 import { todayDay } from './finance-format.ts';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderAccounts(api: FakeApi) {
   const client = new QueryClient({
@@ -38,7 +39,7 @@ describe('categorias de Finanças', () => {
   it('mostra a árvore de dois níveis nas duas naturezas', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const food = api.addFinanceCategory('Alimentação', 'expense');
     api.addFinanceCategory('Mercado', 'expense', { parentId: food.id });
     api.addFinanceCategory('Salário', 'income');
@@ -55,7 +56,7 @@ describe('categorias de Finanças', () => {
   it('cria categoria raiz e subcategoria com o tipo e a mãe certos', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const food = api.addFinanceCategory('Alimentação', 'expense');
     renderAccounts(api);
 
@@ -92,7 +93,7 @@ describe('categorias de Finanças', () => {
   it('apaga com lançamentos movendo para a categoria escolhida, antes e depois do 409', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const account = api.addFinanceAccount('Nubank', 'checking');
     const food = api.addFinanceCategory('Alimentação', 'expense');
     const market = api.addFinanceCategory('Mercado', 'expense', { parentId: food.id });

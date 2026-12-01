@@ -12,13 +12,14 @@ import {
   signedIn,
   text,
 } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
 const TIME_ZONE = 'America/Sao_Paulo';
 
 function today(): string {
-  return formatDay(Date.now(), TIME_ZONE);
+  return formatDay(FIXED_NOW, TIME_ZONE);
 }
 
 function monthFromToday(offset: number): string {

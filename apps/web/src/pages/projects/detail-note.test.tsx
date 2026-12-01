@@ -5,11 +5,12 @@ import { trashPage } from '../../api/notes.ts';
 import { FakeApi } from '../../test/fake-api.ts';
 import { DetailNote } from './detail-note.tsx';
 import { loadProject, renderDetailView } from './detail-harness.test-utils.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 describe('nota do projeto', () => {
   it('mostra a prévia e o link da nota para o leitor, sem ações de escrita', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const page = api.addPage('Diário da obra');
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id, pageId: page.id });
@@ -29,7 +30,7 @@ describe('nota do projeto', () => {
   it('o editor vincula uma nota pessoal sem subpáginas', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const page = api.addPage('Diário da obra');
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
@@ -51,7 +52,7 @@ describe('nota do projeto', () => {
   it('o editor desvincula depois de confirmar, devolvendo a nota ao estado pessoal', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const page = api.addPage('Diário da obra');
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id, pageId: page.id });
@@ -73,7 +74,7 @@ describe('nota do projeto', () => {
   it('o dono move a nota para a lixeira e a restaura', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const page = api.addPage('Diário da obra');
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id, pageId: page.id });
@@ -103,7 +104,7 @@ describe('nota do projeto', () => {
 
   it('o leitor vê "nota na lixeira" sem restaurar', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const page = api.addPage('Diário da obra');
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id, pageId: page.id });

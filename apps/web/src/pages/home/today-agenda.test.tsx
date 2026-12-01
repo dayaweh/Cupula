@@ -8,11 +8,12 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { TodayAgenda, dayStartOf, occurrenceDestination, todayClock } from './today-agenda.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TIME_ZONE = 'America/Sao_Paulo';
 const HOUR = 3_600_000;
 
-const CLOCK = todayClock(Date.now(), TIME_ZONE);
+const CLOCK = todayClock(FIXED_NOW, TIME_ZONE);
 
 function renderAgenda(api: FakeApi) {
   const client = new QueryClient({

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceAccountsPage } from './accounts-page.tsx';
 import { monthOf, todayDay } from './finance-format.ts';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TODAY = todayDay(TIME_ZONE);
 
@@ -38,7 +39,7 @@ function region(name: string): HTMLElement {
 describe('tela de contas', () => {
   it('mostra patrimônio, as contas agrupadas e o cartão com dívida e disponível', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
     api.addFinanceAccount('Carteira', 'cash', { openingBalanceCents: 0, position: 1 });
     const card = api.addFinanceAccount('Visa', 'credit_card', {
@@ -71,7 +72,7 @@ describe('tela de contas', () => {
   it('liga a conta a uma nota pelo formulário, como o lançamento (I4)', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const note = api.addPage('Viagem');
     renderAccounts(api);
 
@@ -94,7 +95,7 @@ describe('tela de contas', () => {
   it('mostra fechamento, vencimento e limite só no cartão e envia o saldo em centavos', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderAccounts(api);
 
     await user.click(await screen.findByRole('button', { name: 'Nova conta' }));
@@ -128,7 +129,7 @@ describe('tela de contas', () => {
   it('recusa saldo inicial positivo no cartão', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderAccounts(api);
 
     await user.click(await screen.findByRole('button', { name: 'Nova conta' }));
@@ -149,7 +150,7 @@ describe('tela de contas', () => {
   it('atualiza o saldo com um ajuste e mostra o novo valor', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const account = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
     renderAccounts(api);
 
@@ -173,7 +174,7 @@ describe('tela de contas', () => {
   it('arquiva avisando quando a conta ainda tem saldo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
     renderAccounts(api);
 
@@ -194,7 +195,7 @@ describe('tela de contas', () => {
   it('recusa apagar conta com lançamentos e oferece arquivar', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const account = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
     api.addFinanceCategory('Mercado', 'expense');
     const category = api.financeCategories[0];
@@ -227,7 +228,7 @@ describe('tela de contas', () => {
 
   it('mostra o patrimônio que o servidor manda, sem somar as contas na tela', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
     api.addFinanceAccount('Carteira', 'cash', { openingBalanceCents: 50_000, position: 1 });
     api.forced.set('GET /finance/overview', {
@@ -254,7 +255,7 @@ describe('tela de contas', () => {
   it('avisa que as compras antigas ficam na fatura ao mudar os dias do cartão', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
     api.addFinanceTransaction('Mercado', {
       accountId: card.id,
@@ -275,7 +276,7 @@ describe('tela de contas', () => {
   it('não avisa da mudança de dias ao criar um cartão novo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderAccounts(api);
 
     await user.click(await screen.findByRole('button', { name: 'Nova conta' }));

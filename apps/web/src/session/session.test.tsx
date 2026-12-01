@@ -48,7 +48,9 @@ describe('portão de sessão', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Que bom ver você' }),
     ).toBeVisible();
-    expect(screen.getByLabelText('Senha mestra')).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Senha mestra')).toHaveFocus();
+    });
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   });
 
@@ -108,7 +110,9 @@ describe('criar a senha mestra', () => {
     expect(alert).toHaveTextContent('A senha precisa ter no mínimo 10 caracteres.');
     expect(password).toHaveAttribute('aria-invalid', 'true');
     expect(password.getAttribute('aria-describedby')).toContain(alert.id);
-    expect(password).toHaveFocus();
+    await waitFor(() => {
+      expect(password).toHaveFocus();
+    });
     expect(api.callsTo('POST', '/auth/setup')).toHaveLength(0);
   });
 
@@ -120,7 +124,9 @@ describe('criar a senha mestra', () => {
     await user.click(screen.getByRole('button', { name: 'Criar senha e entrar' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('As duas senhas não são iguais.');
-    expect(screen.getByLabelText('Repita a senha')).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Repita a senha')).toHaveFocus();
+    });
     expect(api.callsTo('POST', '/auth/setup')).toHaveLength(0);
   });
 
@@ -174,7 +180,9 @@ describe('entrar', () => {
       'Não foi possível autenticar. Confira a senha e tente de novo.',
     );
     expect(password).toHaveValue('');
-    expect(password).toHaveFocus();
+    await waitFor(() => {
+      expect(password).toHaveFocus();
+    });
 
     await user.type(password, `${FAKE_PASSWORD}{Enter}`);
     expect(await screen.findByRole('heading', { level: 1, name: GREETING })).toBeInTheDocument();

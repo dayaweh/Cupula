@@ -1,8 +1,11 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
+import { installToastHold } from './toast-hold.ts';
 
 configure({ asyncUtilTimeout: 5000 });
+
+let stopToastHold: () => void = () => undefined;
 
 class ResizeObserverStub {
   observe(): void {}
@@ -20,6 +23,7 @@ export const systemDark = {
 };
 
 beforeEach(() => {
+  stopToastHold = installToastHold();
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   vi.stubGlobal('matchMedia', (query: string) => ({
     media: query,
@@ -40,6 +44,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopToastHold();
+  stopToastHold = () => undefined;
   cleanup();
   window.localStorage.clear();
   systemDark.value = false;

@@ -16,6 +16,7 @@ import {
   startOfWeek,
   todayInZone,
 } from './calendar-shell.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const LAZY_TIMEOUT = 10_000;
 const SP = 'America/Sao_Paulo';
@@ -1189,7 +1190,7 @@ describe('diálogo de evento', () => {
 describe('casca do calendário: Google Calendar (fase 3, 7.4, 7.5 e I18)', () => {
   function googleScenario(): FakeApi {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.connectGoogle('dona@exemplo.com');
     api.addCalendar('Pessoal');
     api.addGoogleCalendar('Pessoal', { isSelected: true });
@@ -1215,7 +1216,7 @@ describe('casca do calendário: Google Calendar (fase 3, 7.4, 7.5 e I18)', () =>
 
   it('voltar o foco sincroniza quando a última rodada é antiga (2.5)', async () => {
     const api = googleScenario();
-    api.google.lastSyncAt = Date.now() - 5 * 60_000;
+    api.google.lastSyncAt = FIXED_NOW - 5 * 60_000;
     api.google.lastManualSyncAt = null;
     await openArea(`/calendario?data=${TODAY}`, api);
     await screen.findByRole('button', { name: 'Sincronizar agora' });
@@ -1229,7 +1230,7 @@ describe('casca do calendário: Google Calendar (fase 3, 7.4, 7.5 e I18)', () =>
 
   it('voltar o foco pouco depois de sincronizar não chama o servidor', async () => {
     const api = googleScenario();
-    api.google.lastSyncAt = Date.now() - 5_000;
+    api.google.lastSyncAt = FIXED_NOW - 5_000;
     api.google.lastManualSyncAt = null;
     await openArea(`/calendario?data=${TODAY}`, api);
     await screen.findByRole('button', { name: 'Sincronizar agora' });

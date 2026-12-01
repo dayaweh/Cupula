@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { PeoplePage } from './people-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderPeople(api: FakeApi) {
   api.install();
@@ -30,7 +31,7 @@ async function openCircles(api: FakeApi) {
 describe('diálogo de círculos', () => {
   it('cria um círculo com nome e cor', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     const { user, dialog } = await openCircles(api);
 
@@ -53,7 +54,7 @@ describe('diálogo de círculos', () => {
   it('renomeia e recoloriza pela linha', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     const { dialog } = await openCircles(api);
 
@@ -80,7 +81,7 @@ describe('diálogo de círculos', () => {
   it('reordena com os botões de mover', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addPerson('Helena Prado');
     const { dialog } = await openCircles(api);
 
@@ -97,7 +98,7 @@ describe('diálogo de círculos', () => {
   it('apaga o círculo avisando quantas pessoas saem e desfaz', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const conhecidos = api.circles[3];
     if (conhecidos === undefined) throw new Error('Sem círculo semeado.');
     api.addPerson('Helena Prado', { circleIds: [conhecidos.id] });
@@ -130,7 +131,7 @@ describe('diálogo de círculos', () => {
   it('mostra a contagem atualizada ao abrir depois de criar uma pessoa', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const conhecidos = api.circles[3];
     if (conhecidos === undefined) throw new Error('Sem círculo semeado.');
     renderPeople(api);

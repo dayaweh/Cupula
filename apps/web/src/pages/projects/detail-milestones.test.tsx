@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { DetailMilestones } from './detail-milestones.tsx';
 import { renderDetailView } from './detail-harness.test-utils.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function harness(api: FakeApi, projectId: string, canEdit = true, entry?: string) {
   const milestones = api.projectMilestones
@@ -52,7 +53,7 @@ function stubScrollIntoView() {
 describe('marcos do projeto', () => {
   it('lista os marcos por data e conta as tarefas de cada um', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const later = api.addProjectMilestone(project.id, 'Instalação', '2026-12-20');
     api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
@@ -69,7 +70,7 @@ describe('marcos do projeto', () => {
   it('cria um marco com nome e data', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     harness(api, project.id);
 
@@ -89,7 +90,7 @@ describe('marcos do projeto', () => {
   it('edita o marco pelo diálogo, com a revisão do servidor', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const milestone = api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
     harness(api, project.id);
@@ -111,7 +112,7 @@ describe('marcos do projeto', () => {
   it('apaga o marco depois de confirmar quantas tarefas voltam para "Sem marco"', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const milestone = api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
     api.addTask('Quebrar azulejo', { projectId: project.id, milestoneId: milestone.id });
@@ -134,7 +135,7 @@ describe('marcos do projeto', () => {
 
   it('não oferece escrita ao leitor', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
     harness(api, project.id, false);
@@ -149,7 +150,7 @@ describe('marcos do projeto', () => {
     const { scroll, restore } = stubScrollIntoView();
     try {
       const api = new FakeApi();
-      api.now = Date.now();
+      api.now = FIXED_NOW;
       const project = api.addProject('Reforma da cozinha');
       const milestone = api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
       harness(api, project.id, true, `/projetos/${project.id}#marco-${milestone.id}`);
@@ -168,7 +169,7 @@ describe('marcos do projeto', () => {
     const { scroll, restore } = stubScrollIntoView();
     try {
       const api = new FakeApi();
-      api.now = Date.now();
+      api.now = FIXED_NOW;
       const project = api.addProject('Reforma da cozinha');
       api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
       harness(api, project.id);

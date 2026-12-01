@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { todayKey } from '../calendar/task-item.tsx';
 import { GoalsListPage } from './goals-list-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderList(api: FakeApi) {
   const client = new QueryClient({
@@ -32,13 +33,13 @@ describe('formulário de meta', () => {
   it('aplica as regras cruzadas e cria uma meta alimentada por hábito', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const habit = api.addHabit('Ler páginas', {
       kind: 'quantity',
       target: 20,
       unit: 'páginas',
     });
-    api.addGoal('Rascunho existente', { startDay: todayKey(Date.now()) });
+    api.addGoal('Rascunho existente', { startDay: todayKey(FIXED_NOW) });
     renderList(api);
 
     await user.click(await screen.findByRole('button', { name: 'Nova meta' }));
@@ -110,9 +111,9 @@ describe('formulário de meta', () => {
   it('liga a meta a uma nota pelo mesmo seletor do hábito (REV-4-15)', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const page = api.addPage('Plano de leitura');
-    api.addGoal('Rascunho existente', { startDay: todayKey(Date.now()) });
+    api.addGoal('Rascunho existente', { startDay: todayKey(FIXED_NOW) });
     renderList(api);
 
     await user.click(await screen.findByRole('button', { name: 'Nova meta' }));
@@ -136,14 +137,14 @@ describe('formulário de meta', () => {
   it('cria a meta financeira com duas contas e o alvo em reais (REV-5-02)', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const savings = api.addFinanceAccount('Poupança', 'savings', {
       openingBalanceCents: 250_000,
     });
     const investment = api.addFinanceAccount('Reserva CDB', 'investment');
     api.addFinanceAccount('Visa', 'credit_card');
     api.addFinanceAccount('Conta antiga', 'checking', { archivedAt: api.now });
-    api.addGoal('Rascunho existente', { startDay: todayKey(Date.now()) });
+    api.addGoal('Rascunho existente', { startDay: todayKey(FIXED_NOW) });
     renderList(api);
 
     await user.click(await screen.findByRole('button', { name: 'Nova meta' }));
@@ -180,7 +181,7 @@ describe('formulário de meta', () => {
   it('edita a métrica e as contas de uma meta financeira', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const savings = api.addFinanceAccount('Poupança', 'savings', {
       openingBalanceCents: 500_000,
     });
@@ -192,7 +193,7 @@ describe('formulário de meta', () => {
       unit: 'R$',
       startValue: 0,
       targetValue: 10_000,
-      startDay: todayKey(Date.now()),
+      startDay: todayKey(FIXED_NOW),
     });
     renderList(api);
 
@@ -217,7 +218,7 @@ describe('formulário de meta', () => {
   it('preserva o vínculo da conta removida quando só o título muda', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const savings = api.addFinanceAccount('Poupança', 'savings');
     const archived = api.addFinanceAccount('Conta antiga', 'checking', { archivedAt: api.now });
     const goal = api.addGoal('Reserva de emergência', {
@@ -227,7 +228,7 @@ describe('formulário de meta', () => {
       unit: 'R$',
       startValue: 0,
       targetValue: 10_000,
-      startDay: todayKey(Date.now()),
+      startDay: todayKey(FIXED_NOW),
     });
     renderList(api);
 
@@ -250,7 +251,7 @@ describe('formulário de meta', () => {
   it('salva a meta de projeto removido quando só o título muda (fase 6, 2.8)', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const removedProjectId = api.id();
     api.addGoal('Concluir a reforma', {
       source: 'project',
@@ -258,7 +259,7 @@ describe('formulário de meta', () => {
       unit: 'tarefas',
       startValue: 0,
       targetValue: 10,
-      startDay: todayKey(Date.now()),
+      startDay: todayKey(FIXED_NOW),
     });
     renderList(api);
 
@@ -280,7 +281,7 @@ describe('formulário de meta', () => {
   it('não envia o projectId quando ele não mudou', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const goal = api.addGoal('Concluir 10 tarefas', {
       source: 'project',
@@ -288,7 +289,7 @@ describe('formulário de meta', () => {
       unit: 'tarefas',
       startValue: 0,
       targetValue: 10,
-      startDay: todayKey(Date.now()),
+      startDay: todayKey(FIXED_NOW),
     });
     renderList(api);
 
@@ -310,14 +311,14 @@ describe('formulário de meta', () => {
   it('mostra o projeto removido no seletor da meta', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addGoal('Concluir a reforma', {
       source: 'project',
       projectId: api.id(),
       unit: 'tarefas',
       startValue: 0,
       targetValue: 10,
-      startDay: todayKey(Date.now()),
+      startDay: todayKey(FIXED_NOW),
     });
     renderList(api);
 
@@ -330,11 +331,11 @@ describe('formulário de meta', () => {
   it('aplica a regra cruzada ao editar uma meta existente', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addGoal('Meta para editar', {
       startValue: 0,
       targetValue: 100,
-      startDay: todayKey(Date.now()),
+      startDay: todayKey(FIXED_NOW),
     });
     renderList(api);
 

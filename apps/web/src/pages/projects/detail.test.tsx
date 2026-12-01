@@ -9,6 +9,7 @@ import {
   shiftDay,
   todayDay,
 } from './detail-harness.test-utils.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function dayText(day: string): string {
   const [year, month, date] = day.split('-');
@@ -28,7 +29,7 @@ function setupProject(api: FakeApi) {
 describe('detalhe do projeto', () => {
   it('mostra o cabeçalho com ícone, cúpula, status, prazo, progresso e a minha área', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const { casa, area, active } = setupProject(api);
     const dueDay = shiftDay(todayDay(api.now), 5);
     const project = api.addProject('Reforma da cozinha', {
@@ -63,7 +64,7 @@ describe('detalhe do projeto', () => {
   it('muda o status pelo seletor com anúncio', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const { casa, active, paused } = setupProject(api);
     const project = api.addProject('Reforma da cozinha', {
       cupolaId: casa.id,
@@ -84,7 +85,7 @@ describe('detalhe do projeto', () => {
   it('troca só a área de quem está vendo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const { casa, area } = setupProject(api);
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     renderProjectDetailPage(api, project.id);
@@ -103,7 +104,7 @@ describe('detalhe do projeto', () => {
 
   it('mostra o progresso manual só quando não há tarefa contável', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const { casa } = setupProject(api);
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     renderProjectDetailPage(api, project.id);
@@ -113,7 +114,7 @@ describe('detalhe do projeto', () => {
 
   it('esconde o progresso manual quando há tarefa contável', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const { casa } = setupProject(api);
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     api.addTask('Comprar piso', { projectId: project.id });
@@ -126,7 +127,7 @@ describe('detalhe do projeto', () => {
   it('abre as abas Marcos, Agenda e Nota', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const { casa } = setupProject(api);
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     api.addProjectMilestone(project.id, 'Demolição', '2020-01-01');
@@ -146,7 +147,7 @@ describe('detalhe do projeto', () => {
 
   it('o leitor vê o projeto sem os controles de escrita', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const { casa } = setupProject(api);
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     api.addTask('Comprar piso', { projectId: project.id });
@@ -170,7 +171,7 @@ describe('detalhe do projeto', () => {
 
   it('mostra o erro com "tentar de novo" quando o projeto não carrega', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const { casa } = setupProject(api);
     const project = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     api.force(`GET /projects/${project.id}`, 500, 'internal_error');

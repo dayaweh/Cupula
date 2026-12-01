@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { monthOf, todayDay } from './finance-format.ts';
 import { FinanceTransactionsPage } from './transactions-page.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TODAY = todayDay(TIME_ZONE);
 const MONTH = monthOf(TODAY);
@@ -35,7 +36,7 @@ function renderPage(api: FakeApi, entry = '/financas/lancamentos') {
 
 function baseFixture() {
   const api = new FakeApi();
-  api.now = Date.now();
+  api.now = FIXED_NOW;
   const checking = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
   const cash = api.addFinanceAccount('Carteira', 'cash', { position: 1 });
   const food = api.addFinanceCategory('Alimentação', 'expense');

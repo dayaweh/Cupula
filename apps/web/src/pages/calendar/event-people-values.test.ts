@@ -6,13 +6,14 @@ import {
   eventUpdateInputFrom,
   eventValuesFromDetail,
 } from './calendar-shell.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 const TIME_ZONE = 'America/Sao_Paulo';
 
 describe('valores do diálogo de evento com pessoas', () => {
   it('leva as pessoas do detalhe para o formulário e para as entradas', () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const helena = api.addPerson('Helena Prado');
     const calendar = api.addCalendar('Pessoal', { isDefault: true });
     const event = api.addEvent({

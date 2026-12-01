@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { StatusEditorDialog } from './status-dialog.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderEditor(api: FakeApi, cupolaId: string) {
   const client = new QueryClient({
@@ -31,7 +32,7 @@ describe('editor de status', () => {
   it('mostra o tipo fixo de cada status e cria um novo no fim', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderEditor(api, casa.id);
 
@@ -60,7 +61,7 @@ describe('editor de status', () => {
   it('renomeia e recolore sem mudar o tipo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
     const idea = statuses.find((item) => item.name === 'Ideia');
@@ -95,7 +96,7 @@ describe('editor de status', () => {
   it('reordena a lista inteira numa escrita só', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
     const idea = statuses.find((item) => item.name === 'Ideia');
@@ -117,7 +118,7 @@ describe('editor de status', () => {
   it('apaga com moveTo quando o status tem projetos', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
     const active = statuses.find((item) => item.kind === 'active');

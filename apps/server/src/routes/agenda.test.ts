@@ -11,6 +11,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -19,7 +20,7 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
 function today(): string {
-  return formatDay(Date.now(), TZ);
+  return formatDay(FIXED_NOW, TZ);
 }
 
 async function createCalendar(signed: Signed): Promise<string> {
@@ -109,7 +110,7 @@ describe('agenda: feed', () => {
   it('traz evento, tarefa, rotina e lembrete na mesma janela', async () => {
     const signed = await signedIn();
     const calendarId = await createCalendar(signed);
-    const now = Date.now();
+    const now = FIXED_NOW;
     const eventId = await createEvent(signed, calendarId, now + HOUR, 'Dentista');
 
     const task = await call(signed.app, `${API}/tasks`, {
@@ -177,7 +178,7 @@ describe('agenda: feed', () => {
 
   it('S3: recusa janela de 63 dias e fonte desconhecida', async () => {
     const signed = await signedIn();
-    const now = Date.now();
+    const now = FIXED_NOW;
     const wide = await call(signed.app, feedUrl(now, now + 63 * DAY), { cookie: signed.cookie });
     expect(wide.status).toBe(400);
     expect((await readError(wide)).code).toBe('validation_error');
@@ -208,7 +209,7 @@ describe('agenda: feed', () => {
   it('pagina por cursor; cortar a página não marca truncated (o corte é do orçamento)', async () => {
     const signed = await signedIn();
     const calendarId = await createCalendar(signed);
-    const now = Date.now();
+    const now = FIXED_NOW;
     const ids: string[] = [];
     for (let index = 0; index < 3; index += 1) {
       ids.push(await createEvent(signed, calendarId, now + (index + 1) * HOUR, `Evento ${index}`));
@@ -245,7 +246,7 @@ describe('agenda: feed', () => {
   it('a janela de um mês com mais itens que a página devolve tudo ao seguir o cursor', async () => {
     const signed = await signedIn();
     const calendarId = await createCalendar(signed);
-    const now = Date.now();
+    const now = FIXED_NOW;
     const ids: string[] = [];
     for (let index = 0; index < 120; index += 1) {
       ids.push(
@@ -276,7 +277,7 @@ describe('agenda: feed', () => {
   it('S3: 401 ocorrências de uma fonte e mais de 1 000 itens na janela viram truncated', async () => {
     const signed = await signedIn();
     const calendarId = await createCalendar(signed);
-    const now = Date.now();
+    const now = FIXED_NOW;
     const end = now + 62 * DAY;
 
     for (let index = 0; index < 7; index += 1) {

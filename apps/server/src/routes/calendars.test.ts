@@ -12,6 +12,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -43,7 +44,7 @@ describe('calendários: CRUD e padrão', () => {
       position: 0,
     });
 
-    const startAt = Date.now() + 3_600_000;
+    const startAt = FIXED_NOW + 3_600_000;
     const created = await call(signed.app, `${API}/events`, {
       cookie: signed.cookie,
       json: {
@@ -186,7 +187,7 @@ describe('calendários: CRUD e padrão', () => {
     const signed = await signedIn();
     const calendar = await createCalendar(signed, { name: 'Agenda', palette: 'amber' });
     const calendarId = text(calendar.id);
-    const startAt = Date.now() + 3_600_000;
+    const startAt = FIXED_NOW + 3_600_000;
     const created = await call(signed.app, `${API}/events`, {
       cookie: signed.cookie,
       json: {

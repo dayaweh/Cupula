@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsListPage } from './list.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -107,7 +108,7 @@ function seed(api: FakeApi) {
 describe('lista de projetos', () => {
   it('agrupa por tipo na ordem e deixa o cancelado fora', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = seed(api);
     renderList(api, `/projetos/lista?cupula=${casa.id}`);
 
@@ -125,7 +126,7 @@ describe('lista de projetos', () => {
   it('abre a criação pelo botão do cabeçalho e mostra o projeto criado', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderList(api, `/projetos/lista?cupula=${casa.id}`);
 
@@ -146,7 +147,7 @@ describe('lista de projetos', () => {
   it('filtra pela área de quem vê e pelo prazo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = seed(api);
     renderList(api, `/projetos/lista?cupula=${casa.id}`);
 
@@ -171,7 +172,7 @@ describe('lista de projetos', () => {
   it('busca por nome e limpa os filtros', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = seed(api);
     renderList(api, `/projetos/lista?cupula=${casa.id}`);
 
@@ -194,7 +195,7 @@ describe('lista de projetos', () => {
   it('mostra o vazio quando os filtros não acham nada', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = seed(api);
     renderList(api, `/projetos/lista?cupula=${casa.id}`);
 
