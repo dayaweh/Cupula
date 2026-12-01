@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsBoardPage } from './board.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderBoard(api: FakeApi, entry = '/projetos') {
   const client = new QueryClient({
@@ -49,7 +50,7 @@ describe('diálogo de projeto', () => {
   it('cria pelo quadro e o card aparece na coluna do status escolhido', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const area = lifeArea(api, 'Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
@@ -96,7 +97,7 @@ describe('diálogo de projeto', () => {
   it('valida nome vazio e prazo antes do início sem chamar a API', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderBoard(api, `/projetos?cupula=${casa.id}`);
 
@@ -119,7 +120,7 @@ describe('diálogo de projeto', () => {
   it('edita pelo menu do card e move o card para o novo status', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
     const active = statuses.find((item) => item.kind === 'active');
@@ -159,7 +160,7 @@ describe('diálogo de projeto', () => {
   it('liga uma nota sem filhos e recusa a que tem subpáginas', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const free = api.addPage('Nota livre');
     const busy = api.addPage('Nota com filha');
@@ -193,7 +194,7 @@ describe('diálogo de projeto', () => {
   it('abre a criação pelo botão do estado vazio', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderBoard(api, `/projetos?cupula=${casa.id}`);
 
@@ -203,7 +204,7 @@ describe('diálogo de projeto', () => {
 
   it('abre a criação pelo atalho N', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderBoard(api, `/projetos?cupula=${casa.id}`);
     await screen.findByRole('button', { name: 'Novo projeto' });

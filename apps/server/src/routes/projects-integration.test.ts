@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { formatDay } from '@cupula/domain';
 import { API, call, cleanup, readItems, readJson, signedIn, text } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -9,7 +10,7 @@ const TIME_ZONE = 'America/Sao_Paulo';
 const DAY = 86_400_000;
 
 function days(count: number): string {
-  return formatDay(Date.now() + count * DAY, TIME_ZONE);
+  return formatDay(FIXED_NOW + count * DAY, TIME_ZONE);
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -162,7 +163,7 @@ describe('agenda com a fonte projects e a tarefa do projeto (2.7 e I2)', () => {
     });
     const taskId = text(task.id);
 
-    const from = Date.now();
+    const from = FIXED_NOW;
     const to = from + 5 * DAY;
     const feed = await call(
       signed.app,
@@ -303,7 +304,7 @@ describe('sessão e proteções comuns nas rotas da integração', () => {
       (
         await call(
           signed.app,
-          `${API}/agenda/feed?from=${String(Date.now())}&to=${String(Date.now() + DAY)}`,
+          `${API}/agenda/feed?from=${String(FIXED_NOW)}&to=${String(FIXED_NOW + DAY)}`,
         )
       ).status,
     ).toBe(401);

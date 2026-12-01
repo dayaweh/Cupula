@@ -7,6 +7,7 @@ import { AppProviders } from '../../../app.tsx';
 import { FakeApi } from '../../../test/fake-api.ts';
 import type { GlobeAdapter } from './globe-adapter.ts';
 import { GlobeTrip } from './globe-trip.tsx';
+import { FIXED_NOW } from '../../../../../../test-support/clock.ts';
 
 class FakeGlobeAdapter implements GlobeAdapter {
   readonly calls: { type: string; [key: string]: unknown }[] = [];
@@ -64,7 +65,7 @@ class FakeGlobeAdapter implements GlobeAdapter {
 }
 
 function dayOffset(offset: number): string {
-  const date = new Date();
+  const date = new Date(FIXED_NOW);
   date.setDate(date.getDate() + offset);
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
@@ -98,8 +99,8 @@ function seed(api: FakeApi, online = true): TravelTripDetail {
   api.addTravelReservation(trip.id, {
     type: 'flight',
     title: 'Voo TP123',
-    startAt: Date.now(),
-    endAt: Date.now() + 2 * 60 * 60 * 1_000,
+    startAt: FIXED_NOW,
+    endAt: FIXED_NOW + 2 * 60 * 60 * 1_000,
     status: 'confirmed',
     place: 'Lisboa',
   });

@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsArchivePage } from './archive.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -49,7 +50,7 @@ describe('arquivo de projetos', () => {
   it('lista só os cancelados e reabre no status escolhido', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
     const active = statuses.find((item) => item.kind === 'active');
@@ -88,7 +89,7 @@ describe('arquivo de projetos', () => {
 
   it('mostra o vazio quando não há cancelado', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     renderArchive(api, `/projetos/arquivo?cupula=${casa.id}`);
     expect(await screen.findByText('Nada no arquivo')).toBeVisible();

@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 import { monthLabel, currentMonth, shiftMonth } from '../goals/life-wheel-months.ts';
 import { t } from '@cupula/i18n';
 import { LifeAreaPage } from './life-area-page.tsx';
@@ -26,6 +27,7 @@ function area(api: FakeApi, name: string): LifeArea {
 describe('Painel por área: o que está ligado à área (2.9)', () => {
   it('mostra a área e o botão "Avaliar este mês" com a área focada', async () => {
     const api = new FakeApi();
+    api.now = FIXED_NOW;
     const lar = area(api, 'Lar');
     api.install();
     renderArea(api, lar.id);
@@ -39,6 +41,7 @@ describe('Painel por área: o que está ligado à área (2.9)', () => {
 
   it('lista os projetos da área com status e progresso', async () => {
     const api = new FakeApi();
+    api.now = FIXED_NOW;
     const lar = area(api, 'Lar');
     api.addProject('Reforma da cozinha', { lifeAreaId: lar.id, manualProgress: 40 });
     api.install();
@@ -52,6 +55,7 @@ describe('Painel por área: o que está ligado à área (2.9)', () => {
 
   it('lista as tarefas abertas por prazo e conta as concluídas nos últimos 30 dias', async () => {
     const api = new FakeApi();
+    api.now = FIXED_NOW;
     const lar = area(api, 'Lar');
     const semPrazo = api.addTask('Organizar a despensa');
     const comPrazo = api.addTask('Trocar a fechadura', { dueDate: '2026-11-10' });
@@ -75,6 +79,7 @@ describe('Painel por área: o que está ligado à área (2.9)', () => {
 
   it('mostra metas, hábitos, sonhos, viagens e pessoas da área', async () => {
     const api = new FakeApi();
+    api.now = FIXED_NOW;
     const lar = area(api, 'Lar');
     api.addGoal('Montar a horta', { lifeAreaId: lar.id });
     api.addHabit('Regar as plantas', { lifeAreaId: lar.id });
@@ -107,6 +112,7 @@ describe('Painel por área: o que está ligado à área (2.9)', () => {
 
   it('mostra as notas ligadas aos itens da área, por atualização', async () => {
     const api = new FakeApi();
+    api.now = FIXED_NOW;
     const lar = area(api, 'Lar');
     const nota = api.addPage('Ideias para a cozinha');
     api.addGoal('Montar a horta', { lifeAreaId: lar.id, pageId: nota.id });
@@ -122,6 +128,7 @@ describe('Painel por área: o que está ligado à área (2.9)', () => {
 
   it('mostra o histórico da Roda da Vida nos últimos 12 meses', async () => {
     const api = new FakeApi();
+    api.now = FIXED_NOW;
     const lar = area(api, 'Lar');
     const month = currentMonth('America/Sao_Paulo');
     api.addLifeWheelScore(shiftMonth(month, -1), lar.id, 5);
@@ -139,6 +146,7 @@ describe('Painel por área: o que está ligado à área (2.9)', () => {
 
   it('não mostra uma seção de Finanças, que fica fora do painel da área', async () => {
     const api = new FakeApi();
+    api.now = FIXED_NOW;
     const lar = area(api, 'Lar');
     api.install();
     renderArea(api, lar.id);
@@ -149,6 +157,7 @@ describe('Painel por área: o que está ligado à área (2.9)', () => {
 
   it('área inexistente mostra que a área não foi encontrada', async () => {
     const api = new FakeApi();
+    api.now = FIXED_NOW;
     api.install();
     renderArea(api, '00000000-0000-7000-8000-00000000dead');
 

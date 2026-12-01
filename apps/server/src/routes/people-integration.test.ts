@@ -8,6 +8,7 @@ import {
 import type { GoogleFakeServer } from '../../../../test-support/google-fake-server.ts';
 import { API, call, cleanup, readItems, readJson, signedIn, text } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -25,11 +26,11 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function today(): string {
-  return formatDay(Date.now(), TIME_ZONE);
+  return formatDay(FIXED_NOW, TIME_ZONE);
 }
 
 function daysAhead(days: number): { readonly month: number; readonly day: number } {
-  const day = formatDay(Date.now() + days * DAY, TIME_ZONE);
+  const day = formatDay(FIXED_NOW + days * DAY, TIME_ZONE);
   return { month: Number(day.slice(5, 7)), day: Number(day.slice(8, 10)) };
 }
 
@@ -56,10 +57,10 @@ describe('pessoas na agenda, no sino e na busca', () => {
       name: 'Helena Prado',
       birthday: { ...birthday, year },
     });
-    const occurrenceDay = formatDay(Date.now() + 4 * DAY, TIME_ZONE);
+    const occurrenceDay = formatDay(FIXED_NOW + 4 * DAY, TIME_ZONE);
     const age = Number(occurrenceDay.slice(0, 4)) - year;
 
-    const from = Date.now();
+    const from = FIXED_NOW;
     const to = from + 62 * DAY;
     const feed = await readJson(
       await call(signed.app, `${API}/agenda/feed?from=${from}&to=${to}&sources=people`, {
@@ -102,7 +103,7 @@ describe('pessoas na agenda, no sino e na busca', () => {
       cookie: signed.cookie,
       json: {
         kind: 'call',
-        occurredOn: formatDay(Date.now() - 29 * DAY, TIME_ZONE),
+        occurredOn: formatDay(FIXED_NOW - 29 * DAY, TIME_ZONE),
         summary: 'Ligação',
       },
     });
@@ -188,7 +189,7 @@ describe('pessoas em tarefas e eventos', () => {
       ),
     ).toMatchObject({ items: [] });
 
-    const startAt = Date.now() - 2 * DAY;
+    const startAt = FIXED_NOW - 2 * DAY;
     const event = await readJson(
       await call(signed.app, `${API}/events`, {
         cookie: signed.cookie,
@@ -305,7 +306,7 @@ describe('nada de Pessoas vai ao Google', () => {
       throw new Error('Esperava o calendário espelho do Google.');
     }
 
-    const startAt = Date.now() + DAY;
+    const startAt = FIXED_NOW + DAY;
     const created = await call(signed.app, `${API}/events`, {
       cookie: signed.cookie,
       json: {

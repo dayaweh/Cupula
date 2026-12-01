@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { REMEMBERED_ACCOUNT_KEY, remember, rememberedCategoryKey } from './finance-remember.ts';
 import { TransactionForm } from './transaction-form.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function setup() {
   const api = new FakeApi();
-  api.now = Date.now();
+  api.now = FIXED_NOW;
   const checking = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
   const cash = api.addFinanceAccount('Carteira', 'cash', { position: 1 });
   const card = api.addFinanceAccount('Visa', 'credit_card', {

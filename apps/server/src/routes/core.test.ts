@@ -12,6 +12,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -152,7 +153,7 @@ describe('lembretes: source e occurrenceAt (5.5)', () => {
     const task = await call(app, `${API}/tasks`, { cookie, json: { title: 'Pagar a conta' } });
     expect(task.status).toBe(201);
     const taskId = text((await readJson(task)).id);
-    const dueAt = Date.now() + MINUTE_MS;
+    const dueAt = FIXED_NOW + MINUTE_MS;
 
     const standalone = await call(app, `${API}/reminders`, {
       cookie,
@@ -258,7 +259,7 @@ describe('notificações: link montado pelo servidor (S13)', () => {
       daysOfWeek: [1],
     });
 
-    const now = Date.now();
+    const now = FIXED_NOW;
     const past = now - MINUTE_MS;
     vault.services.reminders.createForOccurrence(ctx, {
       title: 'Aviso do evento',

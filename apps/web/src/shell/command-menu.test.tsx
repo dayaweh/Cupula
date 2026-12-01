@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../test/fake-api.ts';
 import { renderApp } from '../test/render-app.tsx';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 async function openPaletteWith(hit: {
   entityType: string;
@@ -34,7 +35,7 @@ describe('paleta: diário, revisão, Meu ano e busca em tudo (2.11)', () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const { router } = renderApp('/', { api });
-    const { year, month, day } = zonedParts(Date.now());
+    const { year, month, day } = zonedParts(FIXED_NOW);
     const today = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
     await user.keyboard('{Control>}k{/Control}');
@@ -315,7 +316,7 @@ describe('paleta: destino por tipo da busca (I8)', () => {
       },
       { timeout: 10_000 },
     );
-    const { year, month, day } = zonedParts(Date.now());
+    const { year, month, day } = zonedParts(FIXED_NOW);
     const today = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(
       day,
     ).padStart(2, '0')}`;

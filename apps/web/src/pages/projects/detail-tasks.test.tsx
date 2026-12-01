@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { DetailTasks } from './detail-tasks.tsx';
 import { loadProject, loadTaskGroups, renderDetailView } from './detail-harness.test-utils.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 async function setup(api: FakeApi, projectId: string, canEdit = true) {
   const detail = await loadProject(api, projectId);
@@ -36,7 +37,7 @@ function fakeDataTransfer() {
 describe('tarefas do projeto', () => {
   it('agrupa por marco na ordem da data e fecha com "Sem marco"', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const demolicao = api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
     const instalacao = api.addProjectMilestone(project.id, 'Instalação', '2026-12-20');
@@ -63,7 +64,7 @@ describe('tarefas do projeto', () => {
   it('cria uma tarefa já no projeto e no marco escolhido', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
     await setup(api, project.id);
@@ -89,7 +90,7 @@ describe('tarefas do projeto', () => {
   it('conclui e reabre a tarefa pela caixa de marcar', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const task = api.addTask('Comprar piso', { projectId: project.id });
     await setup(api, project.id);
@@ -105,7 +106,7 @@ describe('tarefas do projeto', () => {
   it('edita título, prazo e prioridade pelo diálogo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const task = api.addTask('Comprar piso', { projectId: project.id });
     await setup(api, project.id);
@@ -130,7 +131,7 @@ describe('tarefas do projeto', () => {
 
   it('arrasta a tarefa antes de outra e anuncia o movimento', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     api.addTask('Comprar piso', { projectId: project.id });
     const second = api.addTask('Pintar parede', { projectId: project.id });
@@ -157,7 +158,7 @@ describe('tarefas do projeto', () => {
   it('troca de marco pelo "Mover para marco…" do teclado', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const demolicao = api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
     const instalacao = api.addProjectMilestone(project.id, 'Instalação', '2026-12-20');
@@ -181,7 +182,7 @@ describe('tarefas do projeto', () => {
   it('apaga a tarefa depois de confirmar, avisando dos blocos ligados', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const task = api.addTask('Comprar piso', { projectId: project.id });
     await setup(api, project.id);
@@ -199,7 +200,7 @@ describe('tarefas do projeto', () => {
 
   it('o leitor vê as tarefas sem criar, editar ou arrastar', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     api.addTask('Comprar piso', { projectId: project.id });
     await setup(api, project.id, false);

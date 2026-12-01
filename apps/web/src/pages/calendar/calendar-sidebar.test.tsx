@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { CalendarSummary, GoogleStatus } from '@cupula/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { CalendarSidebar } from './calendar-sidebar.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function renderSidebar(overrides: Partial<Parameters<typeof CalendarSidebar>[0]> = {}) {
   const onCreateCalendar = vi.fn();
@@ -254,7 +255,7 @@ describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {
     const onSyncNow = vi.fn();
     renderSidebar({
       google: {
-        status: googleStatus({ lastSyncAt: Date.now() - 120_000 }),
+        status: googleStatus({ lastSyncAt: FIXED_NOW - 120_000 }),
         syncing: false,
         onSyncNow,
       },
@@ -305,7 +306,7 @@ describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {
   });
 
   it('mostra os conflitos resolvidos nas últimas 24 h com título e vencedor (2.6)', () => {
-    const now = Date.now();
+    const now = FIXED_NOW;
     renderSidebar({
       google: {
         status: googleStatus(),
@@ -333,7 +334,7 @@ describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {
         syncing: false,
         onSyncNow: vi.fn(),
         conflicts: [
-          { id: 'c1', title: 'Antigo', winner: 'remote', resolvedAt: Date.now() - 2 * 86_400_000 },
+          { id: 'c1', title: 'Antigo', winner: 'remote', resolvedAt: FIXED_NOW - 2 * 86_400_000 },
         ],
       },
     });

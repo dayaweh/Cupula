@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsTasksPage } from './tasks.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -71,7 +72,7 @@ function statusOf(api: FakeApi, cupolaId: string, kind: string) {
 describe('visão de tarefas', () => {
   it('agrupa por projeto com "Avulsas" no fim, sem tabela', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     api.addTask('Comprar piso', { projectId: reforma.id });
@@ -93,7 +94,7 @@ describe('visão de tarefas', () => {
   it('filtra pelo tipo do status do projeto', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const active = statusOf(api, casa.id, 'active');
     const done = statusOf(api, casa.id, 'done');
@@ -122,7 +123,7 @@ describe('visão de tarefas', () => {
   it('filtra pela área da vida de quem vê e pelo prazo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const casaArea = lifeArea(api, 'Casa');
     const trabalho = lifeArea(api, 'Trabalho');
@@ -164,7 +165,7 @@ describe('visão de tarefas', () => {
   it('filtra por projeto', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     const viagem = api.addProject('Viagem de férias', { cupolaId: casa.id });
@@ -189,7 +190,7 @@ describe('visão de tarefas', () => {
   it('carrega a próxima página por cursor', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     for (let index = 1; index <= 55; index += 1) {
@@ -211,7 +212,7 @@ describe('visão de tarefas', () => {
   it('conclui a tarefa ali mesmo e mantém o grupo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     const task = api.addTask('Comprar piso', { projectId: reforma.id });
@@ -232,7 +233,7 @@ describe('visão de tarefas', () => {
   it('cria tarefa inline no projeto escolhido', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
 
@@ -260,7 +261,7 @@ describe('visão de tarefas', () => {
 
   it('destaca a tarefa do link ?tarefa=<id>', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     const task = api.addTask('Comprar piso', { projectId: reforma.id });
@@ -274,7 +275,7 @@ describe('visão de tarefas', () => {
   it('abre o diálogo da tarefa do link ?tarefa=<id>', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     const task = api.addTask('Comprar piso', { projectId: reforma.id });
@@ -295,7 +296,7 @@ describe('visão de tarefas', () => {
   it('cria tarefa recorrente pelo diálogo "Nova tarefa"', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     api.addProject('Reforma da cozinha', { cupolaId: casa.id });
 
@@ -323,7 +324,7 @@ describe('visão de tarefas', () => {
 
   it('mostra o vazio quando não há tarefas', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     renderTasks(api);
 
     expect(await screen.findByText('Nenhuma tarefa ainda')).toBeVisible();
@@ -335,7 +336,7 @@ describe('visão de tarefas', () => {
   it('conclui e reabre a tarefa pelo checkbox', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const task = api.addTask('Regar plantas');
     renderTasks(api);
 
@@ -356,7 +357,7 @@ describe('visão de tarefas', () => {
   it('isola o título da tarefa com bdi contra spoofing bidi', async () => {
     const rlo = '\u202Egnp.exe';
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addTask(rlo);
     renderTasks(api);
 
@@ -367,7 +368,7 @@ describe('visão de tarefas', () => {
   it('tarefa recorrente continua na lista depois de concluir', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const task = api.addTask('Revisar o caixa', {
       dueDate: todayDay(api.now),
       rrule: 'FREQ=DAILY',
@@ -386,7 +387,7 @@ describe('visão de tarefas', () => {
   it('edita a prioridade e mantém a nota ligada pelo diálogo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const page = api.addPage('Lista de compras');
     const task = api.addTask('Comprar pão', { pageId: page.id, priority: 'low' });
     renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
@@ -413,7 +414,7 @@ describe('visão de tarefas', () => {
   it('lista, cria e conclui subtarefas pelo diálogo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const parent = api.addTask('Preparar viagem');
     api.addTask('Passagens', { parentId: parent.id });
     renderTasks(api, `/projetos/tarefas?tarefa=${parent.id}`);
@@ -442,7 +443,7 @@ describe('visão de tarefas', () => {
   it('reordena a tarefa pelo menu, anuncia e desfaz', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     const first = api.addTask('Comprar piso', { projectId: reforma.id });
@@ -477,7 +478,7 @@ describe('visão de tarefas', () => {
   it('leva a tarefa ao topo e ao fim do grupo pelo menu', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     const first = api.addTask('Comprar piso', { projectId: reforma.id });
@@ -517,7 +518,7 @@ describe('visão de tarefas', () => {
   it('reordena dentro do grupo de ordem do contrato, sem atravessar o marco', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     const milestone = api.addProjectMilestone(reforma.id, 'Demolição', '2026-11-20');
@@ -541,7 +542,7 @@ describe('visão de tarefas', () => {
   it('exclui a tarefa com confirmação', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const task = api.addTask('Descartar caixa');
     renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
 
@@ -563,7 +564,7 @@ describe('visão de tarefas', () => {
   it('resolve o 409 de revisão mantendo a minha versão', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const task = api.addTask('Revisar contrato');
     renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
 
@@ -594,7 +595,7 @@ describe('visão de tarefas', () => {
   it('resolve o 409 de revisão usando a versão do servidor', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const task = api.addTask('Relatório');
     renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
 
@@ -627,7 +628,7 @@ describe('visão de tarefas', () => {
   it('mostra o erro com "tentar de novo" e recarrega', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     api.addTask('Depois do erro');
     api.force('GET /projects/tasks', 500, 'internal_error');
     renderTasks(api);
@@ -641,7 +642,7 @@ describe('visão de tarefas', () => {
 
   it('esconde o campo Pessoas na tarefa de outro dono (2.13)', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const casa = api.addCupola('Casa');
     const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
     const task = api.addTask('Comprar piso', { projectId: reforma.id });

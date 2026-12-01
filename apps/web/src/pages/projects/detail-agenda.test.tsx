@@ -4,11 +4,12 @@ import { createTimeBlock } from '../../api/projects.ts';
 import { FakeApi } from '../../test/fake-api.ts';
 import { DetailAgenda } from './detail-agenda.tsx';
 import { loadProject, renderDetailView, shiftDay, todayDay } from './detail-harness.test-utils.tsx';
+import { FIXED_NOW } from '../../../../../test-support/clock.ts';
 
 describe('agenda do projeto', () => {
   it('mostra os marcadores e as tarefas ligadas e lista os próximos prazos', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const today = todayDay(api.now);
     const project = api.addProject('Reforma da cozinha', {
       dueDay: shiftDay(today, 5),
@@ -30,7 +31,7 @@ describe('agenda do projeto', () => {
 
   it('mostra o bloco de tempo ligado à tarefa', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const task = api.addTask('Comprar piso', { projectId: project.id });
     api.install();
@@ -47,7 +48,7 @@ describe('agenda do projeto', () => {
 
   it('mostra o vazio quando a janela não tem nada', async () => {
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = FIXED_NOW;
     const project = api.addProject('Reforma da cozinha');
     const detail = await loadProject(api, project.id);
     renderDetailView(api, `/projetos/${project.id}`, <DetailAgenda project={detail} />);

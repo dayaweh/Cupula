@@ -13,6 +13,7 @@ import {
   signedIn,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
+import { FIXED_NOW } from '../../../../test-support/clock.ts';
 
 afterEach(cleanup);
 
@@ -66,7 +67,7 @@ describe('GET /pages/:id/attached', () => {
       cookie,
       json: {
         title: 'Rever o planejamento',
-        dueAt: Date.now() + 60 * MINUTE_MS,
+        dueAt: FIXED_NOW + 60 * MINUTE_MS,
         entityType: 'page',
         entityId: page.id,
         blockId: randomUUID(),
