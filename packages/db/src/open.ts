@@ -118,11 +118,16 @@ export function openDatabase(options: OpenDatabaseOptions): DatabaseHandle {
     sqlite,
     close() {
       if (sqlite.open) {
+        const inicioCheckpoint = performance.now();
+        sqlite.pragma('wal_checkpoint(TRUNCATE)');
+        const msCheckpoint = performance.now() - inicioCheckpoint;
         const inicio = performance.now();
         sqlite.close();
         const ms = performance.now() - inicio;
-        if (ms > 200)
-          console.warn(`[medicao-limpeza] sqlite.close ${ms.toFixed(0)}ms ${options.path}`);
+        if (ms > 200 || msCheckpoint > 200)
+          console.warn(
+            `[medicao-limpeza] sqlite.close checkpoint=${msCheckpoint.toFixed(0)}ms close=${ms.toFixed(0)}ms ${options.path}`,
+          );
       }
     },
   };
