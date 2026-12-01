@@ -46,11 +46,13 @@ describe('regra de lint contra a data real nos testes', () => {
         'const b = window.Date.now();',
         'const c = new globalThis.Date();',
         'const d = new window.Date();',
+        'const e = globalThis.Date();',
+        'const f = window.Date();',
         '',
       ].join('\n'),
       'amostra.test.ts',
     );
-    expect(messages).toHaveLength(4);
+    expect(messages).toHaveLength(6);
   });
 
   it('aceita instante explícito e performance.now()', async () => {

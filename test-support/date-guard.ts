@@ -24,4 +24,8 @@ export const dateGuardRules = [
     selector: "CallExpression[callee.name='Date']",
     message: DATE_GUARD_MESSAGE,
   },
+  {
+    selector: `CallExpression[callee.property.name='Date'][callee.object.name=${GLOBAL_OBJECT}]`,
+    message: DATE_GUARD_MESSAGE,
+  },
 ] as const;
