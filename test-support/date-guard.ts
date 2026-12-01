@@ -28,4 +28,17 @@ export const dateGuardRules = [
     selector: `CallExpression[callee.property.name='Date'][callee.object.name=${GLOBAL_OBJECT}]`,
     message: DATE_GUARD_MESSAGE,
   },
+  {
+    selector:
+      "CallExpression[arguments.length=0][callee.property.name=/^(format|formatToParts)$/][callee.object.type='NewExpression'][callee.object.callee.object.name='Intl']",
+    message: DATE_GUARD_MESSAGE,
+  },
+  {
+    selector: "MemberExpression[object.name='Temporal'][property.name='Now']",
+    message: DATE_GUARD_MESSAGE,
+  },
+  {
+    selector: "MemberExpression[object.name='performance'][property.name='timeOrigin']",
+    message: DATE_GUARD_MESSAGE,
+  },
 ] as const;

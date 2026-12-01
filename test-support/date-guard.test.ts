@@ -55,6 +55,28 @@ describe('regra de lint contra a data real nos testes', () => {
     expect(messages).toHaveLength(6);
   });
 
+  it('recusa relógios que o Date falso não controla: Intl sem data, Temporal.Now e timeOrigin', async () => {
+    const messages = await lint(
+      [
+        "const a = new Intl.DateTimeFormat('pt-BR').format();",
+        "const b = new Intl.DateTimeFormat('pt-BR').formatToParts();",
+        'const c = Temporal.Now.instant();',
+        'const d = performance.timeOrigin;',
+        '',
+      ].join('\n'),
+      'amostra.test.ts',
+    );
+    expect(messages).toHaveLength(4);
+  });
+
+  it('aceita Intl formatando um instante explícito', async () => {
+    const messages = await lint(
+      "const texto = new Intl.DateTimeFormat('pt-BR').format(new Date(0));\n",
+      'amostra.test.ts',
+    );
+    expect(messages).toEqual([]);
+  });
+
   it('aceita instante explícito e performance.now()', async () => {
     const messages = await lint(
       'const agora = new Date(0);\nconst medida = performance.now();\n',
