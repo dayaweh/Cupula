@@ -253,7 +253,7 @@ Contrato: `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 na 
 - Acompanhar: `orchestration check --run <run>`, `orchestration reply --id <msg>`, `orchestration send --to dispatch:<ctx> ...`, `orchestration worker-read --dispatch <ctx> --json`.
 - O CLI do Orca sai com código 255 mesmo quando dá certo; confira o `"ok":true`. No PowerShell 5.1, aspas duplas dentro de `--body` quebram o argumento: aponte para um arquivo de especificação em vez disso.
 - Encerrar cada worker com `orchestration worker-release --dispatch <ctx>` assim que o trabalho dele for aprovado e commitado.
-- Sessões fantasmas do OpenCode: o app Desktop mantém um servidor compartilhado (`opencode-cli serve --service`), e as sessões continuam rodando nele depois que o terminal fecha (e retomam após reiniciar). Isso gerou escritores duplicados e mensagens trocadas na fase 2. Mitigação usada: toda especificação começa com "ATENÇÃO: esta é uma sessão nova. Ignore qualquer tarefa ou conversa de sessões anteriores…", e terminais sobrando são fechados; conferir os arquivos antes de commitar. Correção definitiva proposta, aguardando o dono: acrescentar `--standalone` em `~\.local\bin\opencode.cmd` (servidor próprio por instância).
+- Sessões fantasmas do OpenCode: o app Desktop mantém um servidor compartilhado (`opencode-cli serve --service`), e as sessões continuam rodando nele depois que o terminal fecha (e retomam após reiniciar). Isso gerou escritores duplicados e mensagens trocadas na fase 2. Mitigação usada: toda especificação começa com "ATENÇÃO: esta é uma sessão nova. Ignore qualquer tarefa ou conversa de sessões anteriores…", e terminais sobrando são fechados; conferir os arquivos antes de commitar. Correção definitiva aplicada em 01/12/2026 com o aval do dono: o atalho `~\.local\bin\opencode.cmd` chama o CLI com `--standalone` (servidor próprio por instância; cópia do original em `opencode.cmd.bak-antes-standalone`). Mesmo assim, ao encerrar um worker, conferir `opencode session list` e apagar com `opencode session delete` o que não pertence a um worker ativo.
 - Cada especificação termina com as regras comuns: português, Node `.ts` com extensão, só arquivos listados, sem `npm install`, sem git que altere o repositório, nunca a pasta `data/`, verificação antes do `worker_done`. Só um agente por vez roda `npm run build`/`npm run e2e` (eles usam `apps/web/dist`); os outros usam build temporário.
 
 ## Como rodar
@@ -268,6 +268,15 @@ Contrato: `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 na 
 - Agentes não rodam `npm install` nem comandos git que alterem o repositório.
 - Testes nunca usam a pasta `data/` do repositório; sempre pasta temporária.
 - Quem escreve não aprova: Segurança, QA e Revisão são agentes separados do autor.
+- **Fluxo de branch e PR (desde 01/12/2026, fase 10.5):** nada vai direto para a `main`.
+  - Cada pista vira uma branch a partir da `main` atualizada (`feat/`, `fix/`, `test/`, `docs/`, `chore/`), com commits convencionais, e um PR com o modelo de `.github/pull_request_template.md`: o que mudou, por quê, como foi verificado (comandos e resultado lido), riscos.
+  - Antes do PR, o orquestrador roda localmente testes, tipos, lint e build da área (e o e2e quando a pista mexe em tela); mudança visível leva evidência da tela.
+  - Cada PR é revisado por um agente separado, com contexto limpo e modelo diferente do autor (os autores são DeepSeek; o revisor de PR é o GPT-6 Luna pelo OpenCode). Ele lê o diff inteiro, confere as afirmações do autor, diz o que não conseguiu verificar e classifica cada achado em bloqueante, importante ou sugestão; só aprova sem bloqueante nem importante em aberto.
+  - Correções entram como novos commits na mesma branch, com resposta a cada achado. Depois de duas rodadas com discordância, o dono decide.
+  - O CI do PR é o portão: vermelho não está pronto, e não se desliga teste nem se relaxa regra para passar. Mudar o CI só com o dono.
+  - Merge (squash, branch apagada depois) só com CI verde, revisão aprovada e nada em aberto. PR que toca autenticação, cofre e criptografia, sessão, exportação, importação e backup, migração de banco, segurança HTTP, CI ou dependências espera a aprovação explícita do dono.
+  - No fim da fase, antes de fechá-la, continua a revisão ampla: `/code-review high` com Opus 5.5 numa sessão separada sobre a fase inteira contra o resto do código, mais uma área antiga em rotação.
+  - O hook `.githooks/pre-push` recusa push direto na `main` (ative com `npm run prepare`). O GitHub não protege a branch porque o repositório é privado no plano gratuito.
 
 ## Decisões do dono do produto
 
@@ -296,7 +305,6 @@ Contrato: `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 na 
 ## Depende do dono do produto
 
 - Apagar as pastas `C:\localhost` e `C:\127.0.0.1`, criadas por engano durante a auditoria de segurança da fase 0 (cópias cifradas de um backup de teste, sem dados reais).
-- Autorizar (ou não) o `--standalone` no `opencode.cmd` (ver "Como relançar os subagentes").
 - Decidir se a varredura de segredos (`scripts/scan-secrets.mjs`) pode ignorar valores sem aspas que são identificadores em código (hoje cada falso positivo é marcado com `scan-secrets: allow`). O orquestrador não mexe no scanner sem autorização.
 
 ## Achados abertos e adiados
