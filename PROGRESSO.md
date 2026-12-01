@@ -276,7 +276,7 @@ Contrato: `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 na 
   - O CI do PR é o portão: vermelho não está pronto, e não se desliga teste nem se relaxa regra para passar. Mudar o CI só com o dono.
   - Merge (squash, branch apagada depois) só com CI verde, revisão aprovada e nada em aberto. PR que toca autenticação, cofre e criptografia, sessão, exportação, importação e backup, migração de banco, segurança HTTP, CI ou dependências espera a aprovação explícita do dono.
   - No fim da fase, antes de fechá-la, continua a revisão ampla: `/code-review high` com Opus 5.5 numa sessão separada sobre a fase inteira contra o resto do código, mais uma área antiga em rotação.
-  - O hook `.githooks/pre-push` recusa push direto na `main` (ative com `npm run prepare`). O GitHub não protege a branch porque o repositório é privado no plano gratuito.
+  - O hook `.githooks/pre-push` recusa push direto na `main` (ative com `npm run prepare`). Desde 01/12/2026 o repositório é público e a `main` tem a regra "main protegida" no GitHub: só entra por PR com merge squash, os jobs `verificar` e `segredos` do CI verdes e as conversas resolvidas, sem push forçado nem exclusão e sem exceção para ninguém. Os commits deste repositório usam o e-mail privado do GitHub (`git config --local user.email`).
 
 ## Decisões do dono do produto
 
