@@ -157,40 +157,37 @@ function ReminderForm() {
   };
 
   return (
-    <form
-      noValidate
-      aria-label={t('reminders.formLabel')}
-      onSubmit={submit}
-      className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_13.5rem_auto] sm:items-start"
-    >
-      <Field label={t('reminders.fieldTitle')} error={errors.title}>
-        <Input
-          ref={titleInput}
-          value={title}
-          maxLength={300}
-          placeholder={t('reminders.fieldTitlePlaceholder')}
-          onChange={(event) => {
-            setTitle(event.target.value);
-          }}
-        />
-      </Field>
-      <Field label={t('reminders.fieldWhen')} error={errors.when}>
-        <Input
-          ref={whenInput}
-          type="datetime-local"
-          value={when}
-          onChange={(event) => {
-            setWhen(event.target.value);
-          }}
-        />
-      </Field>
-      <div className="grid gap-1.5">
-        <span aria-hidden="true" className="text-md max-sm:hidden">
-          &nbsp;
-        </span>
-        <Button type="submit" loading={create.isPending} iconStart={<Plus aria-hidden="true" />}>
-          {t('reminders.add')}
-        </Button>
+    <form noValidate aria-label={t('reminders.formLabel')} onSubmit={submit} className="@container">
+      <div className="grid gap-3 @xl:grid-cols-[minmax(0,1fr)_13.5rem_auto] @xl:items-start">
+        <Field label={t('reminders.fieldTitle')} error={errors.title}>
+          <Input
+            ref={titleInput}
+            value={title}
+            maxLength={300}
+            placeholder={t('reminders.fieldTitlePlaceholder')}
+            onChange={(event) => {
+              setTitle(event.target.value);
+            }}
+          />
+        </Field>
+        <Field label={t('reminders.fieldWhen')} error={errors.when}>
+          <Input
+            ref={whenInput}
+            type="datetime-local"
+            value={when}
+            onChange={(event) => {
+              setWhen(event.target.value);
+            }}
+          />
+        </Field>
+        <div className="grid gap-1.5">
+          <span aria-hidden="true" className="text-md @max-xl:hidden">
+            &nbsp;
+          </span>
+          <Button type="submit" loading={create.isPending} iconStart={<Plus aria-hidden="true" />}>
+            {t('reminders.add')}
+          </Button>
+        </div>
       </div>
     </form>
   );
