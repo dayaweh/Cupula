@@ -1,0 +1,25 @@
+name: Diagnostico do disco
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  disco:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - shell: pwsh
+        run: Add-MpPreference -ExclusionPath "${{ github.workspace }}", "$env:RUNNER_TEMP", "$env:TEMP"
+      - run: npm ci
+      - shell: pwsh
+        run: |
+          Get-PhysicalDisk | Format-Table -AutoSize | Out-String | Write-Host
+          Get-Volume | Format-Table -AutoSize | Out-String | Write-Host
+          $env:DIAG_C = $env:TEMP
+          $env:DIAG_D = $env:RUNNER_TEMP
+          Write-Host "C=$env:DIAG_C D=$env:DIAG_D"
+          node scripts/diag-disco.ts
