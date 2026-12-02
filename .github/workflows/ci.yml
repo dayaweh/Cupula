@@ -20,6 +20,11 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - name: Pasta temporária no disco rápido do runner
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Antivírus do runner não inspeciona a pasta do repositório nem a temporária
         shell: pwsh
         run: Add-MpPreference -ExclusionPath "${{ github.workspace }}", "$env:RUNNER_TEMP", "$env:TEMP"
