@@ -130,6 +130,37 @@ describe('orçamento do pacote', () => {
     expect(medidas[1]?.gzipKb).toBeCloseTo(0.1);
   });
 
+  it('segue o import dinâmico de um bloco compartilhado, mas não o da entrada', () => {
+    const manifesto: Manifesto = {
+      'index.html': {
+        file: 'assets/entrada.js',
+        isEntry: true,
+        imports: ['_base.js'],
+        dynamicImports: ['src/outra.tsx', 'src/area.tsx'],
+      },
+      '_base.js': { file: 'assets/base.js', dynamicImports: ['src/pesado.ts'] },
+      'src/outra.tsx': { file: 'assets/outra.js' },
+      'src/area.tsx': {
+        file: 'assets/area.js',
+        name: 'area',
+        imports: ['index.html', '_base.js'],
+      },
+      'src/pesado.ts': { file: 'assets/pesado.js' },
+    };
+    const { medidas } = avaliarOrcamento(
+      manifesto,
+      {
+        grupos: [
+          grupoBase(10),
+          { nome: 'area', ancoras: ['area'], seguirDinamicos: true, limiteGzipKb: 10 },
+        ],
+      },
+      {},
+    );
+
+    expect(medidas[1]?.arquivos).toEqual(['assets/area.js', 'assets/pesado.js']);
+  });
+
   it('recusa grupo pesado que já entrou na carga inicial', () => {
     const { problemas } = avaliarOrcamento(
       manifestoExemplo(),

@@ -25,7 +25,7 @@ function fecharArquivos(manifesto, chavesIniciais, seguirDinamicos, chavesPronta
     const entrada = manifesto[chave];
     if (entrada === undefined) return;
     arquivos.add(entrada.file);
-    if (chavesProntas.has(chave)) return;
+    if (chavesProntas.has(chave) && entrada.isEntry === true) return;
     for (const dependencia of entrada.imports ?? []) visitar(dependencia);
     if (seguirDinamicos) {
       for (const dependencia of entrada.dynamicImports ?? []) visitar(dependencia);

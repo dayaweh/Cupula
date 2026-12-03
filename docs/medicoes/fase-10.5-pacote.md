@@ -150,7 +150,7 @@ Orçamento do pacote conferido.
 
 ## 7. Testes
 
-- `npx vitest run scripts/check-bundle-size.test.ts` — 8 casos: passa; estoura com grupo, medida,
+- `npx vitest run scripts/check-bundle-size.test.ts` — 9 casos: passa; import dinâmico de bloco compartilhado é seguido e o da entrada não; estoura com grupo, medida,
   limite e PR na mensagem; grupo ausente; import compartilhado contado uma vez só; ciclo de imports
   termina e conta uma vez; grupo que já está na carga inicial; orçamento sem grupo inicial; formato
   de kB com vírgula.
@@ -161,7 +161,7 @@ Orçamento do pacote conferido.
 
 ## 8. O que não foi verificado
 
-- Nada foi aberto no navegador: não houve e2e, captura de tela nem conferência visual.
+- No navegador, só um teste novo em `e2e/tests/12-telas.spec.ts` (1280 e 360 px): a Início não baixa os blocos do editor, do mapa e do quadro, e Anotações baixa o do editor. O orçamento sozinho não veria um `import()` disparado na abertura. Não houve captura de tela nem conferência visual.
 - O worker do MapLibre é baixado pelo navegador quando o mapa monta; o teste aqui só mede o arquivo
   no `dist`, não o carregamento em rede.
 - Os números vêm de um build nesta máquina (Node 26). Outra versão de Node/zlib pode variar ~1%; a

@@ -1,6 +1,7 @@
 export interface EntradaManifesto {
   readonly file: string;
   readonly name?: string;
+  readonly isEntry?: boolean;
   readonly imports?: readonly string[];
   readonly dynamicImports?: readonly string[];
   readonly css?: readonly string[];
