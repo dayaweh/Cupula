@@ -117,6 +117,7 @@ export function seedDemo(api: FakeApi, clock: () => number): DemoSeed {
   api.state = 'open';
   api.authenticated = true;
   api.locked = false;
+  api.google = { ...api.google, configured: false };
   api.settings = {
     ...api.settings,
     online: { enabled: false },
@@ -359,8 +360,8 @@ export function seedDemo(api: FakeApi, clock: () => number): DemoSeed {
     birthMonth: helenaBirthday.month,
     birthDay: helenaBirthday.day,
     birthYear: currentYear - 34,
-    emails: [{ label: 'Pessoal', address: 'helena.prado@exemplo.com' }],
-    phones: [{ label: 'Celular', number: '(11) 90000-0101' }],
+    emails: [{ label: 'Pessoal', address: 'helena.prado@example.com' }],
+    phones: [{ label: 'Celular', number: '(00) 00000-0101' }],
     circleIds: circleIds(friends),
     lifeAreaId: peopleArea.id,
     contactEveryDays: 21,
@@ -373,7 +374,7 @@ export function seedDemo(api: FakeApi, clock: () => number): DemoSeed {
     birthMonth: tomasBirthday.month,
     birthDay: tomasBirthday.day,
     birthYear: currentYear - 41,
-    emails: [{ label: 'Pessoal', address: 'tomas.alves@exemplo.com' }],
+    emails: [{ label: 'Pessoal', address: 'tomas.alves@example.com' }],
     circleIds: circleIds(family),
     lifeAreaId: peopleArea.id,
     contactEveryDays: 14,
@@ -385,7 +386,7 @@ export function seedDemo(api: FakeApi, clock: () => number): DemoSeed {
     birthMonth: rosaBirthday.month,
     birthDay: rosaBirthday.day,
     birthYear: currentYear - 66,
-    phones: [{ label: 'Casa', number: '(11) 3000-0202' }],
+    phones: [{ label: 'Casa', number: '(00) 0000-0202' }],
     circleIds: circleIds(family),
     lifeAreaId: peopleArea.id,
     contactEveryDays: 7,
@@ -398,7 +399,7 @@ export function seedDemo(api: FakeApi, clock: () => number): DemoSeed {
     birthMonth: caioBirthday.month,
     birthDay: caioBirthday.day,
     birthYear: currentYear - 29,
-    emails: [{ label: 'Trabalho', address: 'caio.ferreira@exemplo.com' }],
+    emails: [{ label: 'Trabalho', address: 'caio.ferreira@example.com' }],
     circleIds: circleIds(workCircle),
   });
   const ninaBirthday = monthDay(day(8));
@@ -532,23 +533,18 @@ export function seedDemo(api: FakeApi, clock: () => number): DemoSeed {
     api.addHabitLog(walking.id, day(offset), 1);
   }
 
-  const books = api.addGoal('Ler 24 livros no ano', {
+  const books = api.addGoal('Ler 24 livros em um ano', {
     kind: 'numeric',
     unit: 'livros',
     startValue: 0,
     targetValue: 24,
-    startDay: `${currentYear}-01-01`,
-    dueDay: `${currentYear}-12-31`,
+    startDay: day(-120),
+    dueDay: day(245),
     lifeAreaId: leisure.id,
   });
-  const yearStart = `${currentYear}-01-01`;
-  const checkinDay = (delta: number): string => {
-    const target = day(delta);
-    return target < yearStart ? yearStart : target;
-  };
-  api.addGoalCheckin(books.id, checkinDay(-40), 5);
-  api.addGoalCheckin(books.id, checkinDay(-12), 8);
-  api.addGoalCheckin(books.id, checkinDay(-1), 9, 'Terminei o livro da Helena.');
+  api.addGoalCheckin(books.id, day(-40), 5);
+  api.addGoalCheckin(books.id, day(-12), 8);
+  api.addGoalCheckin(books.id, day(-1), 9, 'Terminei o livro da Helena.');
   api.addGoalMilestone(books.id, 'Chegar a 12 livros', { dueDay: day(45) });
   api.addGoalMilestone(books.id, 'Relido um favorito', { done: true });
 

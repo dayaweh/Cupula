@@ -1,4 +1,4 @@
-﻿import { zonedParts } from '@cupula/i18n';
+import { zonedParts } from '@cupula/i18n';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../test/fake-api.ts';
 import { seedDemo } from './seed.ts';
@@ -92,6 +92,33 @@ describe('dados da demonstração', () => {
     for (const project of api.projects) {
       if (project.dueDay !== null) expect(project.dueDay > today).toBe(true);
     }
+  });
+
+  it.each(['2026-12-31', '2027-01-01', '2028-02-29', '2027-03-01', '2027-08-31'])(
+    'mantém metas futuras e progresso em dias distintos em %s',
+    (day) => {
+      const api = new FakeApi();
+      seedDemo(api, () => Date.parse(`${day}T15:00:00Z`));
+      for (const goal of api.goals) {
+        if (goal.dueDay !== null) expect(goal.dueDay > day).toBe(true);
+      }
+      const books = api.goals.find((goal) => goal.title.startsWith('Ler 24 livros'));
+      const days = api.goalCheckins.filter((item) => item.goalId === books?.id);
+      expect(new Set(days.map((item) => item.day)).size).toBe(3);
+    },
+  );
+
+  it('não oferece conexão com o Google', () => {
+    const { api } = seeded();
+    expect(api.googleStatus().configured).toBe(false);
+  });
+
+  it('usa só contatos reservados para exemplo', () => {
+    const { api } = seeded();
+    expect(api.personEmails.length).toBeGreaterThan(0);
+    expect(api.personPhones.length).toBeGreaterThan(0);
+    for (const email of api.personEmails) expect(email.address).toMatch(/@example\.com$/);
+    for (const phone of api.personPhones) expect(phone.number).toMatch(/^\(00\)/);
   });
 
   it('é determinístico com o mesmo relógio', () => {

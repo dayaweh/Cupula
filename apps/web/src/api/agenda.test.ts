@@ -79,7 +79,7 @@ describe('cliente da Agenda: feed', () => {
     expect(allDay?.meta.taskId).toBe(allDay?.id);
 
     const routine = feed.items[1];
-    expect(routine?.palette).toBe('orange');
+    expect(routine?.palette).toBe('green');
     expect(routine?.icon).toBe('list-checks');
     expect(routine?.meta.routineId).toBe(routine?.id);
     expect(routine?.meta.checkedSteps).toBe(0);
