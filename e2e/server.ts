@@ -1,3 +1,4 @@
+import './relogio-do-servidor.ts';
 import { startServer } from '@cupula/server';
 import { createFakeImageSearchClient } from '../packages/domain/src/test-support/dreams-fake-openverse.ts';
 import { createFakeWeatherClient } from '../packages/domain/src/test-support/weather-fake.ts';

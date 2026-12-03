@@ -3,15 +3,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 import ts from 'typescript';
+import { instanteFixo } from '../relogio-fixo.ts';
 import { CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
 import { expectAccessible } from './axe-check.ts';
 import { expectLayout, layoutProblems } from './layout-check.ts';
-import { signIn } from './helpers.ts';
+import { addDays, signIn } from './helpers.ts';
 
 const TEMA_CLARO = 'light';
 const TEMA_ESCURO = 'dark';
-const RELOGIO_FIXO = '2026-12-02T15:00:00.000Z';
+const RELOGIO_FIXO = instanteFixo();
+const FUSO_DO_TESTE = 'America/Sao_Paulo';
 
 const TAREFA_LONGA = `Tarefa${'a'.repeat(74)}`;
 const PROJETO_LONGO = `Projeto${'b'.repeat(73)}`;
@@ -71,6 +73,57 @@ function isList(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
+function diaLocal(instante: number): string {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: FUSO_DO_TESTE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(instante));
+  const valor = (tipo: string): string => partes.find((parte) => parte.type === tipo)?.value ?? '';
+  return `${valor('year')}-${valor('month')}-${valor('day')}`;
+}
+
+function ultimoDiaDoMes(dia: string): string {
+  const ano = Number(dia.slice(0, 4));
+  const mes = Number(dia.slice(5, 7));
+  return new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10);
+}
+
+function primeiroDiaDoMesSeguinte(dia: string): string {
+  const ano = Number(dia.slice(0, 4));
+  const mes = Number(dia.slice(5, 7));
+  return new Date(Date.UTC(ano, mes, 1)).toISOString().slice(0, 10);
+}
+
+function instanteUtc(dia: string): number {
+  const [ano, mes, numero] = dia.split('-').map(Number);
+  return Date.UTC(ano ?? 0, (mes ?? 1) - 1, numero ?? 1);
+}
+
+function segundaAnterior(dia: string): string {
+  let atual = addDays(dia, -56);
+  while (new Date(`${atual}T00:00:00.000Z`).getUTCDay() !== 1) {
+    atual = addDays(atual, -1);
+  }
+  return atual;
+}
+
+const DIA_FIXO = diaLocal(RELOGIO_FIXO);
+const ANO_FIXO = DIA_FIXO.slice(0, 4);
+const DIA_SEMEADO = addDays(DIA_FIXO, -13);
+const MES_SEMEADO = DIA_SEMEADO.slice(0, 7);
+const INICIO_MES_SEMEADO = `${MES_SEMEADO}-01`;
+const FIM_MES_SEMEADO = ultimoDiaDoMes(DIA_SEMEADO);
+const INICIO_LONGO = addDays(DIA_FIXO, -335);
+const INICIO_PROJETO = addDays(DIA_FIXO, -31);
+const PRAZO_PROJETO = addDays(DIA_FIXO, 18);
+const INICIO_VIAGEM = addDays(DIA_FIXO, -16);
+const FIM_VIAGEM = addDays(DIA_FIXO, -10);
+const SEMANA_REVISAO = segundaAnterior(DIA_FIXO);
+const INICIO_MES_UTC = instanteUtc(INICIO_MES_SEMEADO);
+const FIM_MES_UTC = instanteUtc(primeiroDiaDoMesSeguinte(DIA_SEMEADO));
+
 function itens(body: Record<string, unknown>): readonly Record<string, unknown>[] {
   const lista = body['items'];
   if (!isList(lista)) return [];
@@ -106,6 +159,13 @@ async function reqSend(
     throw new Error(`${method} ${target} (${String(response.status())}): ${JSON.stringify(corpo)}`);
   }
   return isRecord(corpo) ? corpo : {};
+}
+
+async function criarTarefaDeMarco(request: APIRequestContext, titulo: string): Promise<number> {
+  const corpo = await reqSend(request, 'POST', '/api/v1/tasks', { title: titulo });
+  const createdAt = corpo['createdAt'];
+  if (typeof createdAt !== 'number') throw new Error('POST /tasks não devolveu createdAt.');
+  return createdAt;
 }
 
 function idDe(body: Record<string, unknown>, what: string): string {
@@ -210,8 +270,8 @@ async function semear(request: APIRequestContext): Promise<void> {
       statusId,
       palette: 'violet',
       priority: 'high',
-      startDay: '2026-11-01',
-      dueDay: '2026-12-20',
+      startDay: INICIO_PROJETO,
+      dueDay: PRAZO_PROJETO,
     },
   );
 
@@ -234,7 +294,7 @@ async function semear(request: APIRequestContext): Promise<void> {
       title: HABITO_LONGO,
       kind: 'check',
       frequency: 'daily',
-      startDay: '2026-01-01',
+      startDay: INICIO_LONGO,
       lifeAreaId: area['id'],
     },
   );
@@ -251,7 +311,7 @@ async function semear(request: APIRequestContext): Promise<void> {
       unit: 'páginas',
       startValue: 0,
       targetValue: 50,
-      startDay: '2026-01-01',
+      startDay: INICIO_LONGO,
       lifeAreaId: area['id'],
     },
   );
@@ -284,12 +344,15 @@ async function semear(request: APIRequestContext): Promise<void> {
       name: CONTA_NOME,
       kind: 'checking',
       openingBalanceCents: 250_000,
-      openingDay: '2026-01-01',
+      openingDay: INICIO_LONGO,
     },
   );
 
   const lancamentos = itens(
-    await reqGet(request, '/api/v1/finance/transactions?from=2026-11-01&to=2026-11-30&limit=100'),
+    await reqGet(
+      request,
+      `/api/v1/finance/transactions?from=${INICIO_MES_SEMEADO}&to=${FIM_MES_SEMEADO}&limit=100`,
+    ),
   );
   if (!lancamentos.some((item) => item['description'] === LANCAMENTO_LONGO)) {
     const categorias = itens(await reqGet(request, '/api/v1/finance/categories'));
@@ -299,7 +362,7 @@ async function semear(request: APIRequestContext): Promise<void> {
     }
     await reqSend(request, 'POST', '/api/v1/finance/transactions', {
       kind: 'expense',
-      day: '2026-11-19',
+      day: DIA_SEMEADO,
       amountCents: 4_590,
       accountId: contaId,
       categoryId: categoria['id'],
@@ -314,7 +377,7 @@ async function semear(request: APIRequestContext): Promise<void> {
     'name',
     VIAGEM_LONGA,
     '/api/v1/travel/trips',
-    { name: VIAGEM_LONGA, startDay: '2026-11-16', endDay: '2026-11-22' },
+    { name: VIAGEM_LONGA, startDay: INICIO_VIAGEM, endDay: FIM_VIAGEM },
   );
 
   const quadroId = await garantirPor(
@@ -348,7 +411,7 @@ async function semear(request: APIRequestContext): Promise<void> {
   const eventos = itens(
     await reqGet(
       request,
-      `/api/v1/events?from=${String(Date.UTC(2026, 10, 1))}&to=${String(Date.UTC(2026, 11, 1))}`,
+      `/api/v1/events?from=${String(INICIO_MES_UTC)}&to=${String(FIM_MES_UTC)}`,
     ),
   );
   if (!eventos.some((item) => item['title'] === EVENTO_LONGO)) {
@@ -356,13 +419,13 @@ async function semear(request: APIRequestContext): Promise<void> {
       calendarId: calendario['id'],
       title: EVENTO_LONGO,
       allDay: true,
-      startDate: '2026-11-19',
-      endDate: '2026-11-19',
+      startDate: DIA_SEMEADO,
+      endDate: DIA_SEMEADO,
       timeZone: 'America/Sao_Paulo',
     });
   }
 
-  await reqSend(request, 'POST', '/api/v1/journal/2026-11-19/open', {});
+  await reqSend(request, 'POST', `/api/v1/journal/${DIA_SEMEADO}/open`, {});
 
   dados = {
     areaId: area['id'],
@@ -499,7 +562,6 @@ interface Tela {
   readonly rota: () => string;
   readonly alvo: Alvo;
   readonly autenticada?: boolean;
-  readonly congelar?: boolean;
   readonly conteudo?: (page: Page) => Promise<void>;
 }
 
@@ -550,7 +612,7 @@ const TELAS: readonly Tela[] = [
   {
     nome: 'Calendário',
     padrao: 'calendario',
-    rota: () => '/calendario?data=2026-11-19&view=agenda',
+    rota: () => `/calendario?data=${DIA_SEMEADO}&view=agenda`,
     alvo: titulo('Calendário'),
     conteudo: texto(EVENTO_LONGO),
   },
@@ -614,8 +676,7 @@ const TELAS: readonly Tela[] = [
   {
     nome: 'Dia do diário',
     padrao: 'diario/:day',
-    rota: () => '/diario/2026-11-19',
-    congelar: true,
+    rota: () => `/diario/${DIA_SEMEADO}`,
     alvo: titulo(/^Diário: /u),
     conteudo: async (page) => {
       await expect(page.getByRole('complementary', { name: 'O dia' })).toBeVisible();
@@ -624,7 +685,7 @@ const TELAS: readonly Tela[] = [
   {
     nome: 'Revisão',
     padrao: 'revisao/:weekStart',
-    rota: () => '/revisao/2026-10-05',
+    rota: () => `/revisao/${SEMANA_REVISAO}`,
     alvo: titulo(/^Revisão: semana \d+$/u),
     conteudo: async (page) => {
       await expect(page.getByRole('navigation', { name: 'Passos da revisão' })).toBeVisible();
@@ -633,7 +694,7 @@ const TELAS: readonly Tela[] = [
   {
     nome: 'Meu ano',
     padrao: 'meu-ano/:ano',
-    rota: () => '/meu-ano/2026',
+    rota: () => `/meu-ano/${ANO_FIXO}`,
     alvo: titulo('Meu ano'),
     conteudo: regiao('Destaques'),
   },
@@ -714,7 +775,7 @@ const TELAS: readonly Tela[] = [
   {
     nome: 'Lançamentos',
     padrao: 'financas/lancamentos',
-    rota: () => '/financas/lancamentos?from=2026-11-01&to=2026-11-30',
+    rota: () => `/financas/lancamentos?from=${INICIO_MES_SEMEADO}&to=${FIM_MES_SEMEADO}`,
     alvo: titulo('Lançamentos'),
     conteudo: texto(LANCAMENTO_LONGO),
   },
@@ -728,7 +789,7 @@ const TELAS: readonly Tela[] = [
   {
     nome: 'Detalhe da conta',
     padrao: 'financas/contas/:accountId',
-    rota: () => `/financas/contas/${dados.contaId}?mes=2026-11`,
+    rota: () => `/financas/contas/${dados.contaId}?mes=${MES_SEMEADO}`,
     alvo: titulo(CONTA_NOME),
     conteudo: texto(LANCAMENTO_LONGO),
   },
@@ -1002,9 +1063,6 @@ async function esperarCarregamento(page: Page): Promise<void> {
 
 async function visitar(page: Page, tela: Tela, tema: Tema): Promise<string[]> {
   await page.emulateMedia({ colorScheme: tema });
-  if (tela.congelar === true) {
-    await page.clock.setFixedTime(new Date(RELOGIO_FIXO));
-  }
   await page.goto(tela.rota(), { waitUntil: 'domcontentloaded' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', tema);
   await esperarTitulo(page, tela);
@@ -1028,6 +1086,10 @@ async function visitar(page: Page, tela: Tela, tema: Tema): Promise<string[]> {
   return problemas;
 }
 
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date(RELOGIO_FIXO));
+});
+
 test.describe('telas: layout e acessibilidade', () => {
   test.beforeAll(async ({ request }) => {
     const baseURL = test.info().project.use.baseURL;
@@ -1035,6 +1097,31 @@ test.describe('telas: layout e acessibilidade', () => {
       process.env.CUPULA_E2E_ORIGIN = baseURL;
     }
     await semear(request);
+  });
+
+  test('o relógio do servidor parte do instante fixo e anda, e o do navegador está no mesmo dia', async ({
+    page,
+  }) => {
+    const esperado = diaLocal(RELOGIO_FIXO);
+    await signIn(page);
+    const primeiro = await criarTarefaDeMarco(page.request, 'Marco do relógio 1');
+    await page.waitForTimeout(1_100);
+    const segundo = await criarTarefaDeMarco(page.request, 'Marco do relógio 2');
+    expect(segundo, 'o relógio do servidor não andou').toBeGreaterThan(primeiro);
+    expect(primeiro, 'o servidor começou antes do instante fixo').toBeGreaterThanOrEqual(
+      RELOGIO_FIXO,
+    );
+    expect(primeiro - RELOGIO_FIXO, 'o servidor começou longe do instante fixo').toBeLessThan(
+      30 * 60_000,
+    );
+    expect(diaLocal(primeiro), 'dia do servidor').toBe(esperado);
+    expect(diaLocal(segundo), 'dia do servidor').toBe(esperado);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(
+      page.getByRole('heading', { name: /^(Bom dia|Boa tarde|Boa noite)\.$/u }),
+    ).toBeVisible();
+    const noNavegador = await page.evaluate(() => Date.now());
+    expect(diaLocal(noNavegador), 'dia do navegador').toBe(esperado);
   });
 
   test('o roteador e a lista de telas têm as mesmas rotas', () => {

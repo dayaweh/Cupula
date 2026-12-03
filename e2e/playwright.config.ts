@@ -22,6 +22,7 @@ import {
   VIAGENS_VISUAL_BASE_URL,
   VIAGENS_VISUAL_PORT,
 } from './support.ts';
+import { instanteFixo } from './relogio-fixo.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const DATA_PREFIX = 'cupula-e2e-';
@@ -100,7 +101,7 @@ const SONHOS_VISUAL_URL = visualUrl(SONHOS_VISUAL_PORT);
 const TELAS_DESKTOP_URL = visualUrl(TELAS_DESKTOP_PORT);
 const TELAS_360_URL = visualUrl(TELAS_360_PORT);
 
-function visualServer(port: number, dirName: string) {
+function visualServer(port: number, dirName: string, comRelogioFixo = false) {
   const dir = path.join(dataDir, dirName);
   mkdirSync(dir, { recursive: true });
   return {
@@ -117,6 +118,12 @@ function visualServer(port: number, dirName: string) {
       CUPULA_E2E: '1',
       GOOGLE_CLIENT_ID: ' ',
       ['GOOGLE_CLIENT_SECRET']: ' ',
+      ...(comRelogioFixo
+        ? {
+            CUPULA_E2E_RELOGIO_FIXO_DO_SERVIDOR: '1',
+            CUPULA_E2E_RELOGIO_FIXO: new Date(instanteFixo()).toISOString(),
+          }
+        : {}),
     },
   };
 }
@@ -430,7 +437,7 @@ export default defineConfig({
     visualServer(PROJETOS_VISUAL_PORT, 'projetos-visual'),
     visualServer(PESSOAS_VISUAL_PORT, 'pessoas-visual'),
     visualServer(HOJE_VISUAL_PORT, 'hoje-visual'),
-    visualServer(TELAS_DESKTOP_PORT, 'telas-desktop'),
-    visualServer(TELAS_360_PORT, 'telas-360'),
+    visualServer(TELAS_DESKTOP_PORT, 'telas-desktop', true),
+    visualServer(TELAS_360_PORT, 'telas-360', true),
   ],
 });
