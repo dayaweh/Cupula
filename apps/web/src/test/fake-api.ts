@@ -7956,13 +7956,14 @@ export class FakeApi {
 
   #routineFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
+    const timeZone = this.settings.calendar.timeZone ?? 'America/Sao_Paulo';
+    const firstDay = shiftDay(travelZonedDay(from, timeZone), -1);
+    const lastDay = shiftDay(travelZonedDay(to, timeZone), 1);
     for (const record of this.routines) {
       if (record.deletedAt !== null || !record.isActive) continue;
-      const [hours = 0, minutes = 0] = record.startTime.split(':').map(Number);
-      for (let dayStart = dayStartOf(from); dayStart < to; dayStart += DAY_MS) {
-        const day = dayOf(dayStart);
+      for (let day = firstDay; day <= lastDay; day = shiftDay(day, 1)) {
         if (!record.daysOfWeek.includes(weekdayOf(day))) continue;
-        const start = dayStart + (hours * 60 + minutes) * 60_000;
+        const start = travelZonedInstant(day, record.startTime, timeZone);
         const end = start + record.durationMinutes * 60_000;
         if (start >= to || end <= from) continue;
         const status = this.#dayStatus(record, day);
@@ -7974,8 +7975,8 @@ export class FakeApi {
           start,
           end,
           allDay: false,
-          timeZone: 'UTC',
-          palette: 'orange',
+          timeZone,
+          palette: 'green',
           icon: 'list-checks',
           sourceId: null,
           navigable: true,
@@ -7992,6 +7993,7 @@ export class FakeApi {
 
   #reminderFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
+    const timeZone = this.settings.calendar.timeZone ?? 'America/Sao_Paulo';
     for (const reminder of this.reminders) {
       const standalone = reminder.entityType === null;
       if (!standalone && reminder.entityType !== 'page') continue;
@@ -8010,10 +8012,10 @@ export class FakeApi {
         occurrenceAt: reminder.dueAt,
         title: reminder.title,
         start: reminder.dueAt,
-        end: reminder.dueAt + 30 * 60_000,
+        end: reminder.dueAt + 60_000,
         allDay: false,
-        timeZone: 'UTC',
-        palette: 'violet',
+        timeZone,
+        palette: 'amber',
         icon: 'alarm-clock',
         sourceId: null,
         navigable: true,
@@ -9166,7 +9168,7 @@ export class FakeApi {
         kind: 'expense',
         parentId: null,
         color: FAKE_FINANCE_COLOR,
-        icon: 'plane',
+        icon: null,
         position: this.#financeCategoryRoots().length,
         deletedAt: null,
       };

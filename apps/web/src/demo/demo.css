@@ -1,0 +1,16 @@
+:root {
+  --demo-notice-height: 3.5rem;
+}
+
+.demo-shell > div {
+  min-height: calc(100dvh - var(--demo-notice-height));
+}
+
+.demo-shell > div > div > header {
+  top: var(--demo-notice-height);
+}
+
+.demo-shell #barra-lateral {
+  top: var(--demo-notice-height);
+  height: calc(100dvh - var(--demo-notice-height));
+}
