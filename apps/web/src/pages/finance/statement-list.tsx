@@ -143,8 +143,8 @@ export function AccountStatementList({ account, accounts }: AccountStatementList
                 key={transaction.id}
                 className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3 py-2.5"
               >
-                <div className="grid min-w-0 flex-1 basis-48 gap-0.5">
-                  <p className="min-w-0 text-md text-ink">
+                <div className="grid min-w-0 grid-cols-1 flex-1 basis-48 gap-0.5">
+                  <p className="min-w-0 text-md [overflow-wrap:anywhere] text-ink">
                     <bdi>{transaction.description}</bdi>
                   </p>
                   <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-3">

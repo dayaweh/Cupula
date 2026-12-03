@@ -82,8 +82,8 @@ export function FinanceAccountDetailPage() {
           >
             <Wallet className="size-6" />
           </span>
-          <div className="grid min-w-0 gap-2">
-            <h1 className="font-display text-3xl leading-snug font-normal break-words text-ink sm:text-4xl">
+          <div className="grid min-w-0 grid-cols-1 gap-2">
+            <h1 className="font-display text-3xl leading-snug font-normal [overflow-wrap:anywhere] text-ink sm:text-4xl">
               <bdi>{account.name}</bdi>
             </h1>
             <div className="flex flex-wrap items-center gap-2">

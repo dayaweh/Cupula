@@ -75,7 +75,7 @@ export function BacklinksPanel({ pageId, pageTitle }: BacklinksPanelProps) {
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep">
           <Link2 aria-hidden="true" className="size-4" />
         </span>
-        <CardTitle>{t('notes.backlinks.title')}</CardTitle>
+        <CardTitle as="h2">{t('notes.backlinks.title')}</CardTitle>
       </CardHeader>
       <p className="mb-4 text-sm text-ink-3">{t('notes.backlinks.description')}</p>
 

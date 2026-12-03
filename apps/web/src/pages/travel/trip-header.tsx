@@ -193,14 +193,14 @@ export function TripHeader({ trip }: TripHeaderProps) {
   };
 
   return (
-    <header className="grid min-w-0 gap-4">
+    <header className="grid min-w-0 grid-cols-1 gap-4">
       <div className="overflow-hidden rounded-xl border border-line">
         <TripCover name={trip.name} coverFileId={trip.coverFileId} size="header" />
       </div>
 
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="grid min-w-0 flex-1 basis-80 gap-1.5">
-          <h1 className="font-display text-3xl leading-snug font-normal break-words text-ink sm:text-4xl">
+        <div className="grid min-w-0 flex-1 basis-80 grid-cols-1 gap-1.5">
+          <h1 className="font-display text-3xl leading-snug font-normal [overflow-wrap:anywhere] text-ink sm:text-4xl">
             <bdi>{trip.name}</bdi>
           </h1>
           <p className="text-md text-ink-2">

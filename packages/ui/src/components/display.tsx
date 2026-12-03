@@ -32,9 +32,13 @@ export function CardHeader({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('mb-4 flex items-center gap-3', className)} {...props} />;
 }
 
-export function CardTitle({ className, ...props }: ComponentProps<'h3'>) {
+export interface CardTitleProps extends ComponentProps<'h3'> {
+  readonly as?: 'h2' | 'h3';
+}
+
+export function CardTitle({ className, as: Tag = 'h3', ...props }: CardTitleProps) {
   return (
-    <h3
+    <Tag
       className={cn(
         'min-w-0 flex-1 font-display text-lg leading-snug font-medium text-ink',
         className,

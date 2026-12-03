@@ -112,7 +112,7 @@ export function TaskSchedulePanel({
   }, [items.length]);
 
   return (
-    <section aria-labelledby={titleId} className="grid gap-2">
+    <section aria-labelledby={titleId} className="grid grid-cols-1 gap-2">
       <h2 id={titleId} className="px-1 text-2xs font-medium tracking-wide text-ink-3 uppercase">
         {t('projetosCalendario.panel.title')}
       </h2>
@@ -131,7 +131,7 @@ export function TaskSchedulePanel({
       ) : items.length === 0 ? (
         <p className="px-1 text-sm text-ink-3">{t('projetosCalendario.panel.empty')}</p>
       ) : (
-        <ul ref={listRef} className="grid gap-0.5">
+        <ul ref={listRef} className="grid grid-cols-1 gap-0.5">
           {items.map((task) => (
             <li
               key={task.id}

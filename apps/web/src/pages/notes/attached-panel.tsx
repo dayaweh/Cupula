@@ -18,7 +18,7 @@ import { Link } from 'react-router';
 export function AttachedGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
-      <h3 className="text-sm font-semibold text-ink-2">{title}</h3>
+      <h2 className="text-sm font-semibold text-ink-2">{title}</h2>
       {children}
     </div>
   );

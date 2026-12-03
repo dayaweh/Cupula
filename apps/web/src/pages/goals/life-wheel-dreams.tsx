@@ -34,7 +34,7 @@ export function LifeWheelDreams({ areas, counts }: LifeWheelDreamsProps) {
                 <Sparkles aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
                 <span className="min-w-0 flex-1 truncate">
                   <bdi>{area.name}</bdi>
-                </span>
+                </span>{' '}
                 <span className="shrink-0 text-sm text-ink-3 tabular-nums">{label}</span>
               </Link>
             </li>

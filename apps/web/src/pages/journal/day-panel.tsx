@@ -129,7 +129,9 @@ export function DayPanel({ day, onInsert }: DayPanelProps) {
           </button>
         ) : (
           <CardHeader className="mb-0">
-            <CardTitle className="flex-1">{t('journal.panel.label')}</CardTitle>
+            <CardTitle as="h2" className="flex-1">
+              {t('journal.panel.label')}
+            </CardTitle>
             <span className="flex items-center gap-1.5 text-xs text-ink-3">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-action" />
               {t('journal.panel.live')}

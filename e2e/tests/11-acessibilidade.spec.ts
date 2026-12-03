@@ -16,6 +16,7 @@ async function activeOutline(page: Page): Promise<{
 
 test.describe('acessibilidade básica', () => {
   test('login: Tab chega aos controles e o foco fica visível', async ({ page }) => {
+    await page.context().clearCookies();
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Que bom ver você' })).toBeVisible();
 

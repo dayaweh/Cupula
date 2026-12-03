@@ -51,7 +51,7 @@ function Section({
 
 function List({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <ul aria-label={label} className="grid gap-2 text-base">
+    <ul aria-label={label} className="grid grid-cols-1 gap-2 text-base">
       {children}
     </ul>
   );

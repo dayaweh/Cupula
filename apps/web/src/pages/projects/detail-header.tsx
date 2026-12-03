@@ -68,7 +68,10 @@ export function DetailHeader({ project, cupolaName, role, statuses, areas }: Det
   };
 
   return (
-    <header data-area={DETAIL_AREA_BY_PALETTE[project.palette]} className="grid min-w-0 gap-5">
+    <header
+      data-area={DETAIL_AREA_BY_PALETTE[project.palette]}
+      className="grid min-w-0 grid-cols-1 gap-5"
+    >
       <div>
         <Link
           to="/projetos"
@@ -94,8 +97,8 @@ export function DetailHeader({ project, cupolaName, role, statuses, areas }: Det
               </span>
             )}
           </span>
-          <div className="grid min-w-0 gap-2">
-            <h1 className="font-display text-3xl leading-snug font-normal break-words text-ink sm:text-4xl">
+          <div className="grid min-w-0 grid-cols-1 gap-2">
+            <h1 className="font-display text-3xl leading-snug font-normal [overflow-wrap:anywhere] text-ink sm:text-4xl">
               <bdi>{project.name}</bdi>
             </h1>
             <div className="flex flex-wrap items-center gap-2">

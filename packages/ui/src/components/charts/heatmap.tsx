@@ -190,7 +190,7 @@ export function Heatmap({
     >
       <svg
         ref={gridRef}
-        role="img"
+        role="group"
         aria-label={summary}
         viewBox={`0 0 ${width} ${height}`}
         className="block h-auto w-full min-w-[44rem]"
@@ -253,6 +253,7 @@ export function Heatmap({
                 width={CELL}
                 height={CELL}
                 rx={3}
+                role="img"
                 tabIndex={isActive ? 0 : -1}
                 aria-label={cell.label}
                 onFocus={() => {

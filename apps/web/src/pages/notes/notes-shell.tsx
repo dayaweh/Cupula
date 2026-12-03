@@ -91,7 +91,7 @@ export function NotesShell({
       <AreaAtmosphere area="notes" intensity="whisper" reach="short" />
       {showTree ? (
         <div className="grid grid-cols-1 gap-x-10 gap-y-5 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)]">
-          <aside className="hidden min-w-0 lg:block">
+          <aside aria-label={t('notes.tree.label')} className="hidden min-w-0 lg:block">
             <div className="scroll-area sticky top-[calc(var(--header-height)+1.5rem)] max-h-[calc(100dvh-var(--header-height)-3rem)] overflow-y-auto pr-1">
               <NotesSidebar />
             </div>

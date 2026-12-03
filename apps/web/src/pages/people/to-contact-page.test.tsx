@@ -57,7 +57,7 @@ describe('visão A contatar', () => {
 
     const list = await screen.findByRole('region', { name: 'Pessoas a contatar' });
     await within(list).findByRole('link', { name: 'Helena Prado' });
-    await user.click(within(list).getByRole('button', { name: 'Falei com Helena Prado' }));
+    await user.click(within(list).getByRole('button', { name: 'Falei com ela, Helena Prado' }));
 
     expect(await screen.findByText('Falei com Helena Prado')).toBeVisible();
     expect(await screen.findByText('Ninguém para contatar agora')).toBeVisible();
@@ -98,7 +98,7 @@ describe('visão A contatar', () => {
 
     const list = await screen.findByRole('region', { name: 'Pessoas a contatar' });
     await within(list).findByRole('link', { name: 'Helena Prado' });
-    await user.click(within(list).getByRole('button', { name: 'Falei com Helena Prado' }));
+    await user.click(within(list).getByRole('button', { name: 'Falei com ela, Helena Prado' }));
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
 
     expect(await screen.findByText('Ação desfeita')).toBeVisible();

@@ -11,6 +11,14 @@ const tones = {
   danger: 'bg-danger-mid stroke-danger-mid',
 } as const;
 
+const ringTones = {
+  action: 'stroke-action',
+  area: 'stroke-area-mid',
+  success: 'stroke-success-mid',
+  warning: 'stroke-warning-mid',
+  danger: 'stroke-danger-mid',
+} as const;
+
 const trackVariants = cva('relative w-full overflow-hidden rounded-full bg-surface-3', {
   variants: { size: { sm: 'h-1.5', md: 'h-2', lg: 'h-3' } },
   defaultVariants: { size: 'md' },
@@ -72,7 +80,7 @@ const ringVariants = cva('relative inline-grid shrink-0 place-items-center', {
   variants: {
     size: {
       sm: 'size-10 text-2xs',
-      md: 'size-14 text-sm',
+      md: 'size-14 text-xs',
       lg: 'size-20 text-lg',
     },
   },
@@ -81,7 +89,7 @@ const ringVariants = cva('relative inline-grid shrink-0 place-items-center', {
 
 const ringValueVariants = cva(
   'fill-none transition-[stroke-dashoffset] duration-(--dur-spring) ease-spring',
-  { variants: { tone: tones }, defaultVariants: { tone: 'action' } },
+  { variants: { tone: ringTones }, defaultVariants: { tone: 'action' } },
 );
 
 export interface ProgressRingProps

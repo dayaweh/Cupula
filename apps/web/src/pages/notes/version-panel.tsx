@@ -130,7 +130,7 @@ export function VersionPanel({
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep">
           <History aria-hidden="true" className="size-4" />
         </span>
-        <CardTitle>{t('notes.versions.title')}</CardTitle>
+        <CardTitle as="h2">{t('notes.versions.title')}</CardTitle>
         {readOnly ? null : (
           <Button size="sm" variant="secondary" loading={create.isPending} onClick={saveNow}>
             {t('notes.versions.saveNow')}
@@ -218,9 +218,9 @@ export function VersionPanel({
       ) : null}
 
       <div className="mt-5 border-t border-line pt-4">
-        <h4 id={previewTitleId} className="font-display text-lg font-medium text-ink">
+        <h3 id={previewTitleId} className="font-display text-lg font-medium text-ink">
           {t('notes.versions.previewTitle')}
-        </h4>
+        </h3>
         {selectedId === null ? (
           <p className="mt-1 text-sm text-ink-3">{t('notes.versions.previewChoose')}</p>
         ) : preview.isPending ? (

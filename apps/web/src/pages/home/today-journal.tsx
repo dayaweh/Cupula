@@ -172,7 +172,7 @@ export function TodayJournal() {
         <RadioGroup
           aria-label={t('home.journal.moodLabel')}
           orientation="horizontal"
-          className="grid-cols-5 gap-1.5"
+          className="grid-cols-5 gap-1"
           value={mood === null ? undefined : String(mood)}
           onKeyDownCapture={moveMood}
           onValueChange={(value) => {

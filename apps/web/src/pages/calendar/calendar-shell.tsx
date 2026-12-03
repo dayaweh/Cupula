@@ -1963,7 +1963,7 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
         />
 
         <div className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)]">
-          <aside className="hidden min-w-0 lg:block">
+          <aside aria-label={t('calendar.shell.sidebarTitle')} className="hidden min-w-0 lg:block">
             <div className="sticky top-[calc(var(--header-height)+1.5rem)] max-h-[calc(100dvh-var(--header-height)-3rem)] overflow-y-auto pr-1">
               {sidebar}
             </div>

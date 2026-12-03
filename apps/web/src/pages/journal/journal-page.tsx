@@ -275,34 +275,36 @@ export function JournalPage() {
         )}
       </Card>
 
-      <dl
+      <div
         role="group"
         aria-label={t('journal.calendar.summary')}
-        className="grid grid-cols-1 divide-y divide-line rounded-xl border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+        className="rounded-xl border border-line"
       >
-        <div className="grid gap-1 p-4">
-          <dt className="text-sm text-ink-3">{t('journal.calendar.daysWithJournal')}</dt>
-          <dd className="font-display text-2xl text-ink">
-            {t('journal.calendar.daysWithJournalValue', { count: notes, total })}
-          </dd>
-        </div>
-        <div className="grid gap-1 p-4">
-          <dt className="text-sm text-ink-3">{t('journal.calendar.averageMood')}</dt>
-          <dd className="font-display text-2xl text-ink">
-            {average === null
-              ? '—'
-              : t('journal.calendar.averageMoodValue', {
-                  average: formatNumber(average, { maximumFractionDigits: 1 }),
-                })}
-          </dd>
-        </div>
-        <div className="grid gap-1 p-4">
-          <dt className="text-sm text-ink-3">{t('journal.calendar.stars')}</dt>
-          <dd className="font-display text-2xl text-ink">
-            {t('journal.calendar.starsValue', { count: stars })}
-          </dd>
-        </div>
-      </dl>
+        <dl className="grid grid-cols-1 divide-y divide-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="grid gap-1 p-4">
+            <dt className="text-sm text-ink-3">{t('journal.calendar.daysWithJournal')}</dt>
+            <dd className="font-display text-2xl text-ink">
+              {t('journal.calendar.daysWithJournalValue', { count: notes, total })}
+            </dd>
+          </div>
+          <div className="grid gap-1 p-4">
+            <dt className="text-sm text-ink-3">{t('journal.calendar.averageMood')}</dt>
+            <dd className="font-display text-2xl text-ink">
+              {average === null
+                ? '—'
+                : t('journal.calendar.averageMoodValue', {
+                    average: formatNumber(average, { maximumFractionDigits: 1 }),
+                  })}
+            </dd>
+          </div>
+          <div className="grid gap-1 p-4">
+            <dt className="text-sm text-ink-3">{t('journal.calendar.stars')}</dt>
+            <dd className="font-display text-2xl text-ink">
+              {t('journal.calendar.starsValue', { count: stars })}
+            </dd>
+          </div>
+        </dl>
+      </div>
     </div>
   );
 }

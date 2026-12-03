@@ -119,7 +119,7 @@ describe('detalhe da pessoa', () => {
     renderPerson(api, `/pessoas/${helena.id}`);
 
     await screen.findByRole('heading', { name: 'Helena Prado' });
-    await user.click(screen.getByRole('button', { name: 'Falei com Helena Prado' }));
+    await user.click(screen.getByRole('button', { name: 'Falei com ela, Helena Prado' }));
 
     expect((await screen.findAllByText('Falei com Helena Prado')).length).toBeGreaterThan(0);
     expect(api.callsTo('POST', `/people/${helena.id}/contact`)).toHaveLength(1);

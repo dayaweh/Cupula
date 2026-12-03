@@ -249,7 +249,7 @@ const screens: readonly Screen[] = [
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 2, name: WATER })).toBeVisible();
       await expect(
-        page.getByRole('img', { name: /^Calendário de calor de Beber água/u }),
+        page.getByRole('group', { name: /^Calendário de calor de Beber água/u }),
       ).toBeVisible();
       await expect(page.getByText('Recorde').locator('..')).toContainText('5 dias');
       await expect(page.getByRole('img', { name: /^Quantidade de Beber água/u })).toBeVisible();

@@ -330,7 +330,7 @@ export function PageTree({ onNavigate }: PageTreeProps) {
 
   return (
     <TreeContext.Provider value={controller}>
-      <div className="grid min-h-0 gap-1">
+      <div className="grid min-h-0 min-w-0 grid-cols-1 gap-1">
         <div className="flex items-center justify-between gap-2 px-1">
           <h2 className="text-2xs font-semibold tracking-wide text-ink-3 uppercase">
             {t('notes.sections.tree')}
@@ -387,7 +387,7 @@ export function PageTree({ onNavigate }: PageTreeProps) {
           />
         ) : (
           <>
-            <ul role="tree" aria-label={t('notes.tree.label')} className="grid gap-0.5">
+            <ul role="tree" aria-label={t('notes.tree.label')} className="grid grid-cols-1 gap-0.5">
               {pages.map((page) => (
                 <TreeItem key={page.id} page={page} level={1} />
               ))}

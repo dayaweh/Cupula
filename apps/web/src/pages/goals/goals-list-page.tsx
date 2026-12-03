@@ -218,11 +218,11 @@ export function GoalsListPage() {
       <li key={goal.id} className="min-w-0">
         <Card padding="md" className="grid min-w-0 gap-3">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-            <div className="grid min-w-0 gap-1">
+            <div className="grid min-w-0 grid-cols-1 gap-1">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Link
                   to={`/metas/metas/${goal.id}`}
-                  className="text-lg font-medium break-words text-ink underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:underline"
+                  className="text-lg font-medium [overflow-wrap:anywhere] text-ink underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:underline"
                 >
                   <bdi>{goal.title}</bdi>
                 </Link>

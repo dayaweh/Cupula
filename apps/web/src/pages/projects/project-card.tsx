@@ -37,10 +37,10 @@ export function ProjectCardItem({ project, areas, menu, dragging = false }: Proj
         <span className="grid size-9 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep">
           <ProjectIcon icon={project.icon} />
         </span>
-        <div className="grid min-w-0 flex-1 gap-0.5">
+        <div className="grid min-w-0 grid-cols-1 flex-1 gap-0.5">
           <Link
             to={`/projetos/${project.id}`}
-            className="font-display text-lg leading-snug font-medium text-ink underline-offset-4 hover:underline"
+            className="font-display text-lg leading-snug font-medium [overflow-wrap:anywhere] text-ink underline-offset-4 hover:underline"
           >
             <bdi>{project.name}</bdi>
           </Link>
