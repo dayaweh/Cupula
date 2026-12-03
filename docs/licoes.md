@@ -52,7 +52,7 @@ O contexto importa: a Cúpula é um app local-first, em pt-BR, com banco cifrado
 
 **Contexto:** a pista E1 mudou o servidor falso dos testes (`fake-api.ts`) para a demonstração.
 
-**O que aconteceu:** a pista rodou só os próprios arquivos. A suíte completa, rodada pelo orquestrador, mostrou **3 falhas em `agenda.test.ts`** na primeira entrega (notas do orquestrador; não está no PR #18). A versão seguinte teve mais **2 falhas da própria mudança**, uma na Agenda e uma nos dados da demonstração (PR #18 registra as duas). Todas foram corrigidas antes do merge.
+**O que aconteceu:** na segunda entrega, que mudou o fuso do servidor falso, a pista rodou só testes direcionados, todos verdes. A suíte completa, rodada pelo orquestrador, mostrou **3 falhas em `agenda.test.ts`** (registro do orquestrador; não está no PR #18). As correções pedidas pela revisão causaram mais **2 falhas da própria mudança** (PR #18); a divisão, uma na Agenda e uma nos dados da demonstração, vem do registro do orquestrador. Todas foram corrigidas antes do merge.
 
 **Causa:** a regra de posse cobria arquivos, não o comportamento de uma peça compartilhada. O servidor falso é usado por muitas telas; mudar o fuso dele muda a expectativa de testes que não são da pista.
 
@@ -60,7 +60,7 @@ O contexto importa: a Cúpula é um app local-first, em pt-BR, com banco cifrado
 
 ### 1.6 Teste verde não é tela certa
 
-**Contexto:** a primeira entrega da demonstração estática tinha todos os testes passando.
+**Contexto:** a primeira entrega da demonstração estática tinha verdes os testes direcionados que a pista rodou. A suíte completa só foi rodada na segunda entrega (item 1.5).
 
 **O que aconteceu:** a demonstração abriu com ícones renderizados como texto, aviso cobrindo o menu e rotina às 04:00. Só apareceu nas capturas de tela, não na suíte (notas do orquestrador; PR #18).
 

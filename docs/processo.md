@@ -184,7 +184,7 @@ O padrão é: o contrato leva as perguntas com recomendação; o dono aceita, re
 - **A segunda opinião não tem o número que o contrato pediu.** O contrato da 10.5 manda anotar qual revisor pegou cada achado; isso não foi mantido de forma consistente. A decisão de manter ou não a segunda opinião continua sem base numérica.
 - **Documentação faltou.** `docs/revisao/fase-6.md` não existe; o total da revisão da fase 6 é desconhecido. O `PROGRESSO.md` registrou que o QA da fase 8 não estava na árvore quando a documentação foi escrita (hoje está). O placar tem buracos por isso.
 - **O orquestrador errou.** Contou 65 testes quando eram 67, disse "tipos limpos" com o comando errado, comparou imagens por nome repetido, pediu ajuste desnecessário no servidor falso e deixou sessões fantasmas escreverem. A lista está em `docs/licoes.md`, seção 6.
-- **A demonstração não tem teste automatizado.** O PR #18 conferiu 14 rotas e 9 capturas à mão; não há e2e, axe nem orçamento de tamanho para os ~7 MB da demo. A primeira entrega tinha ícones como texto, aviso cobrindo o menu e rotina às 04:00 com todos os testes verdes (notas do orquestrador; PR #18).
+- **A demonstração não tem teste automatizado.** O PR #18 conferiu 14 rotas e 9 capturas à mão; não há e2e, axe nem orçamento de tamanho para os ~7 MB da demo. A primeira entrega tinha ícones como texto, aviso cobrindo o menu e rotina às 04:00 com os testes direcionados da pista verdes (notas do orquestrador; PR #18).
 
 ## 12. Custo e ritmo
 
