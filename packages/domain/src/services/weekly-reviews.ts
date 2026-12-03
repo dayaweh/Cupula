@@ -47,7 +47,8 @@ import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, DomainError, IntegrityError, NotFoundError } from '../errors.ts';
 import { reviewCompleteSnapshot, reviewSkipSnapshot } from '../entities.ts';
-import { monthFromIndex, monthIndex, monthOfDay } from '../finance/months.ts';
+import { monthOfDay } from '../finance/months.ts';
+import { liveAccountIds, monthTotalsOf } from './finance-reports.ts';
 import { toHabit } from './habits.ts';
 import { archivedDay, scheduledDays } from '../habits/schedule.ts';
 import { toTaskSummary } from './tasks.ts';
@@ -535,20 +536,7 @@ export function createWeeklyReviewsService(
     const numbers = weekNumbers(ctx, weekStart, overdue.current);
     const expenses = weekExpenseRows(ctx, weekStart);
     const month = monthOfDay(end);
-    const monthFirst = monthFromIndex(monthIndex(month));
-    const monthRows = db
-      .select({ id: financeTransactions.id, amountCents: financeTransactions.amountCents })
-      .from(financeTransactions)
-      .where(
-        and(
-          scoped(financeTransactions, ctx.userId),
-          eq(financeTransactions.kind, 'expense'),
-          eq(financeTransactions.status, 'cleared'),
-          gte(financeTransactions.day, `${monthFirst}-01`),
-          lte(financeTransactions.day, end),
-        ),
-      )
-      .all();
+    const monthTotals = monthTotalsOf(db, ctx.userId, liveAccountIds(db, ctx.userId), month, end);
 
     return {
       weekStart,
@@ -565,7 +553,7 @@ export function createWeeklyReviewsService(
       mood: numbers.mood,
       money: {
         weekSpentCents: expenseTotal(expenses),
-        monthSpentCents: expenseTotal(monthRows),
+        monthSpentCents: monthTotals.expenseCents,
         monthBudgetCents: monthBudget(ctx.userId, month),
         topExpenses: expenses.slice(0, 3).map((row) => ({
           transactionId: row.id,

@@ -25,6 +25,8 @@ import { createFinanceBudgetsService } from './finance-budgets.ts';
 import type { FinanceBudgetsService } from './finance-budgets.ts';
 import { createFinanceCategoriesService } from './finance-categories.ts';
 import type { FinanceCategoriesService } from './finance-categories.ts';
+import { createFinanceReportsService } from './finance-reports.ts';
+import type { FinanceReportsService } from './finance-reports.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 import { createGoalsService } from './goals.ts';
@@ -65,6 +67,7 @@ let accounts: FinanceAccountsService;
 let categories: FinanceCategoriesService;
 let transactions: FinanceTransactionsService;
 let budgets: FinanceBudgetsService;
+let reports: FinanceReportsService;
 let dreams: DreamsService;
 let trips: TravelTripsService;
 let calendarId: string;
@@ -90,6 +93,7 @@ beforeEach(async () => {
   categories = createFinanceCategoriesService(core);
   transactions = createFinanceTransactionsService(core);
   budgets = createFinanceBudgetsService(core);
+  reports = createFinanceReportsService(core);
   dreams = createDreamsService(core);
   trips = createTravelTripsService(core);
   weekly = createWeeklyReviewsService(core, { pages, goals });
@@ -124,6 +128,44 @@ function account(): string {
 
 function category(kind: 'expense' | 'income', name: string): string {
   return categories.create(ctx, { name, kind }).id;
+}
+
+function card(closingDay = 5, dueDay = 12, name = 'Cartão'): string {
+  return accounts.create(ctx, {
+    name,
+    kind: 'credit_card',
+    openingBalanceCents: 0,
+    openingDay: '2026-01-01',
+    closingDay,
+    dueDay,
+  }).id;
+}
+
+function checking(name = 'Conta'): string {
+  return accounts.create(ctx, {
+    name,
+    kind: 'checking',
+    openingBalanceCents: 0,
+    openingDay: '2026-01-01',
+  }).id;
+}
+
+function spend(
+  accountId: string,
+  categoryId: string,
+  day: string,
+  amountCents: number,
+  status: 'cleared' | 'planned' = 'cleared',
+): string {
+  return transactions.create(ctx, {
+    kind: 'expense',
+    day,
+    amountCents,
+    accountId,
+    categoryId,
+    description: 'Compra',
+    status,
+  }).id;
 }
 
 describe('pendência da revisão (2.6)', () => {
@@ -806,5 +848,110 @@ describe('nota da revisão (2.6)', () => {
     expect(content).not.toContain('Primeira versão.');
     const mother = pages.list(ctx, { limit: 100 }).items.find((item) => item.title === 'Revisões');
     expect(pages.list(ctx, { limit: 100, parentId: mother?.id ?? '' }).items).toHaveLength(1);
+  });
+});
+
+describe('gasto do mês da revisão pelo mês da fatura (10.5)', () => {
+  it('compra no cartão depois do fechamento não conta no mês da revisão', () => {
+    at('2027-01-17', '20:00');
+    const cartao = card();
+    const expenseId = category('expense', 'Casa');
+    spend(cartao, expenseId, '2027-01-03', 10_000);
+    spend(cartao, expenseId, '2027-01-10', 20_000);
+
+    const summary = weekly.summary(ctx, '2027-01-11');
+
+    expect(summary.money.monthSpentCents).toBe(10_000);
+    expect(summary.money.weekSpentCents).toBe(0);
+  });
+
+  it('compra do mês anterior com fatura no mês atual conta no mês', () => {
+    at('2027-01-17', '20:00');
+    const cartao = card();
+    const expenseId = category('expense', 'Casa');
+    spend(cartao, expenseId, '2026-12-20', 15_000);
+
+    const summary = weekly.summary(ctx, '2027-01-11');
+
+    expect(summary.money.monthSpentCents).toBe(15_000);
+    expect(summary.money.weekSpentCents).toBe(0);
+  });
+
+  it('compra do mês com dia depois de domingo não conta no mês da revisão', () => {
+    at('2027-01-24', '20:00');
+    const cartao = card(25, 28);
+    const expenseId = category('expense', 'Casa');
+    spend(cartao, expenseId, '2027-01-15', 10_000);
+    spend(cartao, expenseId, '2027-01-20', 20_000);
+
+    const summary = weekly.summary(ctx, '2027-01-11');
+
+    expect(summary.money.monthSpentCents).toBe(10_000);
+  });
+
+  it('compra em conta corrente conta pelo dia', () => {
+    at('2027-01-17', '20:00');
+    const conta = checking();
+    const expenseId = category('expense', 'Casa');
+    spend(conta, expenseId, '2026-12-30', 9_000);
+    spend(conta, expenseId, '2027-01-02', 2_000);
+    spend(conta, expenseId, '2027-01-13', 10_000);
+    spend(conta, expenseId, '2027-01-16', 5_000);
+
+    const summary = weekly.summary(ctx, '2027-01-11');
+
+    expect(summary.money.monthSpentCents).toBe(17_000);
+    expect(summary.money.weekSpentCents).toBe(15_000);
+  });
+
+  it('despesa prevista não conta no mês da revisão', () => {
+    at('2027-01-17', '20:00');
+    const conta = checking();
+    const expenseId = category('expense', 'Casa');
+    spend(conta, expenseId, '2027-01-13', 10_000);
+    spend(conta, expenseId, '2027-01-14', 7_000, 'planned');
+
+    const summary = weekly.summary(ctx, '2027-01-11');
+
+    expect(summary.money.monthSpentCents).toBe(10_000);
+    expect(summary.money.weekSpentCents).toBe(10_000);
+  });
+
+  it('semana que atravessa a virada do mês soma pela fatura e corta no domingo', () => {
+    at('2027-04-04', '20:00');
+    const cartao = card();
+    const expenseId = category('expense', 'Casa');
+    spend(cartao, expenseId, '2027-03-20', 12_000);
+    spend(cartao, expenseId, '2027-04-02', 20_000);
+    spend(cartao, expenseId, '2027-04-10', 40_000);
+    const conta = checking('Corrente');
+    spend(conta, expenseId, '2027-03-31', 3_000);
+    spend(conta, expenseId, '2027-04-01', 4_000);
+
+    const summary = weekly.summary(ctx, '2027-03-29');
+
+    expect(summary.weekEnd).toBe('2027-04-04');
+    expect(summary.money.monthSpentCents).toBe(36_000);
+    expect(summary.money.weekSpentCents).toBe(27_000);
+  });
+
+  it('na última semana do mês com domingo no último dia, o mês é igual ao relatório', () => {
+    at('2027-01-31', '20:00');
+    const cartao = card();
+    const expenseId = category('expense', 'Casa');
+    spend(cartao, expenseId, '2027-01-03', 10_000);
+    spend(cartao, expenseId, '2027-01-10', 20_000);
+    const conta = checking('Corrente');
+    spend(conta, expenseId, '2027-01-05', 7_000);
+    spend(conta, expenseId, '2027-01-20', 9_000);
+    spend(conta, expenseId, '2027-01-25', 5_000, 'planned');
+
+    const summary = weekly.summary(ctx, '2027-01-25');
+    const doRelatorio = reports.overview(ctx, { month: '2027-01' }).expenseCents;
+
+    expect(summary.weekEnd).toBe('2027-01-31');
+    expect(summary.money.monthSpentCents).toBe(26_000);
+    expect(doRelatorio).toBe(26_000);
+    expect(summary.money.monthSpentCents).toBe(doRelatorio);
   });
 });
