@@ -379,6 +379,38 @@ Depois da B2, a linha de tarefa do editor recebeu `min-block-size: 1.875rem` par
 
 `npm run test:mutation` roda o Stryker nos módulos puros do domínio listados em `stryker.config.json`, com os testes vizinhos deles. Os módulos que abrem o cofre ficam de fora: com eles, a rodada inicial passa do limite de 5 minutos. `data/` não entra na área temporária do Stryker.
 
-Medição em 02/12/2026: 4.187 alterações em 27 arquivos. A execução foi interrompida por falta de memória com 4.183 testadas em 34 minutos: 816 sobreviveram e 32 estouraram o tempo. O relatório por arquivo não chegou a ser gerado, então a nota final ainda não está medida. Só `finance/money.ts` tem relatório próprio: 89,29% (112 alterações, 11 sobreviventes, 1 sem cobertura).
+Medição em 02/12/2026, por área, com 2 processos: 4.187 alterações em 27 arquivos, das quais 26 deram erro de execução e não contam. Das 4.161 válidas, 3.149 foram detectadas por teste e 32 por estouro de tempo; 819 sobreviveram e 161 não têm teste que passe pela linha. **Nota geral: 76,45%.** A nota é registrada, não imposta nesta fase.
+
+| Arquivo                      | Nota   | Alterações | Detectadas | Sobreviveram | Sem cobertura |
+| ---------------------------- | ------ | ---------- | ---------- | ------------ | ------------- |
+| `finance/categories.ts`      | 63.0%  | 108        | 68         | 26           | 14            |
+| `recurrence.ts`              | 63.8%  | 625        | 399        | 179          | 47            |
+| `people/dates.ts`            | 66.8%  | 187        | 125        | 57           | 5             |
+| `finance/account-balance.ts` | 67.6%  | 34         | 23         | 11           | 0             |
+| `finance/recurrences.ts`     | 68.3%  | 388        | 265        | 106          | 17            |
+| `people/cadence.ts`          | 72.6%  | 62         | 45         | 17           | 0             |
+| `finance/reports.ts`         | 73.5%  | 340        | 250        | 73           | 17            |
+| `finance/balances.ts`        | 75.0%  | 316        | 237        | 72           | 7             |
+| `habits/schedule.ts`         | 75.9%  | 83         | 63         | 17           | 3             |
+| `travel/budget.ts`           | 76.3%  | 76         | 58         | 14           | 4             |
+| `calendar-time.ts`           | 78.9%  | 223        | 176        | 33           | 14            |
+| `finance/budgets.ts`         | 80.5%  | 164        | 132        | 25           | 7             |
+| `dreams/horizon.ts`          | 80.9%  | 110        | 89         | 14           | 7             |
+| `finance/months.ts`          | 81.2%  | 96         | 78         | 16           | 2             |
+| `travel/rates.ts`            | 81.7%  | 60         | 49         | 11           | 0             |
+| `people/contact.ts`          | 81.7%  | 93         | 76         | 16           | 1             |
+| `habits/stats.ts`            | 83.7%  | 375        | 314        | 57           | 4             |
+| `goals/progress.ts`          | 83.8%  | 266        | 223        | 33           | 10            |
+| `travel/dates.ts`            | 84.7%  | 72         | 61         | 10           | 1             |
+| `finance/card.ts`            | 88.1%  | 126        | 111        | 15           | 0             |
+| `finance/money.ts`           | 89.3%  | 112        | 100        | 11           | 1             |
+| `projects/progress.ts`       | 95.5%  | 110        | 105        | 5            | 0             |
+| `travel/status.ts`           | 97.1%  | 34         | 33         | 1            | 0             |
+| `dreams/revisit.ts`          | 100.0% | 11         | 11         | 0            | 0             |
+| `dreams/status.ts`           | 100.0% | 32         | 32         | 0            | 0             |
+| `projects/roles.ts`          | 100.0% | 25         | 25         | 0            | 0             |
+| `projects/status.ts`         | 100.0% | 33         | 33         | 0            | 0             |
+
+Os arquivos abaixo de 70% são os primeiros candidatos a testes melhores: `finance/categories.ts`, `recurrence.ts`, `people/dates.ts`, `finance/account-balance.ts` e `finance/recurrences.ts`. Uma alteração sobrevivente pode ser equivalente ao código original; cada uma precisa ser lida antes de virar teste.
 
 Se o Stryker for interrompido, `.stryker-tmp` fica com junções para o `node_modules` real. Remova as junções antes de apagar a pasta.
