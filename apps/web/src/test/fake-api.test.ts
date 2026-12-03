@@ -2177,3 +2177,65 @@ describe('fake-api: desfazer meta e lugar com ligação ao sonho (revisão da fa
     expect(api.dreamLinks[0]?.deletedAt).toBeNull();
   });
 });
+
+describe('fake-api: gasto do mês da Início pelo mês da fatura (10.5)', () => {
+  async function homeFinance(): Promise<{ month: string; spentCents: number }> {
+    return (await (await request('GET', '/home/finance')).json()) as {
+      month: string;
+      spentCents: number;
+    };
+  }
+
+  it('compra no cartão antes e depois do fechamento segue o mês da fatura', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2027, 2, 9, 15);
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
+    const checking = api.addFinanceAccount('Conta', 'checking');
+    api.addFinanceTransaction('Antes do fechamento', {
+      accountId: card.id,
+      amountCents: 10_000,
+      day: '2027-03-03',
+    });
+    api.addFinanceTransaction('Depois do fechamento', {
+      accountId: card.id,
+      amountCents: 20_000,
+      day: '2027-03-10',
+    });
+    api.addFinanceTransaction('Feira', {
+      accountId: checking.id,
+      amountCents: 7_000,
+      day: '2027-03-04',
+    });
+
+    const body = await homeFinance();
+
+    expect(body.month).toBe('2027-03');
+    expect(body.spentCents).toBe(17_000);
+
+    const report = (await (
+      await request('GET', '/finance/reports/income-expense?months=3')
+    ).json()) as { items: { month: string; expenseCents: number }[] };
+    expect(report.items.find((item) => item.month === '2027-03')?.expenseCents).toBe(17_000);
+
+    const overview = (await (await request('GET', '/finance/overview?month=2027-03')).json()) as {
+      expenseCents: number;
+    };
+    expect(overview.expenseCents).toBe(body.spentCents);
+  });
+
+  it('compra do mês anterior com fatura no mês atual conta no mês atual', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2027, 2, 9, 15);
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
+    api.addFinanceTransaction('Passagem', {
+      accountId: card.id,
+      amountCents: 15_000,
+      day: '2027-02-20',
+    });
+
+    const body = await homeFinance();
+
+    expect(body.month).toBe('2027-03');
+    expect(body.spentCents).toBe(15_000);
+  });
+});

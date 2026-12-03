@@ -30,7 +30,7 @@ function dayWithEverything(): { api: FakeApi; calendarId: string; eventId: strin
   });
   api.addTask('Pagar contas', { dueDate: '2026-11-13' });
   api.addTask('Falar com a mãe', { dueAt: Date.UTC(2026, 10, 13, 15, 0) });
-  api.addRoutine('Manhã', { startTime: '07:00', daysOfWeek: [5], steps: ['Água', 'Alongar'] });
+  api.addRoutine('Manhã', { startTime: '04:00', daysOfWeek: [5], steps: ['Água', 'Alongar'] });
   api.addReminder('Tomar remédio', Date.UTC(2026, 10, 13, 9, 0));
   api.addReminder('Revisar ata', Date.UTC(2026, 10, 13, 9, 30), 'pending', {
     entityType: 'page',
