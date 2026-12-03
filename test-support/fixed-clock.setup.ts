@@ -17,4 +17,5 @@ beforeEach(startAdvancingClock);
 
 afterEach(() => {
   vi.useRealTimers();
+  freezeAtFixedNow();
 });

@@ -99,7 +99,12 @@ import {
   UnauthorizedError,
   ValidationError,
 } from './errors.ts';
-import { BACKUP_PARTIAL_NAME, EXPORT_PARTIAL_NAME, removeOrphanPartials } from './partials.ts';
+import {
+  BACKUP_PARTIAL_NAME,
+  EXPORT_PARTIAL_NAME,
+  RESTORE_PARTIAL_NAME,
+  removeOrphanPartials,
+} from './partials.ts';
 import {
   AUTH_STATE_FILE,
   BACKUPS_DIR,
@@ -2109,6 +2114,7 @@ export class Vault {
   }
 
   async #removeOrphanPartials(open: OpenState): Promise<void> {
+    await removeOrphanPartials(this.dataDir, RESTORE_PARTIAL_NAME, this.#logger);
     await removeOrphanPartials(
       path.join(this.dataDir, EXPORTS_DIR),
       EXPORT_PARTIAL_NAME,

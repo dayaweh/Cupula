@@ -2,10 +2,10 @@ import type { LifeArea } from '@cupula/contracts';
 import { I18nProvider } from '@cupula/i18n/react';
 import { ToastProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsBoardPage } from './board.tsx';
 import { FIXED_NOW } from '../../../../../test-support/clock.ts';
@@ -28,11 +28,12 @@ function shiftDay(day: string, days: number): string {
     .slice(0, 10);
 }
 
-function renderBoard(api: FakeApi, entry = '/projetos') {
+function renderBoard(api: FakeApi, entry = '/projetos', afterInstall?: () => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
   });
   api.install();
+  afterInstall?.();
   const view = render(
     <I18nProvider>
       <QueryClientProvider client={client}>
@@ -177,6 +178,76 @@ describe('quadro de projetos', () => {
       );
     });
     expect(await screen.findByText('Projeto movido para Concluído')).toBeVisible();
+  });
+
+  it('mostra a barra de rolagem quando o quadro chega antes das cúpulas', async () => {
+    try {
+      const api = new FakeApi();
+      api.now = FIXED_NOW;
+      const casa = api.addCupola('Casa');
+      const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
+      const active = statuses.find((item) => item.kind === 'active');
+      if (active === undefined) throw new Error('Status ativo ausente no fake.');
+      api.addProject('Reforma da cozinha', { cupolaId: casa.id, statusId: active.id });
+
+      let notifyResize: (() => void) | null = null;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            notifyResize = callback;
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+
+      let releaseCupolas: () => void = () => undefined;
+      const cupolasGate = new Promise<void>((resolve) => {
+        releaseCupolas = resolve;
+      });
+
+      renderBoard(api, `/projetos?cupula=${casa.id}`, () => {
+        const base = globalThis.fetch;
+        vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+            'http://localhost',
+          );
+          if (url.pathname.endsWith('/cupolas')) {
+            await cupolasGate;
+          }
+          return base(input, init);
+        });
+      });
+
+      await waitFor(() => {
+        expect(api.calls.some((call) => call.method === 'GET' && call.path === '/projects')).toBe(
+          true,
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      releaseCupolas();
+
+      const board = await screen.findByRole('region', { name: 'Quadro de projetos' });
+      await waitFor(() => {
+        expect(notifyResize).not.toBeNull();
+      });
+      Object.defineProperty(board, 'scrollWidth', { configurable: true, value: 900 });
+      Object.defineProperty(board, 'clientWidth', { configurable: true, value: 300 });
+      act(() => {
+        notifyResize?.();
+      });
+
+      expect(board.nextElementSibling).toHaveAttribute('aria-hidden', 'true');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('mostra o vazio quando a cúpula não tem projeto', async () => {

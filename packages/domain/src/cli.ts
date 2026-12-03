@@ -15,6 +15,7 @@ import { verifyDatabaseFile } from '@cupula/db';
 import { checkBackupFolder, hashFile } from './backup-folder.ts';
 import type { Clock, Logger } from './ctx.ts';
 import { IntegrityError, ValidationError } from './errors.ts';
+import { RESTORE_STAGE_PREFIX } from './partials.ts';
 import { DB_FILE, FILES_DIR, KEYSTORE_FILE, PRESERVED_PREFIX } from './paths.ts';
 import { folderStamp } from './time.ts';
 import { createCupula } from './vault.ts';
@@ -110,7 +111,7 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
   const { items } = check.manifest;
 
   await mkdir(dataDir, { recursive: true });
-  const stage = path.join(dataDir, `.restauracao-${randomBytes(6).toString('hex')}`);
+  const stage = path.join(dataDir, `${RESTORE_STAGE_PREFIX}${randomBytes(6).toString('hex')}`);
   const moved: { from: string; to: string }[] = [];
   let preservedDir: string | null = null;
   try {
@@ -130,6 +131,15 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
       await checkStagedDatabase(stage, options.password, options.testKdf !== undefined);
     }
 
+    const staged = [KEYSTORE_FILE, DB_FILE, FILES_DIR].filter((name) =>
+      existsSync(path.join(stage, name)),
+    );
+    if (!staged.includes(KEYSTORE_FILE) || !staged.includes(DB_FILE)) {
+      throw new IntegrityError(
+        'A cópia do backup sumiu antes de entrar no lugar. Nada foi alterado.',
+      );
+    }
+
     const current = [KEYSTORE_FILE, DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, FILES_DIR].filter(
       (name) => existsSync(path.join(dataDir, name)),
     );
@@ -143,9 +153,6 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
       }
     }
 
-    const staged = [KEYSTORE_FILE, DB_FILE, FILES_DIR].filter((name) =>
-      existsSync(path.join(stage, name)),
-    );
     for (const name of staged) {
       const step = { from: path.join(stage, name), to: path.join(dataDir, name) };
       await rename(step.from, step.to);

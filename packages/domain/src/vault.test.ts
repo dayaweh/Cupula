@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -115,6 +115,19 @@ describe('ciclo de vida', () => {
     expect(second.state).toBe('open');
     expect(second.authenticate(again.token).userId).toBe(grant.userId);
     expect(second.services.lifeAreas.list(second.ctx(again, 'r')).items).toHaveLength(6);
+  });
+
+  it('login apaga a pasta de restauração que sobrou de um processo que caiu', async () => {
+    const { vault, dataDir, clock } = await openVault();
+    vault.close();
+    const stage = path.join(dataDir, '.restauracao-0123456789ab');
+    mkdirSync(path.join(stage, 'files'), { recursive: true });
+    writeFileSync(path.join(stage, 'data.json'), 'resto de uma restauração interrompida');
+
+    const second = newVault(dataDir, clock);
+    await second.login(PASSWORD);
+
+    expect(existsSync(stage)).toBe(false);
   });
 
   it('o primeiro login depois de reiniciar encerra as sessões de antes', async () => {

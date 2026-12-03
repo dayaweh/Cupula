@@ -171,6 +171,7 @@ export interface GoogleFakeServer {
   /** Zera fixtures, falhas, log, tokens e o relógio (mantém porta e cliente OAuth). */
   reset(): void;
   clearRequests(): void;
+  clearFailures(): void;
 
   addCalendar(input?: FakeCalendarInput): FakeCalendar;
   addEvent(calendarId: string, input: FakeEventInput): FakeEventResource;
@@ -1532,6 +1533,9 @@ function createApi(state: FakeState, server: Server): GoogleFakeServer {
     },
     clearRequests(): void {
       state.requests.length = 0;
+    },
+    clearFailures(): void {
+      state.failures.length = 0;
     },
     addCalendar(input?: FakeCalendarInput): FakeCalendar {
       return addCalendar(state, input);
