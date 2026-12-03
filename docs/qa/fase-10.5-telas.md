@@ -283,7 +283,7 @@ Zero achados de axe e zero vazamentos de layout nas duas larguras e nos dois tem
 | 3. Medição no esqueleto                      | Antes de medir, o spec espera `toHaveCount(0)` para `.animate-shimmer` e `[aria-busy="true"]` dentro de `main`, com `expect` e sem espera fixa. O Guia de estilo fica fora. Todas as telas que não tinham `conteudo` ganharam uma verificação real (aba, cabeçalho de seção, estado vazio ou navegação).                                                                                                                                   |
 | 4. Travessão da média de humor               | Restaurado para `—` em `journal-page.tsx`.                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 5. Anel com fundo opaco                      | Fundo e padding removidos. A causa do contraste era o `circle` do arco receber `bg-*` do tone: o axe lia a cor do arco como fundo do rótulo. O arco agora usa só `stroke-*`, e o rótulo do anel `md` usa `text-xs`, cabendo dentro do arco. Capturas antes/depois em uma pasta temporária não versionada (`cupula-revisao-b1`) (`antes-guia-leitura.png`, `depois-guia-leitura.png`, `antes-inicio-metas.png`, `depois-inicio-metas.png`). |
-| 6. Dependência da data real                  | Listada na seção "Telas que ainda mudam com a data real".                                                                                                                                                                                                                                                                                                                                                                                  |
+| 6. Dependência da data real                  | Resolvida depois: ver a seção "Telas medidas sempre no mesmo instante".                                                                                                                                                                                                                                                                                                                                                                    |
 | 7. Heatmap com `svg` `role="img"`            | O `svg` passou a `role="group"` mantendo o `aria-label`; as células focáveis seguem `role="img"` com nome. O e2e que buscava o `svg` por `img` passou a buscar por `group`, e um teste de unidade novo acha a célula ativa por papel e nome (`getByRole('img', { name: 'Dia 0-0' })` com `tabindex="0"`).                                                                                                                                  |
 
 ## Revisão B2: sangria das faixas e caixa de tarefa
@@ -309,22 +309,22 @@ Capturas conferidas pelo olho em uma pasta temporária não versionada (`cupula-
 - `dia-diario-360-claro.png` (modelo do dia do diário, com tarefa e "Notas soltas").
 - `abas-viagens-360-claro.png` e `abas-configuracoes-360-claro.png` (faixas full-bleed, rolando na horizontal dentro da janela).
 
-## Telas que ainda mudam com a data real
+## Telas medidas sempre no mesmo instante
 
-Estas telas ainda são medidas com o relógio do computador; o spec não fixa a data delas (só fixa o dia do diário, via `page.clock.setFixedTime`, e as datas semeadas):
+Até 03/12/2026, só o diário fixava o relógio do navegador, e o servidor usava a data real: Início, Calendário, Metas, Roda da Vida, Finanças, Projetos, Pessoas, Viagens e Atividades mudavam conforme o dia da execução.
 
-- Início: saudação e data do dia, agenda e diário de hoje, cartão de foco e revisão pendente dependem do dia atual.
-- Calendário: a visão mostra a data pedida na URL, mas o destaque de "hoje" e as ocorrências de rotina/hábito são calculados a partir do dia real.
-- Diário: o índice abre no mês atual; a nota do dia é fixa (19/11/2026), mas o calendário e o resumo do mês dependem do mês corrente.
-- Metas e hábitos, Hábitos e Detalhe do hábito: "hoje", a janela do mapa de calor e as sequências usam o dia real.
-- Roda da Vida: a avaliação e o radar são do mês corrente.
-- Finanças (visão geral), Relatórios e Recorrências: o mês, a projeção e as próximas ocorrências vêm do dia real. Lançamentos e Detalhe da conta usam período fixo na URL.
-- Projetos/Tarefas e detalhes: prazos, atrasos e agrupamentos por vencimento são relativos a hoje.
-- Pessoas e Aniversários: o mês de aniversários e a cadência usam o dia real.
-- Viagens: o status (próxima, em andamento, passada) e a ordenação usam o dia real.
-- Atividades: os rótulos "há X minutos/dias" usam o relógio real.
+Agora, nos projetos `telas-desktop` e `telas-360`:
 
-Login, Configurações, Guia de estilo, página 404, e as telas de detalhe de nota/sonho não dependem da data.
+- o navegador fica parado em `2026-12-02T15:00:00.000Z` em todos os testes;
+- o servidor parte do mesmo instante e anda (`e2e/relogio-do-servidor.ts`, carregado só pelo `e2e/server.ts` e ligado só nesses dois servidores). Nada em `apps/` ou `packages/` mudou;
+- a semeadura e as rotas derivam do mesmo dia;
+- um teste do spec falha se o dia do servidor ou o do navegador não for esse.
+
+Medição em 03/12/2026, na máquina local: 69 verdes em `telas-desktop`, 69 em `telas-360`, sem repetição. Para provar que o resultado não vence com o tempo, `telas-desktop` também rodou inteiro com `CUPULA_E2E_RELOGIO_FIXO=2025-12-02T15:00:00.000Z`, um ano antes da data real: 69 verdes. `telas-360` não rodou com esse instante.
+
+Limites: `Date.now` é o relógio trocado. Três usos de `new Date()` sem argumento no servidor continuam com a hora real (criação do cofre, validação do ano nos ajustes e cotação de moeda, que o e2e substitui por um falso) e não mudam as telas medidas. O navegador parado e o servidor andando diferem em alguns minutos no fim da rodada; nenhuma tela medida mudou por isso.
+
+O job `telas` do CI deixou de ter `continue-on-error` junto com esta mudança.
 
 ## Prova de que o verificador pega problema
 
@@ -413,5 +413,16 @@ Medição em 02/12/2026, por área, com 2 processos: 4.187 alterações em 27 ar
 | `projects/status.ts`         | 100.0% | 33         | 33         | 0            | 0             |
 
 Os arquivos abaixo de 70% são os primeiros candidatos a testes melhores: `finance/categories.ts`, `recurrence.ts`, `people/dates.ts`, `finance/account-balance.ts` e `finance/recurrences.ts`. Uma alteração sobrevivente pode ser equivalente ao código original; cada uma precisa ser lida antes de virar teste.
+
+Depois dos testes novos e da correção do `nextAfter` (PR #16), os quatro arquivos atacados foram medidos de novo, na mesma configuração:
+
+| Arquivo                      | Antes | Depois | Sobreviveram | Sem cobertura |
+| ---------------------------- | ----- | ------ | ------------ | ------------- |
+| `recurrence.ts`              | 63.8% | 75.4%  | 131          | 23            |
+| `finance/categories.ts`      | 63.0% | 83.3%  | 11           | 7             |
+| `finance/account-balance.ts` | 67.6% | 100.0% | 0            | 0             |
+| `finance/recurrences.ts`     | 68.3% | 76.5%  | 78           | 13            |
+
+`people/dates.ts` (66.8%) não foi atacado. A nota geral não foi recalculada.
 
 Se o Stryker for interrompido, `.stryker-tmp` fica com junções para o `node_modules` real. Remova as junções antes de apagar a pasta.
