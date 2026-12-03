@@ -104,7 +104,7 @@ function accountInputOf(row: FinanceAccountRow, timeZone: string): AccountBalanc
   };
 }
 
-function liveAccountIds(db: CupulaDatabase, userId: string): string[] {
+export function liveAccountIds(db: CupulaDatabase, userId: string): string[] {
   return db
     .select({ id: financeAccounts.id })
     .from(financeAccounts)
@@ -493,6 +493,36 @@ function monthExpenseTotals(
   return [...byCategory].map(([categoryId, totalCents]) => ({ categoryId, totalCents }));
 }
 
+export interface MonthTotals {
+  readonly incomeCents: number;
+  readonly expenseCents: number;
+}
+
+function clearedMonthTotals(rows: readonly MonthCategoryTotal[]): MonthTotals {
+  let incomeCents = 0;
+  let expenseCents = 0;
+  for (const row of rows) {
+    if (row.status !== 'cleared') {
+      continue;
+    }
+    if (row.kind === 'income') {
+      incomeCents = addCents(incomeCents, row.totalCents);
+    } else {
+      expenseCents = addCents(expenseCents, row.totalCents);
+    }
+  }
+  return { incomeCents, expenseCents };
+}
+
+export function monthTotalsOf(
+  db: CupulaDatabase,
+  userId: string,
+  accountIds: readonly string[],
+  month: string,
+): MonthTotals {
+  return clearedMonthTotals(monthCategoryTotals(db, userId, accountIds, month));
+}
+
 function liveBudgetRules(db: CupulaDatabase, userId: string): BudgetRule[] {
   return db
     .select()
@@ -591,6 +621,82 @@ function pendingOccurrences(
   }
   pending.sort((left, right) => (left.day < right.day ? -1 : left.day > right.day ? 1 : 0));
   return pending;
+}
+
+export interface ScheduledBillsQuery {
+  readonly from: string;
+  readonly to: string;
+  readonly limit: number;
+  readonly kind?: 'income' | 'expense';
+}
+
+function compareBills(left: FinanceOverviewBill, right: FinanceOverviewBill): number {
+  if (left.day !== right.day) {
+    return left.day < right.day ? -1 : 1;
+  }
+  const byDescription = left.description.localeCompare(right.description, 'pt-BR');
+  return byDescription !== 0 ? byDescription : left.accountId < right.accountId ? -1 : 1;
+}
+
+export function scheduledBills(
+  db: CupulaDatabase,
+  ctx: Ctx,
+  timeZone: string,
+  query: ScheduledBillsQuery,
+): FinanceOverviewBill[] {
+  const kindCondition =
+    query.kind === undefined
+      ? inArray(financeTransactions.kind, ['income', 'expense'])
+      : eq(financeTransactions.kind, query.kind);
+  const rowsQuery = db
+    .select({
+      day: financeTransactions.day,
+      description: financeTransactions.description,
+      amountCents: financeTransactions.amountCents,
+      accountId: financeTransactions.accountId,
+      kind: financeTransactions.kind,
+    })
+    .from(financeTransactions)
+    .where(
+      and(
+        scoped(financeTransactions, ctx.userId),
+        eq(financeTransactions.status, 'planned'),
+        kindCondition,
+        gte(financeTransactions.day, query.from),
+        lte(financeTransactions.day, query.to),
+      ),
+    )
+    .orderBy(
+      asc(financeTransactions.day),
+      asc(financeTransactions.createdAt),
+      asc(financeTransactions.id),
+    );
+  const rows = query.kind === undefined ? rowsQuery.limit(query.limit).all() : rowsQuery.all();
+  const bills: FinanceOverviewBill[] = rows.map((row) => ({
+    day: row.day,
+    description: row.description,
+    amountCents: row.amountCents,
+    accountId: row.accountId,
+    kind: row.kind === 'income' ? 'income' : 'expense',
+  }));
+  for (const entry of pendingOccurrences(db, ctx, timeZone, query.from, query.to)) {
+    const kind = entry.recurrence.kind;
+    if (kind !== 'income' && kind !== 'expense') {
+      continue;
+    }
+    if (query.kind !== undefined && kind !== query.kind) {
+      continue;
+    }
+    bills.push({
+      day: entry.day,
+      description: entry.recurrence.description,
+      amountCents: entry.recurrence.amountCents,
+      accountId: entry.recurrence.accountId,
+      kind,
+    });
+  }
+  bills.sort(compareBills);
+  return bills.slice(0, query.limit);
 }
 
 function occurrenceMonth(
@@ -1051,71 +1157,12 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       const spentTotals = monthExpenseTotals(monthRows).filter((total) =>
         known.has(total.categoryId),
       );
-      let incomeCents = 0;
-      let expenseCents = 0;
-      for (const row of monthRows) {
-        if (row.status !== 'cleared') {
-          continue;
-        }
-        if (row.kind === 'income') {
-          incomeCents = addCents(incomeCents, row.totalCents);
-        } else {
-          expenseCents = addCents(expenseCents, row.totalCents);
-        }
-      }
+      const { incomeCents, expenseCents } = clearedMonthTotals(monthRows);
 
-      const until = addDays(today, OVERVIEW_BILL_HORIZON_DAYS);
-      const plannedRows = db
-        .select({
-          day: financeTransactions.day,
-          description: financeTransactions.description,
-          amountCents: financeTransactions.amountCents,
-          accountId: financeTransactions.accountId,
-          kind: financeTransactions.kind,
-        })
-        .from(financeTransactions)
-        .where(
-          and(
-            scoped(financeTransactions, ctx.userId),
-            eq(financeTransactions.status, 'planned'),
-            inArray(financeTransactions.kind, ['income', 'expense']),
-            gte(financeTransactions.day, today),
-            lte(financeTransactions.day, until),
-          ),
-        )
-        .orderBy(
-          asc(financeTransactions.day),
-          asc(financeTransactions.createdAt),
-          asc(financeTransactions.id),
-        )
-        .limit(FINANCE_OVERVIEW_BILLS)
-        .all();
-      const bills: FinanceOverviewBill[] = plannedRows.map((row) => ({
-        day: row.day,
-        description: row.description,
-        amountCents: row.amountCents,
-        accountId: row.accountId,
-        kind: row.kind === 'income' ? 'income' : 'expense',
-      }));
-      for (const entry of pendingOccurrences(db, ctx, timeZone, today, until)) {
-        const kind = entry.recurrence.kind;
-        if (kind !== 'income' && kind !== 'expense') {
-          continue;
-        }
-        bills.push({
-          day: entry.day,
-          description: entry.recurrence.description,
-          amountCents: entry.recurrence.amountCents,
-          accountId: entry.recurrence.accountId,
-          kind,
-        });
-      }
-      bills.sort((left, right) => {
-        if (left.day !== right.day) {
-          return left.day < right.day ? -1 : 1;
-        }
-        const byDescription = left.description.localeCompare(right.description, 'pt-BR');
-        return byDescription !== 0 ? byDescription : left.accountId < right.accountId ? -1 : 1;
+      const plannedBills = scheduledBills(db, ctx, timeZone, {
+        from: today,
+        to: addDays(today, OVERVIEW_BILL_HORIZON_DAYS),
+        limit: FINANCE_OVERVIEW_BILLS,
       });
 
       const currentMonth = monthOfDay(today);
@@ -1153,7 +1200,7 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
         incomeCents,
         expenseCents,
         budgets: budgetItemsOf(month, categories, rules, spentTotals),
-        upcomingBills: bills.slice(0, FINANCE_OVERVIEW_BILLS),
+        upcomingBills: plannedBills,
         statements: statements.slice(0, LIMITS.financeStatements),
       };
     },
