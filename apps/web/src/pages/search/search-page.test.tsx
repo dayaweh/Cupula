@@ -274,7 +274,7 @@ describe('Busca: recentes (2.10)', () => {
     await waitFor(() => {
       expect(api.callsTo('DELETE', '/search/recents')).toHaveLength(1);
     });
-    expect(await screen.findByText('Nenhuma busca recente')).toBeInTheDocument();
+    expect(await within(recents).findByText('Nenhuma busca recente')).toBeInTheDocument();
   });
 
   it('remove uma busca recente só', async () => {
