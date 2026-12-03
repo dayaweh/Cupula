@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, resolve } from 'node:path';
+import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 
 const RAIZ = resolve(import.meta.dirname, '..');
@@ -92,7 +92,9 @@ function resposta(url: string): { arquivo: string; status: number } | null {
   if (!caminho.startsWith('/Cupula/')) return null;
   const relativo = caminho.slice('/Cupula/'.length) || 'index.html';
   const alvo = join(DEMO, relativo);
-  if (alvo.startsWith(DEMO) && existsSync(alvo) && statSync(alvo).isFile()) {
+  const dentro = relative(DEMO, alvo);
+  const contido = dentro !== '' && !dentro.startsWith('..') && !isAbsolute(dentro);
+  if (contido && existsSync(alvo) && statSync(alvo).isFile()) {
     return { arquivo: alvo, status: 200 };
   }
   return { arquivo: join(DEMO, '404.html'), status: 404 };

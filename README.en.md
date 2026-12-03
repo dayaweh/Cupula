@@ -91,7 +91,7 @@ The code is written by AI agents inside an engineering process that does not rel
 - **Parallel workstreams with file ownership.** A coordinator splits the phase into workstreams with exclusive files, and the agents work in parallel without stepping on each other.
 - **Tests first where the behaviour is new.** A behaviour starts from a test that fails, and the pull request records that proof. Mutation testing measures what the suite still lets through.
 - **The author does not approve.** Security, code review, browser QA and performance measurement are separate workstreams, each with its own report.
-- **Pull request and CI gates.** Every change goes through a branch and a pull request reviewed by a different model. CI runs types, lint, unit tests, the build and a screens job for layout and accessibility at 1280 and 360 px.
+- **Pull request and CI gates.** Every change goes through a branch and a pull request reviewed by a different model. Three CI jobs must pass before a merge to `main`: `verificar` (types, lint, unit tests, a size-limited build, dependency audit and licences), `telas` (layout and accessibility of every screen at 1280 and 360 px) and `segredos` (secret scanning).
 - **Decisions are recorded.** Architecture choices become ADRs in `docs/adr/`, and what changes during construction goes back into the contract.
 
 The case study, with numbers and failures, is in [docs/processo.md](docs/processo.md). The lessons by phase are in [docs/licoes.md](docs/licoes.md). Both are in Portuguese.
