@@ -1,5 +1,7 @@
 # Cúpula
 
+[English version](README.en.md)
+
 A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda anotações, calendário, tarefas, metas e hábitos, finanças, projetos, pessoas, viagens, sonhos, diário e revisão semanal em um banco criptografado, aberto pela sua senha mestra.
 
 **Local-first, na prática:** os dados ficam nesta máquina, cifrados, e não são guardados em servidor nenhum. Há dois tipos de contato com a internet, e nenhum leva o seu conteúdo:
@@ -9,7 +11,45 @@ A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda ano
 
 A integração de IA vem na fase 11, também opcional.
 
-**Estado:** fases 0 a 10 concluídas (a mais recente, a 10, trouxe a Início personalizável, a busca, o diário e a revisão semanal). A próxima é a 11 (MCP e chat). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
+**Estado:** fases 0 a 10 concluídas (a mais recente, a 10, trouxe a Início personalizável, a busca, o diário e a revisão semanal). A fase 10.5 (qualidade e vitrine) está em andamento; a próxima de produto é a 11 (MCP e chat). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
+
+## Telas
+
+Os dados das capturas são inventados; nada é salvo.
+
+<p>
+<img src="docs/imagens/inicio.png" alt="Início da Cúpula com saudação, captura rápida, diário do dia, agenda e tarefas atrasadas" width="420">
+<img src="docs/imagens/calendario-semana.png" alt="Calendário na visão de semana, com as rotinas da manhã, um café e uma reunião" width="420">
+</p>
+<p>
+<img src="docs/imagens/financas.png" alt="Finanças na visão geral, com patrimônio, contas, receita e despesa do mês e orçamento por categoria" width="420">
+<img src="docs/imagens/projetos-quadro.png" alt="Quadro de projetos com colunas de status, cartões com progresso e prazos" width="420">
+</p>
+<p>
+<img src="docs/imagens/metas-habitos.png" alt="Metas e Hábitos com os hábitos de hoje e o progresso de cada um" width="420">
+<img src="docs/imagens/anotacao.png" alt="Nota aberta no editor, com título, texto e o histórico de versões" width="420">
+</p>
+<p>
+<img src="docs/imagens/quadro-dos-sonhos.png" alt="Quadro dos Sonhos em mosaico, com cartões de sonhos, frases e horizontes" width="420">
+<img src="docs/imagens/inicio-escuro.png" alt="Início da Cúpula no tema escuro" width="420">
+</p>
+<p>
+<img src="docs/imagens/inicio-celular.png" alt="Início da Cúpula em tela de celular, com a captura rápida e o diário" width="300">
+<img src="docs/imagens/calendario-semana-celular.png" alt="Calendário em tela de celular, com os compromissos e rotinas do dia" width="300">
+</p>
+
+As capturas são geradas por `node e2e/capturas-readme.ts` a partir da demonstração local.
+
+### Demonstração local
+
+A demonstração é o mesmo front, com o servidor falso e dados inventados; nada é salvo e nenhum dado real é lido.
+
+```powershell
+npm run build:demo -w @cupula/web
+npm run preview -w @cupula/web -- --config vite.demo.config.ts
+```
+
+Abra **http://localhost:4173/Cupula/**. O primeiro comando gera `apps/web/dist-demo`; o segundo serve essa pasta em `/Cupula/`.
 
 ## O que já funciona
 
@@ -33,10 +73,12 @@ A Cúpula também é um estudo de como construir software sério com IA. O códi
 
 - **Contrato antes do código.** Cada fase começa com uma entrevista do dono do produto, que vira um contrato em `docs/contratos/` com as decisões, a API, os limites, os riscos e as metas de desempenho. Telas novas passam por um protótipo aprovado antes de serem construídas.
 - **Pistas paralelas com posse de arquivos.** Um orquestrador divide a fase em pistas (banco, domínio, servidor, telas, e2e) com arquivos exclusivos, e os agentes trabalham em paralelo sem pisar uns nos outros. Cada entrega é revisada e commitada pelo orquestrador.
-- **TDD.** Todo comportamento nasce de um teste que falha antes. As pistas provam isso com mutações: tiram a correção e mostram o teste ficando vermelho.
+- **TDD.** Onde o comportamento é novo, ele nasce de um teste que falha antes, e o PR registra essa prova. A mutação mede o que a suíte deixa passar: a nota atual é registrada, não imposta.
 - **Quem escreve não aprova.** Segurança, revisão de código, QA no navegador real e medições de desempenho são pistas separadas do autor, cada uma com relatório próprio em `docs/seguranca/`, `docs/revisao/`, `docs/qa/` e `docs/medicoes/`. Os achados viram correções com teste.
-- **Verificação completa antes de enviar.** Tipos, lint, cerca de 8 000 testes de unidade e integração, build e a suíte de ponta a ponta inteira (490 testes, com regressão visual em 1280 e 360 px, tema claro e escuro) rodam antes de cada push, e o CI repete.
+- **Verificação completa antes de enviar.** Tipos, lint, cerca de 8 000 testes de unidade e integração, build e a suíte de ponta a ponta inteira (490 testes no fechamento da fase 10, com regressão visual em 1280 e 360 px, tema claro e escuro) rodam localmente antes de cada push. O CI repete tipos, lint, testes de unidade e build, e um job de telas roda layout e acessibilidade em 1280 e 360 px.
 - **Decisões registradas.** Escolhas de arquitetura viram ADRs em `docs/adr/` (18 até agora), e o que mudou durante a construção volta para o contrato, para que documento e código digam a mesma coisa.
+
+O estudo de caso, com os números e o que não funcionou, está em [docs/processo.md](docs/processo.md). As lições por fase e o placar de retrabalho estão em [docs/licoes.md](docs/licoes.md).
 
 ## Requisitos
 
@@ -263,6 +305,8 @@ O resumo completo, as ameaças e os riscos aceitos estão em [SECURITY.md](SECUR
 ## Documentação
 
 - [Guia de backup e restauração](docs/guia-backup.md): backup diário, manual, restaurar, exportar, importar e o que fazer quando algo dá errado.
+- [Como a Cúpula é construída com IA](docs/processo.md): o estudo de caso do contrato, das pistas, do PR, da revisão e do CI, com os números e os limites.
+- [Lições](docs/licoes.md): o que deu errado em cada fase, a causa e a barreira que ficou, com o placar de retrabalho.
 - [Arquitetura](docs/arquitetura.md): banco, API, estados e segurança HTTP, com uma seção por fase.
 - [Decisões (ADRs)](docs/adr/): por que cada escolha de arquitetura foi feita.
 - [Contratos das fases](docs/contratos/): o que cada fase prometeu entregar e o que mudou na construção.
