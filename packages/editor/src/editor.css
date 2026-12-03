@@ -1,5 +1,3 @@
-/* O `@tiptap/core` injeta a folha base num <style>; com `injectCSS: false` a base do ProseMirror precisa ficar aqui (CSP `style-src 'self'`). */
-
 .note-editor {
   position: relative;
   color: var(--ink);
