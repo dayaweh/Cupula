@@ -698,7 +698,7 @@ function defineFlows(viewport: Viewport): void {
       await expect(homeCard.getByRole('heading', { name: 'A contatar' })).toBeVisible();
       await expect(homeCard.getByText(contactName, { exact: true }).first()).toBeVisible();
 
-      await homeCard.getByRole('button', { name: `Falei com ela, ${contactName}` }).click();
+      await homeCard.getByRole('button', { name: `Já falei com ${contactName}` }).click();
       await expect(page.getByText(`Falei com ${contactName}`).first()).toBeVisible();
       const contacted = await personDetail(page, helena.id);
       expect(contacted['lastContactDay']).toBe(localDayInput());

@@ -12386,7 +12386,7 @@ export class FakeApi {
           personId: person.id,
           kind: 'other',
           occurredOn: dayOf(this.now),
-          summary: 'Falei com ela',
+          summary: 'Já falei',
           revision: 1,
           createdAt: this.now,
           updatedAt: this.now,

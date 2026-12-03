@@ -111,7 +111,7 @@ describe('detalhe da pessoa', () => {
     expect(await screen.findByRole('heading', { name: 'Aniversário' })).toBeVisible();
   });
 
-  it('registra “falei com ela” pela barra de ações', async () => {
+  it('registra “já falei” pela barra de ações', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     api.now = FIXED_NOW;
@@ -119,7 +119,7 @@ describe('detalhe da pessoa', () => {
     renderPerson(api, `/pessoas/${helena.id}`);
 
     await screen.findByRole('heading', { name: 'Helena Prado' });
-    await user.click(screen.getByRole('button', { name: 'Falei com ela, Helena Prado' }));
+    await user.click(screen.getByRole('button', { name: 'Já falei com Helena Prado' }));
 
     expect((await screen.findAllByText('Falei com Helena Prado')).length).toBeGreaterThan(0);
     expect(api.callsTo('POST', `/people/${helena.id}/contact`)).toHaveLength(1);

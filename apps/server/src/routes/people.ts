@@ -286,7 +286,7 @@ const personContact = createRoute({
   method: 'post',
   path: '/api/v1/people/{id}/contact',
   tags,
-  summary: 'Falei com ela: cria a interação de hoje e zera o prazo',
+  summary: 'Já falei: cria a interação de hoje e zera o prazo',
   request: { params: personIdParamsSchema },
   responses: { 200: jsonContent(personDetailSchema, 'Pessoa contactada.'), default: errorResponse },
 });

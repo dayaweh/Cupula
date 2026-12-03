@@ -2333,7 +2333,8 @@ export const PERSON_DELETE_TYPE = 'person_delete';
 export const PERSON_PHOTO_TYPE = 'person_photo';
 export const PERSON_CONTACT_TYPE = 'person_contact';
 export const PERSON_CADENCE_TYPE = 'person_cadence';
-export const CONTACTED_SUMMARY = 'Falei com ela';
+export const CONTACTED_SUMMARY = 'Já falei';
+const CONTACTED_SUMMARIES = [CONTACTED_SUMMARY, 'Falei com ela'];
 export const CIRCLE_DELETE_TYPE = 'circle_delete';
 export const PERSON_IMPORT_BATCH_TYPE = 'person_import_batch';
 export const PERSON_IMPORT_UNDO_TYPE = 'person_import_undo';
@@ -2642,7 +2643,7 @@ export function personContactSnapshot(
       and(
         eq(personInteractions.userId, userId),
         eq(personInteractions.personId, personId),
-        eq(personInteractions.summary, CONTACTED_SUMMARY),
+        inArray(personInteractions.summary, CONTACTED_SUMMARIES),
         isNull(personInteractions.deletedAt),
       ),
     )
@@ -2691,7 +2692,7 @@ export const personContactUndo: UndoHandler = {
         and(
           eq(personInteractions.userId, userId),
           eq(personInteractions.personId, entityId),
-          eq(personInteractions.summary, CONTACTED_SUMMARY),
+          inArray(personInteractions.summary, CONTACTED_SUMMARIES),
           isNull(personInteractions.deletedAt),
         ),
       )

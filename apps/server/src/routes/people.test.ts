@@ -444,7 +444,7 @@ describe('pessoa: listas, nota, área, tags e círculos', () => {
   });
 });
 
-describe('pessoa: interações, "falei com ela", adiar e cadência', () => {
+describe('pessoa: interações, "já falei", adiar e cadência', () => {
   it('lista manual e derivada, conta o último contato e zera o prazo ao contatar', async () => {
     const signed = await signedIn();
     const created = await createPerson(signed, { name: 'Helena Prado', contactEveryDays: 30 });
@@ -507,7 +507,7 @@ describe('pessoa: interações, "falei com ela", adiar e cadência', () => {
       await call(signed.app, `${API}/people/${id}/interactions`, { cookie: signed.cookie }),
     );
     expect(interactions.items).toMatchObject([
-      { kind: 'other', occurredOn: today(), summary: 'Falei com ela', derived: false },
+      { kind: 'other', occurredOn: today(), summary: 'Já falei', derived: false },
       { kind: 'call', occurredOn: daysAgo(40), derived: false },
     ]);
 
