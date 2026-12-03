@@ -39,7 +39,7 @@ describe('tela de cúpulas', () => {
     const list = await screen.findByRole('region', { name: 'Cúpulas' });
     const casa = within(list).getByRole('article', { name: 'Casa' });
     expect(within(casa).getByText('Dono')).toBeVisible();
-    expect(within(casa).getByText('1 membro · 0 projeto')).toBeVisible();
+    expect(within(casa).getByText('1 membro · 0 projetos')).toBeVisible();
     const pessoal = within(list).getByRole('article', { name: 'Pessoal' });
     expect(within(pessoal).getAllByText('Pessoal').length).toBeGreaterThan(0);
 

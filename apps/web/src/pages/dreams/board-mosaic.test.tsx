@@ -80,6 +80,15 @@ describe('mosaico do quadro', () => {
     expect(screen.getByText('Fim do quadro — 3 itens')).toBeVisible();
   });
 
+  it('recua o fim do quadro para não cortar a primeira letra na borda arredondada', async () => {
+    const api = new FakeApi();
+    const seeded = seed(api);
+    setup(api, seeded.board.id);
+
+    const end = await screen.findByText('Fim do quadro — 3 itens');
+    expect(end.className).toContain('px-3');
+  });
+
   it('dá foco e nome completo ao cartão do sonho', async () => {
     const api = new FakeApi();
     const seeded = seed(api);

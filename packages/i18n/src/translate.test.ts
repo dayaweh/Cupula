@@ -42,6 +42,17 @@ describe('t', () => {
     expect(t('styleguide.plural.items')).toBe('{count} itens');
   });
 
+  it('usa a forma plural para zero quando não há forma zero (pt-BR)', () => {
+    expect(t('home.habits.count', { count: 0 })).toBe('0 hábitos');
+    expect(t('home.habits.count', { count: 1 })).toBe('1 hábito');
+    expect(t('home.habits.count', { count: 2 })).toBe('2 hábitos');
+  });
+
+  it('mantém a fração na forma singular, sem mudar com o zero inteiro', () => {
+    expect(t('home.habits.count', { count: 0.5 })).toBe('0,5 hábito');
+    expect(t('home.habits.count', { count: 1.5 })).toBe('1,5 hábito');
+  });
+
   it('recusa chave inexistente em tempo de compilação', () => {
     // @ts-expect-error a chave não existe no dicionário
     expect(t('nav.areas.inexistente')).toBe('nav.areas.inexistente');

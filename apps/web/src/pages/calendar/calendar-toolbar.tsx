@@ -117,7 +117,7 @@ export function CalendarToolbar({
 
         <p
           title={periodLabel}
-          className="min-w-0 flex-1 truncate px-1 text-md font-medium text-ink first-letter:uppercase"
+          className="min-w-0 flex-1 px-1 text-md font-medium text-ink first-letter:uppercase max-sm:basis-full max-sm:whitespace-normal"
         >
           {periodLabel}
         </p>
