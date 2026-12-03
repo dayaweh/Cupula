@@ -420,6 +420,7 @@ function monthCategoryTotals(
   userId: string,
   accountIds: readonly string[],
   month: string,
+  toDay?: string,
 ): MonthCategoryTotal[] {
   const total = sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`;
   const monthOfTransactionDay = sql<string>`substr(${financeTransactions.day}, 1, 7)`;
@@ -438,6 +439,7 @@ function monthCategoryTotals(
         inArray(financeTransactions.kind, ['income', 'expense']),
         inArray(financeTransactions.accountId, [...accountIds]),
         eq(financeTransactions.statementMonth, month),
+        toDay === undefined ? undefined : lte(financeTransactions.day, toDay),
       ),
     )
     .groupBy(financeTransactions.kind, financeTransactions.status, financeTransactions.categoryId)
@@ -458,6 +460,7 @@ function monthCategoryTotals(
         isNull(financeTransactions.statementMonth),
         gte(financeTransactions.day, `${month}-01`),
         lte(financeTransactions.day, endOfMonth(month)),
+        toDay === undefined ? undefined : lte(financeTransactions.day, toDay),
       ),
     )
     .groupBy(
@@ -519,8 +522,9 @@ export function monthTotalsOf(
   userId: string,
   accountIds: readonly string[],
   month: string,
+  toDay?: string,
 ): MonthTotals {
-  return clearedMonthTotals(monthCategoryTotals(db, userId, accountIds, month));
+  return clearedMonthTotals(monthCategoryTotals(db, userId, accountIds, month, toDay));
 }
 
 function liveBudgetRules(db: CupulaDatabase, userId: string): BudgetRule[] {
