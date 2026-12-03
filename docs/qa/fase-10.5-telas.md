@@ -369,7 +369,7 @@ Nenhuma imagem foi regravada com `--update-snapshots`.
 
 Depois da B2, a linha de tarefa do editor recebeu `min-block-size: 1.875rem` para voltar à altura de antes (a B2 tinha encolhido 4 px por linha).
 
-- Verificação final das telas: 65 verdes em 1280 px e 65 em 360 px, em duas execuções separadas.
+- Verificação das telas na máquina local, antes da revisão do PR: 65 verdes em 1280 px e 65 em 360 px, em duas execuções separadas. As correções da revisão acrescentaram 2 testes: são 67 por largura (55 telas, 2 do inventário de rotas e 10 dos verificadores), 134 no total, verdes no CI (run 47006482720).
 - Fluxos: projeto `desktop` com 47 verdes e projeto `mobile` em dois blocos sem falha. Os blocos foram executados em momentos diferentes por falta de memória na máquina; não houve uma execução única do e2e completo com a árvore final.
 - As 12 imagens de nota e de diário (specs 91, 96 e 100) foram regravadas com a aprovação do dono. Configurações e Viagens voltaram a bater com o original. As demais imagens foram comparadas antes do ajuste de altura da linha de tarefa.
 - A comparação de imagem aceita 1% de pixels diferentes, e a imagem antiga da nota em 360 px não tinha o segundo botão de busca nem o "Itens da nota". O limite será apertado em um PR próprio.
