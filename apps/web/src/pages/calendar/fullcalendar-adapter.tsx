@@ -279,8 +279,44 @@ function checkIcon(doneLabel: string): HTMLSpanElement {
 
 export type EventContentResult = true | { readonly domNodes: Node[] };
 
+const TIME_GRID_TITLE = /^(\d{2}:\d{2}–\d{2}:\d{2}) (.+)$/;
+
+interface TimeGridTitle {
+  readonly time: string;
+  readonly name: string;
+}
+
+function timeGridTitle(title: string): TimeGridTitle | null {
+  const match = TIME_GRID_TITLE.exec(title);
+  if (match === null) return null;
+  return { time: match[1] ?? '', name: match[2] ?? '' };
+}
+
+function durationMinutes(arg: Pick<EventContentArg, 'event'>): number | null {
+  const start = arg.event.start?.getTime();
+  const end = arg.event.end?.getTime();
+  if (start === undefined || end === undefined) return null;
+  return (end - start) / 60_000;
+}
+
+function nameLinesClass(minutes: number | null): string {
+  if (minutes === null || minutes <= 75) return 'min-w-0 truncate';
+  if (minutes <= 180) return 'min-w-0 line-clamp-2';
+  return 'min-w-0 line-clamp-3';
+}
+
+function googleMark(googleLabel: string): HTMLSpanElement {
+  const mark = document.createElement('span');
+  mark.setAttribute('data-google-mark', '');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', googleLabel);
+  mark.className = 'inline-flex shrink-0 items-center text-ink-3';
+  mark.append(cloudIcon());
+  return mark;
+}
+
 export function eventContentOf(
-  arg: Pick<EventContentArg, 'event'>,
+  arg: Pick<EventContentArg, 'event' | 'view'>,
   googleLabel: string,
   doneLabel = 'concluída',
 ): EventContentResult {
@@ -288,31 +324,68 @@ export function eventContentOf(
   const google = props?.origin === 'google';
   const done = props?.done === true;
   const projectName = props?.projectName;
-  if (!google && !done && projectName === undefined) return true;
-  const row = document.createElement('div');
-  row.className = 'flex min-w-0 items-center gap-1';
-  if (google) {
-    const mark = document.createElement('span');
-    mark.setAttribute('data-google-mark', '');
-    mark.setAttribute('role', 'img');
-    mark.setAttribute('aria-label', googleLabel);
-    mark.className = 'inline-flex shrink-0 items-center text-ink-3';
-    mark.append(cloudIcon());
-    row.append(mark);
+  const gridTitle = arg.view.type.startsWith('timeGrid') ? timeGridTitle(arg.event.title) : null;
+
+  if (gridTitle === null && !google && !done && projectName === undefined) return true;
+
+  if (gridTitle === null) {
+    const row = document.createElement('div');
+    row.className = 'flex min-w-0 items-center gap-1';
+    if (google) row.append(googleMark(googleLabel));
+    if (done) row.append(checkIcon(doneLabel));
+    const text = document.createElement('span');
+    text.className = 'min-w-0 truncate';
+    text.textContent = arg.event.title;
+    row.append(text);
+    if (projectName !== undefined) {
+      const project = document.createElement('span');
+      project.setAttribute('data-project-name', '');
+      project.className = 'min-w-0 shrink-0 text-ink-3';
+      project.textContent = ` · ${projectName}`;
+      row.append(project);
+    }
+    return { domNodes: [row] };
   }
-  if (done) row.append(checkIcon(doneLabel));
-  const text = document.createElement('span');
-  text.className = 'min-w-0 truncate';
-  text.textContent = arg.event.title;
-  row.append(text);
+
+  const minutes = durationMinutes(arg);
+  const short = minutes !== null && minutes <= 30;
+  const root = document.createElement('div');
+  root.dataset.eventLayout = short ? 'row' : 'column';
+  root.className = short
+    ? 'flex h-full min-w-0 items-center gap-1 overflow-hidden text-2xs leading-tight'
+    : 'flex h-full min-w-0 flex-col justify-center gap-0.5 overflow-hidden text-2xs leading-tight';
+
+  const time = document.createElement('span');
+  time.dataset.eventTime = '';
+  time.className = 'shrink-0 tracking-display whitespace-nowrap';
+  time.textContent = gridTitle.time;
+
+  const name = document.createElement('span');
+  name.dataset.eventTitle = '';
+  name.className = short ? 'min-w-0 truncate' : nameLinesClass(minutes);
+  name.textContent = gridTitle.name;
   if (projectName !== undefined) {
     const project = document.createElement('span');
     project.setAttribute('data-project-name', '');
-    project.className = 'min-w-0 shrink-0 text-ink-3';
+    project.className = 'text-ink-3';
     project.textContent = ` · ${projectName}`;
-    row.append(project);
+    name.append(project);
   }
-  return { domNodes: [row] };
+
+  if (short) {
+    root.append(time, document.createTextNode(' '), name);
+    if (google) root.append(googleMark(googleLabel));
+    if (done) root.append(checkIcon(doneLabel));
+    return { domNodes: [root] };
+  }
+
+  const header = document.createElement('span');
+  header.className = 'flex min-w-0 items-center gap-1';
+  header.append(time);
+  if (google) header.append(googleMark(googleLabel));
+  if (done) header.append(checkIcon(doneLabel));
+  root.append(header, document.createTextNode(' '), name);
+  return { domNodes: [root] };
 }
 
 export interface CalendarWindow {

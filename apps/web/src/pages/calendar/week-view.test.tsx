@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MoveHandler } from './use-calendar-drag.ts';
 import { WeekView, timeGridItems, weekDays, weekStart } from './views/week-view.tsx';
 
+const PROJECT_ID = '0199c0de-0000-7000-8000-000000000099';
 const SP = 'America/Sao_Paulo';
 const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
 
@@ -180,6 +181,58 @@ describe('grade de semana', () => {
 
     await user.click(within(tuesday).getByRole('button', { name: 'Ver o dia' }));
     expect(onOpenDay).toHaveBeenCalledWith('2026-11-17');
+  });
+
+  it('bloco de 1 hora separa horário e nome sem cortar a letra no meio (README)', () => {
+    const view = renderWeek(<WeekView items={[routine]} date="2026-11-17" timeZone={SP} />);
+
+    const chip = eventsIn(view.container).find((element) =>
+      element.textContent.includes('Rotina da manhã'),
+    );
+    const time = chip?.querySelector<HTMLElement>('[data-event-time]');
+    const name = chip?.querySelector<HTMLElement>('[data-event-title]');
+
+    expect(chip?.querySelector('[data-event-layout="column"]')).not.toBeNull();
+    expect(time?.textContent.trim()).toBe('07:00–08:00');
+    expect(time?.className).toContain('whitespace-nowrap');
+    expect(name?.textContent).toBe('Rotina da manhã');
+    expect(name?.className).toContain('truncate');
+    expect(chip?.textContent).toContain('07:00–08:00 Rotina da manhã');
+    expect(chip?.getAttribute('aria-label')).toBe(
+      '07:00–08:00, Rotina da manhã, rotina, 1 de 3 passos',
+    );
+  });
+
+  it('bloco de meia hora põe horário e nome na mesma linha', () => {
+    const view = renderWeek(<WeekView items={[task]} date="2026-11-17" timeZone={SP} />);
+
+    const chip = eventsIn(view.container).find((element) =>
+      element.textContent.includes('Pagar conta'),
+    );
+    expect(chip?.querySelector<HTMLElement>('[data-event-time]')?.textContent.trim()).toBe(
+      '09:00–09:30',
+    );
+    expect(chip?.querySelector<HTMLElement>('[data-event-title]')?.textContent).toBe('Pagar conta');
+    expect(chip?.querySelector('[data-event-layout="row"]')).not.toBeNull();
+    expect(chip?.getAttribute('aria-label')).toBe('09:00–09:30, Pagar conta, tarefa');
+  });
+
+  it('tarefa de projeto mostra o nome do projeto no bloco da grade', () => {
+    const projectTask: AgendaOccurrence = {
+      ...task,
+      meta: {
+        ...task.meta,
+        projectId: PROJECT_ID,
+        projectName: 'Reforma',
+        projectPalette: 'violet',
+      },
+    };
+    const view = renderWeek(<WeekView items={[projectTask]} date="2026-11-17" timeZone={SP} />);
+
+    const chip = eventsIn(view.container).find((element) =>
+      element.textContent.includes('Pagar conta'),
+    );
+    expect(chip?.querySelector('[data-project-name]')?.textContent).toContain('Reforma');
   });
 
   it('evento do Google leva a marca na linha do dia e no nome da grade (fase 3, 7.4)', () => {

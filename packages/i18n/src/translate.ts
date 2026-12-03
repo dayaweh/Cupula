@@ -58,7 +58,7 @@ export function interpolate(template: string, vars: MessageVars = {}): string {
 }
 
 function pickPlural(forms: PluralForms, count: number, rules: Intl.PluralRules): string {
-  if (count === 0 && forms.zero !== undefined) return forms.zero;
+  if (count === 0) return forms.zero ?? forms.other;
   return rules.select(count) === 'one' ? forms.one : forms.other;
 }
 

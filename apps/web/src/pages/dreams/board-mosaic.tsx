@@ -404,7 +404,9 @@ export function BoardMosaic({ board }: BoardMosaicProps) {
           );
         })}
       </ol>
-      <p className="text-xs text-ink-3">{t('dreamImage.mosaic.end', { count: items.length })}</p>
+      <p className="px-3 text-xs text-ink-3">
+        {t('dreamImage.mosaic.end', { count: items.length })}
+      </p>
 
       <Dialog
         open={movingItem !== null}
