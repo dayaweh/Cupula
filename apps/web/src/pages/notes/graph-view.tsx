@@ -486,7 +486,7 @@ export function NotesGraphPage() {
                 <span className="grid size-8 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep">
                   <Link2 aria-hidden="true" className="size-4" />
                 </span>
-                <CardTitle>{t('notes.graph.listLabel')}</CardTitle>
+                <CardTitle as="h2">{t('notes.graph.listLabel')}</CardTitle>
               </CardHeader>
               <p className="mb-3 text-sm text-ink-3">{t('notes.graph.listHint')}</p>
               <ul className="grid min-w-0 gap-1 sm:grid-cols-2">

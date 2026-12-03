@@ -723,7 +723,12 @@ export function LoadingSection() {
         </Demo>
         <div className="grid gap-3">
           <h3 className="text-sm font-medium text-ink-3">{t('styleguide.loading.skeleton')}</h3>
-          <Card aria-busy="true" aria-label={t('styleguide.loading.region')} className="grid gap-4">
+          <Card
+            role="status"
+            aria-busy="true"
+            aria-label={t('styleguide.loading.region')}
+            className="grid gap-4"
+          >
             <div className="flex items-center gap-3">
               <Skeleton shape="circle" className="size-10" />
               <div className="grid flex-1 gap-2">

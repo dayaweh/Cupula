@@ -30,3 +30,7 @@ apps/desktop/src-tauri/target/
 # skill verify-cupula: estado efêmero e evidências de execução (não versionar provas)
 .claude/skills/verify-cupula/.state/
 .claude/skills/verify-cupula/evidence/
+
+# teste de mutação (Stryker)
+.stryker-tmp/
+reports/

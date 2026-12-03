@@ -109,7 +109,7 @@ export function PersonDetailHeader({ person }: PersonDetailHeaderProps) {
   };
 
   return (
-    <header className="grid min-w-0 gap-5">
+    <header className="grid min-w-0 grid-cols-1 gap-5">
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>
@@ -117,8 +117,8 @@ export function PersonDetailHeader({ person }: PersonDetailHeaderProps) {
       <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
         <div className="flex min-w-0 flex-1 basis-80 items-start gap-4">
           <PersonAvatar name={person.name} photoFileId={person.photoFileId} size="xl" />
-          <div className="grid min-w-0 gap-1.5">
-            <h1 className="font-display text-3xl leading-snug font-normal break-words text-ink sm:text-4xl">
+          <div className="grid min-w-0 grid-cols-1 gap-1.5">
+            <h1 className="font-display text-3xl leading-snug font-normal [overflow-wrap:anywhere] text-ink sm:text-4xl">
               <bdi>{person.name}</bdi>
             </h1>
             {person.nickname === null ? null : (

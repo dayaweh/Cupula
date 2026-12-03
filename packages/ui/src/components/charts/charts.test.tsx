@@ -57,11 +57,32 @@ describe('Heatmap', () => {
         emptyLabel="Ainda sem registros."
       />,
     );
-    expect(screen.getByRole('img', { name: 'Calor de leitura, 3 semanas' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Calor de leitura, 3 semanas' })).toBeInTheDocument();
     expect(screen.getByText('jan')).toBeInTheDocument();
     expect(screen.getByText('dom')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Dia 0-0' })).toHaveAttribute('tabindex', '0');
     expect(screen.getByLabelText('Dia 0-0')).toHaveAttribute('tabindex', '0');
     expect(screen.getByLabelText('Dia 1-0')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('a célula ativa do mapa de calor é achável por papel e nome', () => {
+    render(
+      <Heatmap
+        weeks={weeks}
+        dayLabels={DAY_LABELS}
+        summary="Calor"
+        tableLabel={TABLE_LABEL}
+        chartLabel={CHART_LABEL}
+        tableCaption="Calor"
+        weekHeader="Semana"
+        levelHeader="Nível"
+        emptyLabel="Vazio."
+      />,
+    );
+    const ativa = screen.getByRole('img', { name: 'Dia 0-0' });
+    expect(ativa).toHaveAttribute('tabindex', '0');
+    expect(ativa).toHaveAttribute('data-week', '0');
+    expect(ativa).toHaveAttribute('data-day', '0');
   });
 
   it('as setas movem o foco entre as células e anunciam o rótulo', () => {
@@ -174,10 +195,10 @@ describe('Heatmap', () => {
         .map((node) => node.textContent),
     ).toEqual(['Semana', ...DAY_LABELS]);
     expect(rowAt(within(table).getAllByRole('row'), 1)).toHaveTextContent('4');
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Calor' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: CHART_LABEL }));
-    expect(screen.getByRole('img', { name: 'Calor' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Calor' })).toBeInTheDocument();
   });
 
   it('sem semanas mostra o estado vazio e não quebra', () => {
@@ -195,7 +216,7 @@ describe('Heatmap', () => {
       />,
     );
     expect(screen.getByText('Ainda sem registros.')).toBeInTheDocument();
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Calor' })).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });

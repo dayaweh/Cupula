@@ -34,7 +34,7 @@ test.describe('segurança no navegador', () => {
       { path: '/atividades', level: 1, name: 'Atividades' },
       { path: '/styleguide', level: 1, name: 'Guia de estilo' },
       { path: '/calendario', level: 1, name: 'Calendário' },
-      { path: '/nao-existe', level: 2, name: 'Esta página não existe' },
+      { path: '/nao-existe', level: 1, name: 'Esta página não existe' },
     ];
 
     for (const item of pages) {

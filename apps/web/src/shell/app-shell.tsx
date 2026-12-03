@@ -91,6 +91,7 @@ export function AppShell() {
 
       <aside
         id="barra-lateral"
+        aria-label={t('nav.menuTitle')}
         className="sticky top-0 z-30 hidden h-dvh overflow-hidden border-r border-line md:block"
       >
         <Sidebar

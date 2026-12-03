@@ -196,84 +196,82 @@ export function ProjectsBoardPage() {
             role="region"
             aria-label={t('projetos.board.label')}
             tabIndex={0}
-            className="scroll-area min-h-0 min-w-0 overflow-x-auto overflow-y-hidden rounded-md pb-2"
+            className="scroll-area grid min-h-0 min-w-0 w-full grid-flow-col auto-cols-[minmax(17rem,1fr)] items-start gap-3 overflow-x-auto overflow-y-hidden rounded-md pb-2"
           >
-            <div className="grid w-full grid-flow-col auto-cols-[minmax(17rem,1fr)] items-start gap-3">
-              {board.data.statuses
-                .filter((group) => group.status.kind !== 'cancelled')
-                .map((group) => {
-                  const headingId = `projetos-status-${group.status.id}`;
-                  return (
-                    <section
-                      key={group.status.id}
-                      aria-labelledby={headingId}
-                      className="grid min-w-0 gap-2 rounded-xl border border-line bg-surface-2 p-2"
-                      onDragOver={(event) => {
-                        if (draggingId === null) return;
-                        event.preventDefault();
-                        event.dataTransfer.dropEffect = 'move';
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        const id = event.dataTransfer.getData('text/plain');
-                        drop(group.status, id.length > 0 ? id : null);
-                      }}
-                    >
-                      <div className="grid gap-0.5 px-1 pt-1">
-                        <h2 id={headingId} className="font-display text-lg font-medium text-ink">
-                          <bdi>{group.status.name}</bdi>
-                          {' — '}
-                          {kindLabel(t, group.status.kind)}
-                        </h2>
-                        <p className="text-sm text-ink-3">
-                          {t('projetos.board.count', { count: group.projects.length })}
-                        </p>
-                      </div>
-                      {group.projects.length === 0 ? (
-                        <p className="rounded-lg border border-dashed border-line p-4 text-center text-sm text-ink-3">
-                          {t('projetos.board.emptyColumn')}
-                        </p>
-                      ) : (
-                        <ul className="grid gap-2">
-                          {group.projects.map((project) => (
-                            <li key={project.id} className="min-w-0">
-                              <article
-                                aria-label={project.name}
-                                className="min-w-0"
-                                draggable
-                                onDragStart={(event) => {
-                                  event.dataTransfer.setData('text/plain', project.id);
-                                  event.dataTransfer.effectAllowed = 'move';
-                                  setDraggingId(project.id);
-                                }}
-                                onDragEnd={() => {
-                                  setDraggingId(null);
-                                }}
-                              >
-                                <ProjectCardItem
-                                  project={project}
-                                  areas={areaList}
-                                  dragging={draggingId === project.id}
-                                  menu={(item) => (
-                                    <ProjectCardMenu
-                                      project={item}
-                                      statuses={allStatuses}
-                                      canDelete={canDelete}
-                                      onEdit={(target) => {
-                                        setEditingId(target.id);
-                                      }}
-                                    />
-                                  )}
-                                />
-                              </article>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </section>
-                  );
-                })}
-            </div>
+            {board.data.statuses
+              .filter((group) => group.status.kind !== 'cancelled')
+              .map((group) => {
+                const headingId = `projetos-status-${group.status.id}`;
+                return (
+                  <section
+                    key={group.status.id}
+                    aria-labelledby={headingId}
+                    className="grid min-w-0 gap-2 rounded-xl border border-line bg-surface-2 p-2"
+                    onDragOver={(event) => {
+                      if (draggingId === null) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = 'move';
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const id = event.dataTransfer.getData('text/plain');
+                      drop(group.status, id.length > 0 ? id : null);
+                    }}
+                  >
+                    <div className="grid gap-0.5 px-1 pt-1">
+                      <h2 id={headingId} className="font-display text-lg font-medium text-ink">
+                        <bdi>{group.status.name}</bdi>
+                        {' — '}
+                        {kindLabel(t, group.status.kind)}
+                      </h2>
+                      <p className="text-sm text-ink-3">
+                        {t('projetos.board.count', { count: group.projects.length })}
+                      </p>
+                    </div>
+                    {group.projects.length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-line p-4 text-center text-sm text-ink-3">
+                        {t('projetos.board.emptyColumn')}
+                      </p>
+                    ) : (
+                      <ul className="grid gap-2">
+                        {group.projects.map((project) => (
+                          <li key={project.id} className="min-w-0">
+                            <article
+                              aria-label={project.name}
+                              className="min-w-0"
+                              draggable
+                              onDragStart={(event) => {
+                                event.dataTransfer.setData('text/plain', project.id);
+                                event.dataTransfer.effectAllowed = 'move';
+                                setDraggingId(project.id);
+                              }}
+                              onDragEnd={() => {
+                                setDraggingId(null);
+                              }}
+                            >
+                              <ProjectCardItem
+                                project={project}
+                                areas={areaList}
+                                dragging={draggingId === project.id}
+                                menu={(item) => (
+                                  <ProjectCardMenu
+                                    project={item}
+                                    statuses={allStatuses}
+                                    canDelete={canDelete}
+                                    onEdit={(target) => {
+                                      setEditingId(target.id);
+                                    }}
+                                  />
+                                )}
+                              />
+                            </article>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
           </div>
           {scrollbar.visible ? (
             <div

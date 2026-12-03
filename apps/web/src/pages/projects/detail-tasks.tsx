@@ -338,14 +338,14 @@ export function DetailTasks({
                               className="size-4 shrink-0 text-ink-3 max-sm:hidden"
                             />
                           ) : null}
-                          <div className="grid min-w-0 flex-1 gap-0.5">
+                          <div className="grid min-w-0 grid-cols-1 flex-1 gap-0.5">
                             <p
                               className={
                                 cancelled
-                                  ? 'text-md break-words text-ink-3 line-through'
+                                  ? 'text-md [overflow-wrap:anywhere] text-ink-3 line-through'
                                   : done
-                                    ? 'text-md break-words text-ink-3 line-through'
-                                    : 'text-md break-words text-ink'
+                                    ? 'text-md [overflow-wrap:anywhere] text-ink-3 line-through'
+                                    : 'text-md [overflow-wrap:anywhere] text-ink'
                               }
                             >
                               <bdi>{task.title}</bdi>

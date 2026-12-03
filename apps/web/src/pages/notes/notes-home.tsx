@@ -129,7 +129,7 @@ function PageListSection({
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep [&_svg]:size-4">
           {icon}
         </span>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle as="h2">{title}</CardTitle>
       </CardHeader>
       {loading ? (
         <LoadingLines />
@@ -179,7 +179,7 @@ function TemplatesSection({
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep [&_svg]:size-4">
           <LayoutTemplate aria-hidden="true" />
         </span>
-        <CardTitle>{t('notes.sections.templates')}</CardTitle>
+        <CardTitle as="h2">{t('notes.sections.templates')}</CardTitle>
       </CardHeader>
       <CardDescription>{t('notes.home.templatesDescription')}</CardDescription>
       {loading ? (

@@ -43,13 +43,13 @@ export function DreamCard({ dream, areaName, href, actions, className }: DreamCa
           />
         </span>
       )}
-      <div className="grid min-w-0 gap-1.5 p-card">
+      <div className="grid min-w-0 grid-cols-1 gap-1.5 p-card">
         <div className="flex min-w-0 items-start justify-between gap-2">
-          <h3 className="min-w-0 font-display text-lg leading-snug font-medium text-ink">
+          <h2 className="min-w-0 font-display text-lg leading-snug font-medium text-ink [overflow-wrap:anywhere]">
             <Link to={target} className="underline-offset-4 hover:underline">
               <bdi>{dream.title}</bdi>
             </Link>
-          </h3>
+          </h2>
           <DreamStatusBadge status={dream.status} />
         </div>
 

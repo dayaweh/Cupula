@@ -47,6 +47,8 @@ const METAS_VISUAL_MATCH = /94-regressao-visual-metas\.spec\.ts/;
 
 const SONHOS_VISUAL_MATCH = /99-regressao-visual-sonhos\.spec\.ts/;
 
+const TELAS_MATCH = /12-telas\.spec\.ts/;
+
 const GOOGLE_TEST_ENV = {
   GOOGLE_CLIENT_ID: FAKE_GOOGLE_CLIENT_ID,
   ['GOOGLE_CLIENT_SECRET']: FAKE_GOOGLE_CLIENT_SECRET,
@@ -67,6 +69,8 @@ const GERAL_MOBILE_PORT = 4461;
 const CALENDARIO_VISUAL_PORT = 4462;
 const METAS_VISUAL_PORT = 4463;
 const SONHOS_VISUAL_PORT = 4464;
+const TELAS_DESKTOP_PORT = 4466;
+const TELAS_360_PORT = 4467;
 
 function visualUrl(port: number): string {
   return `http://cupula.localhost:${String(port)}`;
@@ -77,6 +81,8 @@ const GERAL_MOBILE_URL = visualUrl(GERAL_MOBILE_PORT);
 const CALENDARIO_VISUAL_URL = visualUrl(CALENDARIO_VISUAL_PORT);
 const METAS_VISUAL_URL = visualUrl(METAS_VISUAL_PORT);
 const SONHOS_VISUAL_URL = visualUrl(SONHOS_VISUAL_PORT);
+const TELAS_DESKTOP_URL = visualUrl(TELAS_DESKTOP_PORT);
+const TELAS_360_URL = visualUrl(TELAS_360_PORT);
 
 function visualServer(port: number, dirName: string) {
   const dir = path.join(dataDir, dirName);
@@ -151,6 +157,7 @@ export default defineConfig({
         CALENDARIO_VISUAL_MATCH,
         METAS_VISUAL_MATCH,
         SONHOS_VISUAL_MATCH,
+        TELAS_MATCH,
       ],
       use: { viewport: { width: 1280, height: 800 } },
     },
@@ -164,6 +171,7 @@ export default defineConfig({
         CALENDARIO_VISUAL_MATCH,
         METAS_VISUAL_MATCH,
         SONHOS_VISUAL_MATCH,
+        TELAS_MATCH,
       ],
       use: {
         viewport: { width: 390, height: 844 },
@@ -263,6 +271,27 @@ export default defineConfig({
         viewport: { width: 1280, height: 800 },
       },
     },
+    {
+      name: 'telas-desktop',
+      testMatch: TELAS_MATCH,
+      use: {
+        baseURL: TELAS_DESKTOP_URL,
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: 'reduce',
+      },
+    },
+    {
+      name: 'telas-360',
+      testMatch: TELAS_MATCH,
+      use: {
+        baseURL: TELAS_360_URL,
+        viewport: { width: 360, height: 800 },
+        deviceScaleFactor: 1,
+        isMobile: true,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+      },
+    },
   ],
   webServer: [
     {
@@ -333,5 +362,7 @@ export default defineConfig({
     visualServer(METAS_VISUAL_PORT, 'metas-visual'),
     visualServer(SONHOS_VISUAL_PORT, 'sonhos-visual'),
     visualServer(VIAGENS_VISUAL_PORT, 'viagens-visual'),
+    visualServer(TELAS_DESKTOP_PORT, 'telas-desktop'),
+    visualServer(TELAS_360_PORT, 'telas-360'),
   ],
 });

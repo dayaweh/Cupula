@@ -169,10 +169,10 @@ function DreamCardBody({ dream }: { readonly dream: Dream }) {
           className="aspect-[4/3] w-full rounded-md object-cover"
         />
       )}
-      <div className="grid gap-1">
-        <h3 className="font-display text-base leading-snug font-medium text-ink">
+      <div className="grid grid-cols-1 gap-1">
+        <h2 className="font-display text-base leading-snug font-medium text-ink [overflow-wrap:anywhere]">
           <bdi>{dream.title}</bdi>
-        </h3>
+        </h2>
         {dream.phrase === null ? null : (
           <p className="line-clamp-3 text-sm text-pretty text-ink-2">
             <bdi>{dream.phrase}</bdi>

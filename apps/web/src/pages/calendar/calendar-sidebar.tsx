@@ -193,8 +193,8 @@ export function CalendarSidebar({
           : t('calendar.google.status.help');
 
   return (
-    <div className="grid gap-4">
-      <section aria-labelledby={calendarsTitleId} className="grid gap-2">
+    <div className="grid grid-cols-1 gap-4">
+      <section aria-labelledby={calendarsTitleId} className="grid grid-cols-1 gap-2">
         <div className="flex items-center justify-between gap-2">
           <h2
             id={calendarsTitleId}
@@ -381,14 +381,14 @@ export function CalendarSidebar({
 
       <Separator />
 
-      <section aria-labelledby={sourcesTitleId} className="grid gap-2">
+      <section aria-labelledby={sourcesTitleId} className="grid grid-cols-1 gap-2">
         <h2
           id={sourcesTitleId}
           className="px-1 text-2xs font-medium tracking-wide text-ink-3 uppercase"
         >
           {t('calendar.shell.sources')}
         </h2>
-        <ul className="grid gap-0.5">
+        <ul className="grid grid-cols-1 gap-0.5">
           {SOURCE_IDS.map((source) => {
             const checkboxId = `${prefix}-fonte-${source}`;
             const Icon = SOURCE_ICON[source];

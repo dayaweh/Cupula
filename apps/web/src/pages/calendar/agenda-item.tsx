@@ -338,7 +338,7 @@ function AgendaRow({
       <Icon aria-hidden="true" className={variant === 'chip' ? 'size-3' : 'size-4 text-ink-3'} />
       <span className={cn('shrink-0 tabular-nums', variant === 'row' && 'text-ink-2')}>
         {visibleWhen}
-      </span>
+      </span>{' '}
       {isGoogleEvent(occurrence) ? <GoogleMirrorMark origin="google" className="shrink-0" /> : null}
       <span
         className={cn(

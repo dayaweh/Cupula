@@ -67,7 +67,7 @@ describe('cartão de Pessoas da Início', () => {
       `/pessoas/${ruth.id}`,
     );
 
-    await user.click(within(card).getByRole('button', { name: 'Falei com Dona Ruth' }));
+    await user.click(within(card).getByRole('button', { name: 'Falei com ela, Dona Ruth' }));
 
     await waitFor(() => {
       expect(api.callsTo('POST', `/people/${ruth.id}/contact`)).toHaveLength(1);

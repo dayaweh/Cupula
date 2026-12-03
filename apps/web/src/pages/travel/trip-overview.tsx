@@ -49,7 +49,7 @@ function Section({ label, children }: { readonly label: string; readonly childre
   return (
     <section
       aria-label={label}
-      className="grid gap-2 rounded-xl border border-line bg-surface p-card"
+      className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface p-card"
     >
       <h2 className="font-display text-xl leading-snug font-medium text-ink">{label}</h2>
       {children}
@@ -181,7 +181,7 @@ export function TripOverview({ trip }: TripOverviewProps) {
   };
 
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <Section label={t('travel.overview.summary')}>
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="grid gap-0.5">
@@ -363,8 +363,8 @@ export function TripOverview({ trip }: TripOverviewProps) {
         {trip.page === null ? (
           <p className="text-sm text-ink-3">{t('travel.overview.diaryEmpty')}</p>
         ) : (
-          <div className="grid gap-1">
-            <p className="text-md text-ink">
+          <div className="grid grid-cols-1 gap-1">
+            <p className="text-md [overflow-wrap:anywhere] text-ink">
               <bdi>{trip.page.title}</bdi>
             </p>
             <Link

@@ -36,13 +36,13 @@ function PersonRow({ person }: { readonly person: PersonSummary }) {
     <Card role="article" aria-labelledby={titleId} padding="md">
       <div className="flex min-w-0 items-start gap-3">
         <PersonAvatar name={person.name} photoFileId={person.photoFileId} />
-        <div className="grid min-w-0 flex-1 gap-1">
+        <div className="grid min-w-0 grid-cols-1 flex-1 gap-1">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <Link
               id={titleId}
               to={`/pessoas/${person.id}`}
               data-person-link="true"
-              className="font-display text-lg leading-snug font-medium text-ink underline-offset-4 hover:underline"
+              className="font-display text-lg leading-snug font-medium [overflow-wrap:anywhere] text-ink underline-offset-4 hover:underline"
             >
               <bdi>{person.name}</bdi>
             </Link>

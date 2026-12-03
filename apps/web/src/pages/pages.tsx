@@ -334,6 +334,7 @@ export function NotFoundPage() {
     <EmptyState
       size="lg"
       className="pt-[12vh]"
+      titleAs="h1"
       title={t('notFound.title')}
       description={t('notFound.description')}
       action={

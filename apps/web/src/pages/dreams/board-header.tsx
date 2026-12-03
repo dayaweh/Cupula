@@ -70,7 +70,7 @@ export function BoardHeader({
   const canOwn = board.myRole === null || board.myRole === 'owner';
 
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-1 gap-2">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="min-w-0 truncate font-display text-xl leading-snug font-medium text-ink">

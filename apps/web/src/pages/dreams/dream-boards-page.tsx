@@ -192,9 +192,9 @@ function BoardTile({
           <img src={src} alt="" className="size-full object-cover" />
         </span>
       )}
-      <div className="grid min-w-0 gap-1.5 p-card">
+      <div className="grid min-w-0 grid-cols-1 gap-1.5 p-card">
         <div className="flex min-w-0 items-start justify-between gap-2">
-          <h2 className="min-w-0 font-display text-lg leading-snug font-medium text-ink">
+          <h2 className="min-w-0 font-display text-lg leading-snug font-medium [overflow-wrap:anywhere] text-ink">
             <Link
               to={`/sonhos/quadros/${board.id}`}
               aria-label={t('dreams.boards.open', { name: board.name })}
@@ -634,7 +634,7 @@ export function DreamBoardPage() {
   };
 
   return (
-    <div data-area="dreams" className="grid gap-4">
+    <div data-area="dreams" className="grid grid-cols-1 gap-4">
       <BoardHeader
         board={data}
         boards={boards.data?.items ?? []}

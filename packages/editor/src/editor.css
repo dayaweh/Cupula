@@ -194,7 +194,98 @@ img.ProseMirror-separator {
 }
 
 .note-editor__surface ul[data-type='taskList'] input[type='checkbox'] {
-  accent-color: var(--action);
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0.1875rem;
+  inset-inline-start: 0.1875rem;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox']:hover::before {
+  border-color: var(--control);
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox']:checked::before {
+  border-color: var(--action);
+  background: var(--action);
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 0.3125rem;
+  block-size: 0.5625rem;
+  border-inline-end: 2px solid var(--on-action);
+  border-block-end: 2px solid var(--on-action);
+  transform: translate(-50%, -60%) rotate(45deg);
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox']:focus-visible::before {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox']:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox']:disabled::before {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox']:disabled:checked::before {
+  border-color: var(--line-strong);
+  background: var(--line-strong);
+}
+
+@media (forced-colors: active) {
+  .note-editor__surface ul[data-type='taskList'] input[type='checkbox']::before {
+    border-color: ButtonText;
+    background: Canvas;
+    forced-color-adjust: none;
+  }
+
+  .note-editor__surface ul[data-type='taskList'] input[type='checkbox']:checked::before {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .note-editor__surface ul[data-type='taskList'] input[type='checkbox']:checked::after {
+    border-color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .note-editor__surface ul[data-type='taskList'] input[type='checkbox']:disabled::before {
+    border-color: GrayText;
+    background: Canvas;
+  }
+
+  .note-editor__surface ul[data-type='taskList'] input[type='checkbox']:focus-visible::before {
+    outline-color: Highlight;
+  }
 }
 
 .note-editor__surface li > p {
@@ -208,13 +299,15 @@ img.ProseMirror-separator {
 
 .note-editor__surface ul[data-type='taskList'] li {
   display: flex;
-  gap: 0.5rem;
+  min-block-size: 1.875rem;
+  gap: 0.25rem;
   align-items: flex-start;
 }
 
 .note-editor__surface ul[data-type='taskList'] li > label {
+  display: flex;
   flex: 0 0 auto;
-  margin-block-start: 0.25em;
+  margin-block-start: 0;
 }
 
 .note-editor__surface hr {
@@ -337,15 +430,17 @@ img.ProseMirror-separator {
 
 .note-editor__surface div[data-type='details'] > button {
   position: absolute;
-  inset-block-start: 0.3rem;
+  inset-block-start: 0;
   inset-inline-start: 0;
-  inline-size: 1.2rem;
-  block-size: 1.2rem;
+  display: grid;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
   padding: 0;
   border: 0;
   background: none;
   color: var(--ink-3);
   cursor: pointer;
+  place-items: center;
 }
 
 .note-editor__surface div[data-type='details'] > button::before {
@@ -353,7 +448,6 @@ img.ProseMirror-separator {
   display: block;
   inline-size: 0.45rem;
   block-size: 0.45rem;
-  margin-inline: auto;
   border-inline-end: 2px solid currentColor;
   border-block-end: 2px solid currentColor;
   transform: rotate(-45deg);
@@ -1472,8 +1566,6 @@ img.ProseMirror-separator {
     position: sticky;
     inset-block-start: var(--header-height, 0rem);
     z-index: 20;
-    margin-inline: -0.5rem;
-    max-inline-size: calc(100% + 1rem);
     border-radius: 0;
     box-shadow: var(--shadow-1);
   }

@@ -347,7 +347,7 @@ export function DreamDetailPage() {
       : ((areas.data?.items ?? []).find((area) => area.id === data.lifeAreaId)?.name ?? null);
 
   return (
-    <div data-area="dreams" className="grid gap-6">
+    <div data-area="dreams" className="grid grid-cols-1 gap-6">
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <Link to="/sonhos/todos" className="text-ink-2 underline-offset-4 hover:underline">
           {t('dreams.detail.back')}
@@ -360,8 +360,8 @@ export function DreamDetailPage() {
         </Link>
       </div>
 
-      <article className="grid gap-6 lg:grid-cols-[1.06fr_1fr]">
-        <div className="grid content-start gap-2">
+      <article className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.06fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 content-start gap-2">
           {dreamFileSrc(data.image?.fileId ?? null) === undefined ? null : (
             <img
               src={dreamFileSrc(data.image?.fileId ?? null)}
@@ -381,9 +381,9 @@ export function DreamDetailPage() {
           </Button>
         </div>
 
-        <div className="grid content-start gap-4">
+        <div className="grid min-w-0 content-start gap-4">
           <DreamStatusBadge status={data.status} className="justify-self-start" />
-          <h1 className="font-display text-3xl leading-tight font-semibold tracking-snug text-ink sm:text-4xl">
+          <h1 className="font-display text-3xl leading-tight font-semibold tracking-snug [overflow-wrap:anywhere] text-ink sm:text-4xl">
             <bdi>{data.title}</bdi>
           </h1>
           {data.phrase === null ? null : (
@@ -498,7 +498,7 @@ export function DreamDetailPage() {
         </div>
       </article>
 
-      <div className="grid gap-6 lg:grid-cols-[1.06fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.06fr)_minmax(0,1fr)]">
         <section aria-label={t('dreams.detail.path')} className="grid content-start gap-3">
           <div className="flex flex-wrap items-baseline gap-2">
             <h2 className="font-display text-xl font-medium text-ink">{t('dreams.detail.path')}</h2>
@@ -604,7 +604,7 @@ export function DreamDetailPage() {
             {data.boards.length === 0 ? (
               <p className="text-sm text-ink-3">{t('dreams.detail.noBoards')}</p>
             ) : (
-              <ul className="grid gap-1.5">
+              <ul className="grid grid-cols-1 gap-1.5">
                 {data.boards.map((board) => (
                   <li key={board.id} className="flex flex-wrap items-center gap-2">
                     <Link

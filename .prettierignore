@@ -6,5 +6,7 @@ package-lock.json
 packages/db/drizzle
 design/prototipos
 playwright-report
+reports
+.stryker-tmp
 test-results
 *.geojson

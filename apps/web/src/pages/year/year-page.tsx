@@ -194,7 +194,12 @@ function AreaTable({ summary }: { summary: YearSummary }) {
   const t = useT();
   const columns = ['tasks', 'goals', 'habits', 'dreams', 'trips', 'projects', 'wheel'] as const;
   return (
-    <div className="scroll-area overflow-x-auto">
+    <div
+      role="region"
+      aria-label={t('year.areas.tableCaption', { year: String(summary.year) })}
+      tabIndex={0}
+      className="scroll-area overflow-x-auto"
+    >
       <table className="w-full min-w-[42rem] border-collapse text-base">
         <caption className="sr-only">
           {t('year.areas.tableCaption', { year: String(summary.year) })}
@@ -376,7 +381,7 @@ export function YearPage() {
           {data.dreams.length === 0 ? (
             <p className="mt-3 text-sm text-ink-3">{t('year.dreams.empty')}</p>
           ) : (
-            <ul className="mt-3 grid gap-2">
+            <ul className="mt-3 grid grid-cols-1 gap-2">
               {data.dreams.map((dream) => (
                 <li key={dream.id} className="flex items-center gap-3 text-sm">
                   <span className="min-w-0 flex-1 truncate text-ink">{dream.title}</span>
@@ -397,7 +402,7 @@ export function YearPage() {
           {data.trips.length === 0 ? (
             <p className="mt-3 text-sm text-ink-3">{t('year.trips.empty')}</p>
           ) : (
-            <ul className="mt-3 grid gap-2">
+            <ul className="mt-3 grid grid-cols-1 gap-2">
               {data.trips.map((trip) => (
                 <li key={trip.id} className="flex items-center gap-3 text-sm">
                   <span className="min-w-0 flex-1 truncate text-ink">{trip.name}</span>
@@ -420,7 +425,7 @@ export function YearPage() {
           {data.goals.length === 0 ? (
             <p className="mt-3 text-sm text-ink-3">{t('year.goals.empty')}</p>
           ) : (
-            <ul className="mt-3 grid gap-2">
+            <ul className="mt-3 grid grid-cols-1 gap-2">
               {data.goals.map((goal) => (
                 <li key={goal.id} className="flex items-center gap-3 text-sm">
                   <Target aria-hidden="true" className="size-4 shrink-0 text-success-ink" />

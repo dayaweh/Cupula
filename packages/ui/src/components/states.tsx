@@ -25,6 +25,7 @@ export interface EmptyStateProps
   description?: ReactNode;
   illustration?: ReactNode;
   action?: ReactNode;
+  titleAs?: 'h1' | 'h2';
 }
 
 export function EmptyState({
@@ -34,13 +35,14 @@ export function EmptyState({
   action,
   size,
   className,
+  titleAs: TitleTag = 'h2',
   ...props
 }: EmptyStateProps) {
   return (
     <div className={cn(stateVariants({ size }), className)} {...props}>
       {illustration === undefined ? <EmptyIllustration className="illustration" /> : illustration}
       <div className="grid gap-1.5">
-        <h2 className={titleVariants({ size })}>{title}</h2>
+        <TitleTag className={titleVariants({ size })}>{title}</TitleTag>
         {description ? <p className="text-md text-pretty text-ink-2">{description}</p> : null}
       </div>
       {action ? <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div> : null}

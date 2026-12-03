@@ -11,6 +11,8 @@ export default tseslint.config(
       'design/**',
       'packages/db/drizzle/**',
       'coverage/**',
+      '.stryker-tmp/**',
+      'reports/**',
     ],
   },
   ...tseslint.configs.strictTypeChecked,
