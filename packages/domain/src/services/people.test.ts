@@ -903,6 +903,29 @@ describe('pessoa: cadência e "a contatar"', () => {
     );
   });
 
+  it('desfaz pelo histórico um contato gravado com o texto antigo "Falei com ela"', () => {
+    const created = fixture.people.create(fixture.ctx, { name: 'Helena' });
+    fixture.people.setCadence(fixture.ctx, created.id, 30, 1);
+    fixture.env.clock.advance(31 * 24 * 60 * 60_000);
+    fixture.people.markContacted(fixture.ctx, created.id);
+    fixture.handle.db
+      .update(personInteractions)
+      .set({ summary: 'Falei com ela' })
+      .where(eq(personInteractions.personId, created.id))
+      .run();
+
+    const contact = fixture.activity
+      .list(fixture.ctx, { limit: 10, entityType: 'person_contact' })
+      .items.find((item) => item.entityId === created.id && item.undoneAt === null);
+    expect(contact?.undoable).toBe(true);
+    fixture.activity.undo(fixture.ctx, contact?.id ?? '');
+
+    expect(fixture.people.get(fixture.ctx, created.id).lastContactDay).toBeNull();
+    expect(fixture.people.interactions(fixture.ctx, created.id, { limit: 10 }).items).toHaveLength(
+      0,
+    );
+  });
+
   it('desfaz "já falei" e o adiamento pelo histórico', () => {
     const created = fixture.people.create(fixture.ctx, { name: 'Helena' });
     fixture.people.setCadence(fixture.ctx, created.id, 30, 1);
