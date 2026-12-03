@@ -358,7 +358,7 @@ describe('contas a vencer iguais entre a Início e o relatório (10.5)', () => {
     conferirVencimentos([]);
   });
 
-  it('o corte de 50 do relatório não esconde despesa da Início', () => {
+  it('com mais de 50 previstos o relatório corta a lista e a Início ainda mostra a despesa', () => {
     const conta = contaCorrente();
     for (let index = 0; index < FINANCE_OVERVIEW_BILLS + 10; index += 1) {
       lancarReceita(conta.id, '2027-03-11', 1_000, 'planned', `Receita ${String(index)}`);
@@ -366,6 +366,9 @@ describe('contas a vencer iguais entre a Início e o relatório (10.5)', () => {
     }
     lancarDespesa(conta.id, '2027-03-12', 9_000, 'planned', 'Aluguel');
 
+    const doRelatorio = reports.overview(ctx, {}).upcomingBills;
+    expect(doRelatorio).toHaveLength(FINANCE_OVERVIEW_BILLS);
+    expect(doRelatorio.every((bill) => bill.kind === 'income')).toBe(true);
     expect(inicio().upcoming).toEqual([vencimento('2027-03-12', 'Aluguel', 9_000, conta.id)]);
   });
 
