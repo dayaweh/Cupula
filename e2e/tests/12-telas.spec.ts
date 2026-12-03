@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
+import ts from 'typescript';
 import { CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
 import { expectAccessible } from './axe-check.ts';
@@ -381,22 +382,100 @@ async function semear(request: APIRequestContext): Promise<void> {
   };
 }
 
-const ROTAS_REDIRECIONADAS = new Set(['tarefas', 'revisao', 'meu-ano', 'sonhos']);
+const ROTAS_REDIRECIONADAS = new Set(['calendario/tarefas', 'revisao', 'meu-ano', 'sonhos']);
 
-const ROTEADOR = path.resolve(import.meta.dirname, '..', '..', 'apps', 'web', 'src', 'router.tsx');
+const WEB = path.resolve(import.meta.dirname, '..', '..', 'apps', 'web', 'src');
 
-function literaisDoRoteador(): string[] {
-  const fonte = readFileSync(ROTEADOR, 'utf8');
-  const literais: string[] = [];
-  for (const achado of fonte.matchAll(/path:\s*[`'"]([^`'"]*)[`'"]/gu)) {
-    const bruto = achado[1] ?? '';
-    const resolvido = bruto
-      .replaceAll('${ACTIVITY_PATH.slice(1)}', 'atividades')
-      .replaceAll('${SETTINGS_PATH.slice(1)}', 'configuracoes');
-    if (resolvido.includes('${')) throw new Error(`Rota derivada não reconhecida: ${bruto}`);
-    literais.push(resolvido);
+function analisar(nome: string, conteudo: string): ts.SourceFile {
+  return ts.createSourceFile(nome, conteudo, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+}
+
+function constantesDeTexto(fonte: ts.SourceFile): Map<string, string> {
+  const valores = new Map<string, string>();
+  const visitar = (no: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(no) &&
+      ts.isIdentifier(no.name) &&
+      no.initializer !== undefined &&
+      ts.isStringLiteral(no.initializer)
+    ) {
+      valores.set(no.name.text, no.initializer.text);
+    }
+    ts.forEachChild(no, visitar);
+  };
+  visitar(fonte);
+  return valores;
+}
+
+function textoDaExpressao(
+  expressao: ts.Expression,
+  constantes: ReadonlyMap<string, string>,
+): string {
+  if (ts.isStringLiteralLike(expressao)) return expressao.text;
+  if (ts.isIdentifier(expressao)) {
+    const valor = constantes.get(expressao.text);
+    if (valor !== undefined) return valor;
   }
-  return literais.filter((literal) => !ROTAS_REDIRECIONADAS.has(literal));
+  if (
+    ts.isCallExpression(expressao) &&
+    ts.isPropertyAccessExpression(expressao.expression) &&
+    expressao.expression.name.text === 'slice' &&
+    expressao.arguments.length === 1 &&
+    expressao.arguments[0]?.getText() === '1'
+  ) {
+    return textoDaExpressao(expressao.expression.expression, constantes).slice(1);
+  }
+  if (ts.isTemplateExpression(expressao)) {
+    return expressao.templateSpans.reduce(
+      (texto, parte) => texto + textoDaExpressao(parte.expression, constantes) + parte.literal.text,
+      expressao.head.text,
+    );
+  }
+  throw new Error(`Rota não reconhecida no roteador: ${expressao.getText()}`);
+}
+
+function rotasDoRoteador(roteador: string, areas: string): string[] {
+  const constantes = constantesDeTexto(analisar('areas.ts', areas));
+  const rotas: string[] = [];
+  const percorrer = (lista: ts.Expression, pai: string): void => {
+    if (!ts.isArrayLiteralExpression(lista)) {
+      throw new Error(`Lista de rotas não reconhecida: ${lista.getText().slice(0, 80)}`);
+    }
+    for (const item of lista.elements) {
+      if (!ts.isObjectLiteralExpression(item)) {
+        throw new Error(`Rota não reconhecida no roteador: ${item.getText().slice(0, 80)}`);
+      }
+      let atual = pai;
+      let filhos: ts.Expression | null = null;
+      for (const propriedade of item.properties) {
+        if (!ts.isPropertyAssignment(propriedade)) {
+          throw new Error(`Propriedade de rota não reconhecida: ${propriedade.getText()}`);
+        }
+        const nome = propriedade.name.getText();
+        if (nome === 'path') {
+          const trecho = normalizar(textoDaExpressao(propriedade.initializer, constantes));
+          atual = pai === '' || pai === '/' ? trecho : `${pai}/${trecho}`;
+          rotas.push(atual);
+        }
+        if (nome === 'children') filhos = propriedade.initializer;
+      }
+      if (filhos !== null) percorrer(filhos, atual);
+    }
+  };
+  const visitar = (no: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(no) &&
+      no.name.getText() === 'routes' &&
+      no.initializer !== undefined
+    ) {
+      percorrer(no.initializer, '');
+      return;
+    }
+    ts.forEachChild(no, visitar);
+  };
+  visitar(analisar('router.tsx', roteador));
+  if (rotas.length === 0) throw new Error('Nenhuma rota encontrada no roteador.');
+  return rotas.filter((rota) => !ROTAS_REDIRECIONADAS.has(rota));
 }
 
 function normalizar(rota: string): string {
@@ -404,9 +483,8 @@ function normalizar(rota: string): string {
   return caminho === '/' ? '/' : caminho.replace(/^\/+/u, '');
 }
 
-function terminaComRota(rota: string, literal: string): boolean {
-  if (literal === '/') return rota === '/';
-  return rota === literal || rota.endsWith(`/${literal}`);
+function rotasSemTela(rotas: readonly string[], cobertas: ReadonlySet<string>): string[] {
+  return rotas.filter((rota) => !cobertas.has(rota));
 }
 
 interface Alvo {
@@ -957,22 +1035,33 @@ test.describe('telas: layout e acessibilidade', () => {
     await semear(request);
   });
 
-  test('o roteador não tem rota fora da lista coberta', () => {
-    const literais = literaisDoRoteador();
-    const cobertas = TELAS.flatMap((tela) =>
-      tela.padrao === null ? [] : [normalizar(tela.padrao)],
+  test('o roteador e a lista de telas têm as mesmas rotas', () => {
+    const rotas = rotasDoRoteador(
+      readFileSync(path.join(WEB, 'router.tsx'), 'utf8'),
+      readFileSync(path.join(WEB, 'areas.ts'), 'utf8'),
     );
-    const faltando: string[] = [];
-    for (const literal of new Set(literais)) {
-      const declaradas = literais.filter((item) => item === literal).length;
-      const cobertasAgora = cobertas.filter((rota) => terminaComRota(rota, literal)).length;
-      if (cobertasAgora < declaradas) {
-        faltando.push(
-          `${literal} (roteador: ${String(declaradas)}, cobertas: ${String(cobertasAgora)})`,
-        );
-      }
-    }
-    expect(faltando, 'rotas do roteador sem tela coberta').toEqual([]);
+    const cobertas = new Set(
+      TELAS.flatMap((tela) => (tela.padrao === null ? [] : [normalizar(tela.padrao)])),
+    );
+    expect(rotasSemTela(rotas, cobertas), 'rotas do roteador sem tela coberta').toEqual([]);
+    expect(
+      [...cobertas].filter((rota) => !rotas.includes(rota)),
+      'telas que não existem mais no roteador',
+    ).toEqual([]);
+  });
+
+  test('o inventário acusa rota filha com nome repetido e rota vinda de constante', () => {
+    const areas = "export const NOVA_PATH = '/nova-area';";
+    const roteador = `export const routes = [{ path: '/', children: [
+      { path: 'viagens/modelos' },
+      { path: 'metas', children: [{ index: true }, { path: 'modelos' }] },
+      { path: NOVA_PATH.slice(1) },
+    ] }];`;
+    const rotas = rotasDoRoteador(roteador, areas);
+    expect(rotasSemTela(rotas, new Set(['/', 'viagens/modelos', 'metas']))).toEqual([
+      'metas/modelos',
+      'nova-area',
+    ]);
   });
 
   for (const tela of TELAS) {
@@ -1081,6 +1170,17 @@ test.describe('verificadores', () => {
     expect(vazamento, JSON.stringify(problemas)).toBeDefined();
     expect(vazamento?.pixels).toBeGreaterThan(1);
     await expect(expectLayout(page, 'página de teste')).rejects.toThrow(/borda direita/u);
+  });
+
+  test('o verificador acusa vazamento dentro de um elemento fixo', async ({ page }) => {
+    await page.setContent(
+      '<div id="fixo" style="position:fixed;top:0;left:0;width:200px"><div id="dentro" style="width:150px"><div id="largo" style="width:190px">texto</div></div></div>',
+    );
+    const problemas = await layoutProblems(page);
+    expect(
+      problemas.some((item) => item.seletor.includes('largo')),
+      JSON.stringify(problemas),
+    ).toBe(true);
   });
 
   test('o verificador de acessibilidade acusa um botão sem nome', async ({ page }) => {

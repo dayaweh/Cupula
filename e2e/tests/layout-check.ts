@@ -52,7 +52,6 @@ export async function layoutProblems(page: Page): Promise<LayoutProblem[]> {
       while (atual !== null) {
         const etiqueta = atual.tagName.toLowerCase();
         if (etiqueta === 'svg' || etiqueta === 'canvas') return true;
-        if (getComputedStyle(atual).position === 'fixed') return true;
         atual = atual.parentElement;
       }
       return false;
@@ -133,6 +132,7 @@ export async function layoutProblems(page: Page): Promise<LayoutProblem[]> {
       if (!visivel(elemento)) continue;
       if (foraDoEscopo(elemento)) continue;
       if (escondidoParaLeitor(elemento)) continue;
+      if (getComputedStyle(elemento).position === 'fixed') continue;
       const pai = elemento.parentElement;
       if (pai === null) continue;
       if (cortaOuRola(pai)) continue;
