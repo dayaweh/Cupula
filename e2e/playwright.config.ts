@@ -8,9 +8,17 @@ import {
 } from '../test-support/google-fake-server.ts';
 import {
   BASE_URL,
+  FINANCAS_VISUAL_BASE_URL,
+  FINANCAS_VISUAL_PORT,
+  HOJE_VISUAL_BASE_URL,
+  HOJE_VISUAL_PORT,
   NOTES_VISUAL_BASE_URL,
   NOTES_VISUAL_PORT,
+  PESSOAS_VISUAL_BASE_URL,
+  PESSOAS_VISUAL_PORT,
   PORT,
+  PROJETOS_VISUAL_BASE_URL,
+  PROJETOS_VISUAL_PORT,
   VIAGENS_VISUAL_BASE_URL,
   VIAGENS_VISUAL_PORT,
 } from './support.ts';
@@ -46,6 +54,14 @@ const CALENDARIO_VISUAL_MATCH = /92-regressao-visual-calendario\.spec\.ts/;
 const METAS_VISUAL_MATCH = /94-regressao-visual-metas\.spec\.ts/;
 
 const SONHOS_VISUAL_MATCH = /99-regressao-visual-sonhos\.spec\.ts/;
+
+const FINANCAS_VISUAL_MATCH = /95-regressao-visual-financas\.spec\.ts/;
+
+const PROJETOS_VISUAL_MATCH = /96-regressao-visual-projetos\.spec\.ts/;
+
+const PESSOAS_VISUAL_MATCH = /97-regressao-visual-pessoas\.spec\.ts/;
+
+const HOJE_VISUAL_MATCH = /100-regressao-visual-hoje\.spec\.ts/;
 
 const TELAS_MATCH = /12-telas\.spec\.ts/;
 
@@ -133,7 +149,7 @@ export default defineConfig({
     toHaveScreenshot: {
       animations: 'disabled',
       caret: 'hide',
-      maxDiffPixelRatio: 0.01,
+      maxDiffPixels: 20,
     },
   },
   reporter: [['list'], ['html', { open: 'never' }]],
@@ -157,6 +173,10 @@ export default defineConfig({
         CALENDARIO_VISUAL_MATCH,
         METAS_VISUAL_MATCH,
         SONHOS_VISUAL_MATCH,
+        FINANCAS_VISUAL_MATCH,
+        PROJETOS_VISUAL_MATCH,
+        PESSOAS_VISUAL_MATCH,
+        HOJE_VISUAL_MATCH,
         TELAS_MATCH,
       ],
       use: { viewport: { width: 1280, height: 800 } },
@@ -171,6 +191,10 @@ export default defineConfig({
         CALENDARIO_VISUAL_MATCH,
         METAS_VISUAL_MATCH,
         SONHOS_VISUAL_MATCH,
+        FINANCAS_VISUAL_MATCH,
+        PROJETOS_VISUAL_MATCH,
+        PESSOAS_VISUAL_MATCH,
+        HOJE_VISUAL_MATCH,
         TELAS_MATCH,
       ],
       use: {
@@ -272,6 +296,46 @@ export default defineConfig({
       },
     },
     {
+      name: 'financas-visual',
+      testMatch: FINANCAS_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-desktop-{platform}{ext}',
+      use: {
+        baseURL: FINANCAS_VISUAL_BASE_URL,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: 'projetos-visual',
+      testMatch: PROJETOS_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-desktop-{platform}{ext}',
+      use: {
+        baseURL: PROJETOS_VISUAL_BASE_URL,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: 'pessoas-visual',
+      testMatch: PESSOAS_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-desktop-{platform}{ext}',
+      use: {
+        baseURL: PESSOAS_VISUAL_BASE_URL,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: 'hoje-visual',
+      testMatch: HOJE_VISUAL_MATCH,
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-desktop-{platform}{ext}',
+      use: {
+        baseURL: HOJE_VISUAL_BASE_URL,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
       name: 'telas-desktop',
       testMatch: TELAS_MATCH,
       use: {
@@ -362,6 +426,10 @@ export default defineConfig({
     visualServer(METAS_VISUAL_PORT, 'metas-visual'),
     visualServer(SONHOS_VISUAL_PORT, 'sonhos-visual'),
     visualServer(VIAGENS_VISUAL_PORT, 'viagens-visual'),
+    visualServer(FINANCAS_VISUAL_PORT, 'financas-visual'),
+    visualServer(PROJETOS_VISUAL_PORT, 'projetos-visual'),
+    visualServer(PESSOAS_VISUAL_PORT, 'pessoas-visual'),
+    visualServer(HOJE_VISUAL_PORT, 'hoje-visual'),
     visualServer(TELAS_DESKTOP_PORT, 'telas-desktop'),
     visualServer(TELAS_360_PORT, 'telas-360'),
   ],

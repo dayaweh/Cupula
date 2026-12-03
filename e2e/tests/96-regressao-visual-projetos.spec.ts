@@ -1,9 +1,9 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { BASE_URL, CHANGE_HEADERS, PASSWORD } from '../support.ts';
+import { PROJETOS_VISUAL_BASE_URL, CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
 import { freezeClockAt, signIn } from './helpers.ts';
 
-process.env.CUPULA_E2E_ORIGIN = BASE_URL;
+process.env.CUPULA_E2E_ORIGIN = PROJETOS_VISUAL_BASE_URL;
 
 const THEMES = ['light', 'dark'] as const;
 
@@ -504,12 +504,6 @@ function defineShots(width: 1280 | 360): void {
 }
 
 function defineCaptures(width: 1280 | 360): void {
-  test.beforeEach(({}, testInfo) => {
-    test.skip(
-      testInfo.project.name !== 'desktop',
-      'as duas larguras são capturadas no projeto de computador, com `test.use` próprio.',
-    );
-  });
   defineShots(width);
 }
 

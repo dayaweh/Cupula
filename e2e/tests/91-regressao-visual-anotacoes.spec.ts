@@ -456,6 +456,12 @@ async function pageIdByTitle(page: Page, title: string): Promise<string> {
   throw new Error(`Não achei a página "${title}" para a baseline.`);
 }
 
+async function fixVersionDateWidth(container: Locator): Promise<void> {
+  await container.getByText(/^Conteúdo da versão de /).evaluate((element) => {
+    element.style.width = '15rem';
+  });
+}
+
 function dateMasks(page: Page): Locator[] {
   return [
     page.locator('time'),
@@ -467,6 +473,12 @@ function dateMasks(page: Page): Locator[] {
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(2, 2);
+  await page.evaluate(async () => {
+    const finitas = document
+      .getAnimations()
+      .filter((animacao) => animacao.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.allSettled(finitas.map((animacao) => animacao.finished));
+  });
 }
 
 async function openNote(page: Page): Promise<void> {
@@ -527,6 +539,7 @@ for (const theme of THEMES) {
         return;
       }
 
+      await settle(page);
       await page.getByRole('button', { name: 'Abrir a lista de páginas' }).click();
       const drawer = page.getByRole('dialog', { name: 'Páginas' });
       await expect(drawer).toBeVisible();
@@ -559,6 +572,7 @@ for (const theme of THEMES) {
         await expect(panel.getByRole('textbox', { name: 'Prévia da versão' })).toContainText(
           'Rascunho:',
         );
+        await fixVersionDateWidth(panel);
         await settle(page);
         await expect(panel).toHaveScreenshot(`anotacoes-versoes-${theme}.png`, {
           mask: dateMasks(page),
@@ -573,6 +587,7 @@ for (const theme of THEMES) {
       await expect(sheet.getByRole('textbox', { name: 'Prévia da versão' })).toContainText(
         'Rascunho:',
       );
+      await fixVersionDateWidth(sheet);
       await settle(page);
       await expect(sheet).toHaveScreenshot(`anotacoes-versoes-${theme}.png`, {
         mask: dateMasks(page),
