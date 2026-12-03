@@ -131,6 +131,15 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
       await checkStagedDatabase(stage, options.password, options.testKdf !== undefined);
     }
 
+    const staged = [KEYSTORE_FILE, DB_FILE, FILES_DIR].filter((name) =>
+      existsSync(path.join(stage, name)),
+    );
+    if (!staged.includes(KEYSTORE_FILE) || !staged.includes(DB_FILE)) {
+      throw new IntegrityError(
+        'A cópia do backup sumiu antes de entrar no lugar. Nada foi alterado.',
+      );
+    }
+
     const current = [KEYSTORE_FILE, DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, FILES_DIR].filter(
       (name) => existsSync(path.join(dataDir, name)),
     );
@@ -144,9 +153,6 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
       }
     }
 
-    const staged = [KEYSTORE_FILE, DB_FILE, FILES_DIR].filter((name) =>
-      existsSync(path.join(stage, name)),
-    );
     for (const name of staged) {
       const step = { from: path.join(stage, name), to: path.join(dataDir, name) };
       await rename(step.from, step.to);
