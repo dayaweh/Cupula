@@ -1083,6 +1083,41 @@ test.describe('telas: layout e acessibilidade', () => {
   }
 });
 
+interface BlocoDoBuild {
+  readonly file: string;
+  readonly name?: string;
+}
+
+function arquivoDoBloco(nome: string): string {
+  const manifesto = JSON.parse(
+    readFileSync(path.join(WEB, '..', 'dist', '.vite', 'manifest.json'), 'utf8'),
+  ) as Record<string, BlocoDoBuild>;
+  const blocos = Object.values(manifesto).filter((bloco) => bloco.name === nome);
+  expect(blocos, `bloco ${nome} no manifesto`).toHaveLength(1);
+  return `/${blocos[0]?.file ?? ''}`;
+}
+
+test.describe('carregamento sob demanda', () => {
+  test('a Início não baixa editor, mapa nem quadro, e Anotações baixa o editor', async ({
+    page,
+  }) => {
+    const editor = arquivoDoBloco('src');
+    const pesados = [editor, arquivoDoBloco('globe-maplibre'), arquivoDoBloco('board-canvas')];
+    const baixados = new Set<string>();
+    page.on('request', (request) => {
+      baixados.add(new URL(request.url()).pathname);
+    });
+    await signIn(page);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await esperarCarregamento(page);
+    expect(baixados.size).toBeGreaterThan(0);
+    expect(pesados.filter((arquivo) => baixados.has(arquivo))).toEqual([]);
+
+    await page.goto('/anotacoes');
+    await expect.poll(() => baixados.has(editor)).toBe(true);
+  });
+});
+
 test.describe('verificadores', () => {
   test('o verificador de layout acusa um elemento que vaza do contêiner', async ({ page }) => {
     await page.setContent(
