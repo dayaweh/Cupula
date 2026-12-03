@@ -546,7 +546,7 @@ export function nextAfter(
   let found: Occurrence | null = null;
   let generated = 0;
   try {
-    rule.between(new Date(cursorWall), new Date(horizon), false, (date) => {
+    rule.between(new Date(cursorWall), new Date(horizon), true, (date) => {
       if (generated >= limits.maxIterations) {
         return false;
       }

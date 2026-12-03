@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MONEY_MAX_CENTS } from '@cupula/contracts';
 import { ValidationError } from '../errors.ts';
 import type { FinanceRecurrenceSeries } from './recurrences.ts';
 import { nextOccurrence, occurrences, recurrenceCost, reminderDays } from './recurrences.ts';
@@ -458,5 +459,243 @@ describe('recorrências: reminderDays', () => {
     expect(() => reminderDays(series(), '2026-01-01', '2026-01-31', 31)).toThrow(ValidationError);
     expect(() => reminderDays(series(), '2026-01-01', '2026-01-31', -1)).toThrow(ValidationError);
     expect(() => reminderDays(series(), '2026-01-01', '2026-01-31', 1.5)).toThrow(ValidationError);
+  });
+});
+
+describe('recorrências: bordas de visibilidade', () => {
+  it('a ocorrência no dia do fim da série entra', () => {
+    expect(occurrences(series({ endDay: '2026-03-05' }), '2026-01-01', '2026-06-30')).toEqual([
+      '2026-01-05',
+      '2026-02-05',
+      '2026-03-05',
+    ]);
+  });
+
+  it('fim no próprio dia inicial mantém uma ocorrência', () => {
+    expect(occurrences(series({ endDay: '2026-01-05' }), '2026-01-01', '2026-01-31')).toEqual([
+      '2026-01-05',
+    ]);
+  });
+
+  it('janela de um dia só devolve a ocorrência desse dia', () => {
+    expect(occurrences(series(), '2026-01-05', '2026-01-05')).toEqual(['2026-01-05']);
+    expect(occurrences(series(), '2026-01-06', '2026-01-06')).toEqual([]);
+  });
+
+  it('teto de uma ocorrência é válido', () => {
+    expect(occurrences(series(), '2026-01-01', '2026-03-31', 1)).toEqual(['2026-01-05']);
+  });
+
+  it('sem pausa e sem fim, a série continua', () => {
+    expect(
+      occurrences(series({ pausedFrom: null, endDay: null }), '2026-01-01', '2026-02-28'),
+    ).toEqual(['2026-01-05', '2026-02-05']);
+  });
+
+  it('pausa depois do fim da janela não recorta nada', () => {
+    expect(occurrences(series({ pausedFrom: '2026-12-01' }), '2026-01-01', '2026-02-28')).toEqual([
+      '2026-01-05',
+      '2026-02-05',
+    ]);
+  });
+});
+
+describe('recorrências: fim de mês e 29 de fevereiro', () => {
+  it('dia 28 não vira último dia em mês de 30 dias', () => {
+    expect(
+      occurrences(
+        series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=28', startDay: '2026-01-28' }),
+        '2026-01-01',
+        '2026-04-30',
+      ),
+    ).toEqual(['2026-01-28', '2026-02-28', '2026-03-28', '2026-04-28']);
+  });
+
+  it('dia 31 em fevereiro cai no 28 mesmo junto com o dia 15', () => {
+    expect(
+      occurrences(
+        series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=15,31', startDay: '2026-01-15' }),
+        '2026-01-01',
+        '2026-04-30',
+      ),
+    ).toEqual([
+      '2026-01-15',
+      '2026-01-31',
+      '2026-02-15',
+      '2026-02-28',
+      '2026-03-15',
+      '2026-03-31',
+      '2026-04-15',
+      '2026-04-30',
+    ]);
+  });
+
+  it('dia 30 cai no 29 de fevereiro bissexto', () => {
+    expect(
+      occurrences(
+        series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', startDay: '2028-01-30' }),
+        '2028-01-01',
+        '2028-03-31',
+      ),
+    ).toEqual(['2028-01-30', '2028-02-29', '2028-03-30']);
+  });
+
+  it('último dia e penúltimo dia do mês pelos números negativos', () => {
+    const last = series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=-1', startDay: '2026-01-31' });
+    expect(occurrences(last, '2026-01-01', '2026-04-30')).toEqual([
+      '2026-01-31',
+      '2026-02-28',
+      '2026-03-31',
+      '2026-04-30',
+    ]);
+    const penultimate = series({
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=-2',
+      startDay: '2026-01-30',
+    });
+    expect(occurrences(penultimate, '2026-01-01', '2026-04-30')).toEqual([
+      '2026-01-30',
+      '2026-02-27',
+      '2026-03-30',
+      '2026-04-29',
+    ]);
+  });
+
+  it('dia 31 explícito com início em outro dia usa o último dia do mês', () => {
+    expect(
+      occurrences(
+        series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', startDay: '2026-01-05' }),
+        '2026-01-01',
+        '2026-04-30',
+      ),
+    ).toEqual(['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']);
+  });
+
+  it('anual sem BYMONTHDAY mantém o mês e o dia do início', () => {
+    expect(
+      occurrences(
+        series({ rrule: 'FREQ=YEARLY', startDay: '2026-01-31' }),
+        '2026-01-01',
+        '2029-12-31',
+      ),
+    ).toEqual(['2026-01-31', '2027-01-31', '2028-01-31', '2029-01-31']);
+  });
+});
+
+describe('recorrências: exceções e validação', () => {
+  it('duas exceções seguidas pulam dois meses', () => {
+    expect(nextOccurrence(series({ exceptions: ['2026-02-05', '2026-03-05'] }), '2026-01-05')).toBe(
+      '2026-04-05',
+    );
+  });
+
+  it('exceção repetida não duplica nem remove duas ocorrências', () => {
+    expect(
+      occurrences(series({ exceptions: ['2026-02-05', '2026-02-05'] }), '2026-01-01', '2026-03-31'),
+    ).toEqual(['2026-01-05', '2026-03-05']);
+  });
+
+  it('quinhentas exceções são aceitas e quinhentas e uma são recusadas', () => {
+    const allowed = Array.from({ length: 500 }, () => '2026-02-05');
+    expect(occurrences(series({ exceptions: allowed }), '2026-01-01', '2026-03-31')).toEqual([
+      '2026-01-05',
+      '2026-03-05',
+    ]);
+    const tooMany = [...allowed, '2026-02-06'];
+    expect(() => occurrences(series({ exceptions: tooMany }), '2026-01-01', '2026-01-31')).toThrow(
+      'A recorrência aceita no máximo 500 exceções.',
+    );
+  });
+
+  it('próxima depois da pausa não existe', () => {
+    expect(nextOccurrence(series({ pausedFrom: '2026-01-31' }), '2026-02-01')).toBeNull();
+  });
+
+  it('mensagens de erro da recorrência são as que o usuário lê', () => {
+    expect(() =>
+      occurrences(series({ rrule: 'FREQ=WEEKLY;BYMONTHDAY=40' }), '2026-01-01', '2026-01-31'),
+    ).toThrow('Recorrência inválida.');
+    expect(() => occurrences(series({ rrule: 'FREQ=DAILY' }), '2026-01-01', '2026-01-31')).toThrow(
+      'A recorrência financeira só aceita regra semanal, mensal ou anual.',
+    );
+    expect(() => occurrences(series({ endDay: '2025-12-31' }), '2026-01-01', '2026-01-31')).toThrow(
+      'O fim da recorrência precisa ser no dia inicial ou depois.',
+    );
+    expect(() => occurrences(series(), '2026-03-01', '2026-02-01')).toThrow(
+      'O fim da janela precisa ser no mesmo dia do início ou depois.',
+    );
+    expect(() =>
+      occurrences(series({ startDay: '2026-02-30' }), '2026-01-01', '2026-01-31'),
+    ).toThrow('Data inválida.');
+    expect(() => occurrences(series(), '2026-02-30', '2026-03-01')).toThrow('Data inválida.');
+    expect(() => occurrences(series(), '2026-01-01', '2026-02-30')).toThrow('Data inválida.');
+    expect(() =>
+      occurrences(series({ pausedFrom: '2026-02-30' }), '2026-01-01', '2026-01-31'),
+    ).toThrow('Data inválida.');
+    expect(() => nextOccurrence(series(), '2026-02-30')).toThrow('Data inválida.');
+    expect(() => occurrences(series(), '2026-01-01', '2026-01-31', 0)).toThrow(
+      'Teto de ocorrências inválido.',
+    );
+    expect(() => occurrences(series(), '2026-01-01', '2026-01-31', 1.5)).toThrow(
+      'Teto de ocorrências inválido.',
+    );
+    expect(() => reminderDays(series(), '2026-03-01', '2026-02-01', 2)).toThrow(
+      'O fim da janela precisa ser no mesmo dia do início ou depois.',
+    );
+    expect(() => reminderDays(series(), '2026-01-01', '2026-01-31', 31)).toThrow(
+      'O aviso antecede o vencimento em 0 a 30 dias.',
+    );
+    expect(() => recurrenceCost(0, 'FREQ=MONTHLY;BYMONTHDAY=5')).toThrow(
+      'Valor da recorrência inválido.',
+    );
+  });
+});
+
+describe('recorrências: custo e aviso nas bordas', () => {
+  it('custo semanal de três em três semanas', () => {
+    expect(recurrenceCost(1_000, 'FREQ=WEEKLY;INTERVAL=3')).toEqual({
+      monthlyCents: 1_444,
+      annualCents: 17_333,
+    });
+  });
+
+  it('custo mensal anualizado e anual trienal', () => {
+    expect(recurrenceCost(1_000, 'FREQ=MONTHLY;INTERVAL=12')).toEqual({
+      monthlyCents: 83,
+      annualCents: 1_000,
+    });
+    expect(recurrenceCost(12_000, 'FREQ=YEARLY;INTERVAL=3')).toEqual({
+      monthlyCents: 333,
+      annualCents: 4_000,
+    });
+  });
+
+  it('meio centavo arredonda para cima', () => {
+    expect(recurrenceCost(18, 'FREQ=YEARLY')).toEqual({
+      monthlyCents: 2,
+      annualCents: 18,
+    });
+  });
+
+  it('valor no teto é aceito e um centavo acima é recusado', () => {
+    expect(recurrenceCost(MONEY_MAX_CENTS, 'FREQ=YEARLY')).toEqual({
+      monthlyCents: 8_333_333_333,
+      annualCents: 99_999_999_999,
+    });
+    expect(() => recurrenceCost(MONEY_MAX_CENTS + 1, 'FREQ=YEARLY')).toThrow(
+      'Valor da recorrência inválido.',
+    );
+  });
+
+  it('aviso na janela de um único dia', () => {
+    expect(reminderDays(series(), '2026-01-03', '2026-01-03', 2)).toEqual([
+      { remindDay: '2026-01-03', occurrenceDay: '2026-01-05' },
+    ]);
+  });
+
+  it('aviso usa o dia da ocorrência como referência do fim da janela', () => {
+    expect(reminderDays(series(), '2026-01-01', '2026-01-03', 2)).toEqual([
+      { remindDay: '2026-01-03', occurrenceDay: '2026-01-05' },
+    ]);
+    expect(reminderDays(series(), '2026-01-01', '2026-01-02', 2)).toEqual([]);
   });
 });
