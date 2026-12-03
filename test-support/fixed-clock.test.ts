@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FIXED_NOW } from './clock.ts';
 import { moduleNow } from './fixed-clock.fixture.ts';
 
@@ -61,5 +61,29 @@ describe('relógio fixo do setup', () => {
   it('um teste pode fixar a própria hora com vi.setSystemTime', () => {
     vi.setSystemTime(Date.UTC(2026, 0, 2, 12, 0));
     expect(new Date().toISOString()).toBe('2026-01-02T12:00:00.000Z');
+  });
+});
+
+const hookReads: number[] = [];
+
+describe('relógio fixo entre blocos de testes', () => {
+  describe('bloco anterior', () => {
+    afterAll(() => {
+      hookReads.push(Date.now());
+    });
+
+    it('roda com o relógio fixo', () => {
+      expect(Date.now()).toBeGreaterThanOrEqual(FIXED_NOW);
+    });
+  });
+
+  describe('bloco seguinte', () => {
+    beforeAll(() => {
+      hookReads.push(Date.now());
+    });
+
+    it('os ganchos entre testes leem o instante fixo', () => {
+      expect(hookReads).toEqual([FIXED_NOW, FIXED_NOW]);
+    });
   });
 });

@@ -4,6 +4,8 @@ import type { Logger } from './ctx.ts';
 
 export const EXPORT_PARTIAL_NAME = /^\d{8}-\d{6}(-\d{1,3})?\.partial$/;
 export const BACKUP_PARTIAL_NAME = /^\.\d{8}-\d{6}-[0-9a-f]{12}\.partial$/;
+export const RESTORE_STAGE_PREFIX = '.restauracao-';
+export const RESTORE_PARTIAL_NAME = /^\.restauracao-[0-9a-f]{12}$/;
 
 export async function removeOrphanPartials(
   root: string,

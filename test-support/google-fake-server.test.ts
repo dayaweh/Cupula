@@ -697,6 +697,14 @@ describe('servidor falso: injeção de falha e relógio', () => {
     expect(errorReason(await json(restrito))).toBe('quotaExceeded');
   });
 
+  it('clearFailures descarta falhas armadas e libera a próxima chamada', async () => {
+    const { access } = await connect();
+    fake.failNext({ status: 500, times: 1000, pathIncludes: '/events' });
+    fake.clearFailures();
+    const response = await callApi(eventsPath(), access);
+    expect(response.status).toBe(200);
+  });
+
   it('injeta invalid_grant no /token com o formato de erro do OAuth', async () => {
     fake.failNext({ status: 400, reason: 'invalid_grant', pathIncludes: '/token' });
     const response = await exchangeToken({

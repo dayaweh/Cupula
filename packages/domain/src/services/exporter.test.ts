@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,6 +17,7 @@ import {
 } from '../test-helpers.ts';
 import type { OpenVault, TestClock } from '../test-helpers.ts';
 import { importExport } from '../cli.ts';
+import { FILES_DIR } from '../paths.ts';
 import { EXPORT_DATA_FILE, exportDataSchema } from './exporter.ts';
 
 let env: OpenVault | undefined;
@@ -1567,6 +1568,29 @@ describe('ida e volta das tabelas da fase 10 (B5)', () => {
       expect(dumpTable(handle, 'task_focus')).toEqual([]);
     } finally {
       handle.close();
+    }
+  });
+});
+
+describe('exportação em claro protege os arquivos', () => {
+  it('grava data.json e anexos sem permissão de leitura para outros usuários', async () => {
+    const env = await openVault();
+    const file = await env.vault.services.files.upload(env.ctx, {
+      bytes: Buffer.from('anexo em claro'),
+      originalName: 'anexo.txt',
+    });
+    const exported = await env.vault.services.exporter.exportAll(env.ctx);
+    const dataPath = path.join(exported.path, EXPORT_DATA_FILE);
+    const attachmentPath = path.join(exported.path, FILES_DIR, file.id);
+
+    expect(readFileSync(dataPath, 'utf8')).toContain('"cupula-export"');
+    expect(readFileSync(attachmentPath, 'utf8')).toBe('anexo em claro');
+    expect(exported.files).toBe(1);
+    if (process.platform !== 'win32') {
+      expect(statSync(dataPath).mode & 0o777).toBe(0o600);
+      expect(statSync(attachmentPath).mode & 0o777).toBe(0o600);
+      expect(statSync(exported.path).mode & 0o777).toBe(0o700);
+      expect(statSync(path.join(exported.path, FILES_DIR)).mode & 0o777).toBe(0o700);
     }
   });
 });

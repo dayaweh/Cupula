@@ -90,7 +90,7 @@ export function createExporterService(core: Core): ExporterService {
       let exported = 0;
       let finished = false;
       try {
-        await mkdir(path.join(partial, FILES_DIR), { recursive: true });
+        await mkdir(path.join(partial, FILES_DIR), { recursive: true, mode: 0o700 });
 
         tables = core.transaction(() => {
           const dump: Record<string, TableRow[]> = {};
@@ -109,7 +109,7 @@ export function createExporterService(core: Core): ExporterService {
         await writeFile(
           path.join(partial, EXPORT_DATA_FILE),
           `${JSON.stringify(data, null, 2)}\n`,
-          { flag: 'wx' },
+          { flag: 'wx', mode: 0o600 },
         );
 
         const rows = core.db
@@ -125,7 +125,10 @@ export function createExporterService(core: Core): ExporterService {
             await core.fileStore.get(row.storageKey),
             row.id,
           );
-          await writeFile(path.join(partial, FILES_DIR, row.id), plain, { flag: 'wx' });
+          await writeFile(path.join(partial, FILES_DIR, row.id), plain, {
+            flag: 'wx',
+            mode: 0o600,
+          });
           exported += 1;
         }
         await rename(partial, dir);

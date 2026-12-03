@@ -211,6 +211,15 @@ export interface BackupFolderCheck {
   readonly problems: string[];
 }
 
+function filePrefixProblem(itemPath: string): string | null {
+  const parts = itemPath.split('/');
+  if (parts.length !== 3) {
+    return null;
+  }
+  const id = parts[2] ?? '';
+  return parts[1] === id.slice(0, 2) ? null : `pasta do arquivo não confere com o id: ${itemPath}`;
+}
+
 export async function checkBackupFolder(dir: string): Promise<BackupFolderCheck> {
   let parsed: unknown;
   try {
@@ -234,6 +243,11 @@ export async function checkBackupFolder(dir: string): Promise<BackupFolderCheck>
     }
   }
   for (const item of manifest.items) {
+    const prefixProblem = filePrefixProblem(item.path);
+    if (prefixProblem !== null) {
+      problems.push(prefixProblem);
+      continue;
+    }
     try {
       const actual = await hashFile(path.join(dir, item.path));
       if (actual.size !== item.size || actual.sha256 !== item.sha256) {

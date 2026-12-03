@@ -88,6 +88,30 @@ describe('backup', () => {
     expect(second.path).toBe(`${backup.path}-2`);
   });
 
+  it('manifesto com prefixo de pasta diferente do id falha na verificação', async () => {
+    const env = await openVault();
+    const { file } = await populate(env);
+    const { backups } = env.vault.services;
+    const backup = await backups.create(env.ctx, 'manual');
+    const manifestPath = path.join(backup.path, 'manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      items: { path: string }[];
+    };
+    const original = `files/${file.id.slice(0, 2)}/${file.id}`;
+    const wrongPrefix = file.id.slice(0, 2) === 'ff' ? 'ee' : 'ff';
+    const forged = `files/${wrongPrefix}/${file.id}`;
+    mkdirSync(path.dirname(path.join(backup.path, forged)), { recursive: true });
+    writeFileSync(path.join(backup.path, forged), readFileSync(path.join(backup.path, original)));
+    const item = manifest.items.find((entry) => entry.path === original);
+    if (item === undefined) throw new Error('Anexo ausente no manifesto.');
+    item.path = forged;
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const check = await backups.verify(env.ctx, backup.id);
+    expect(check.ok).toBe(false);
+    expect(check.problems.length).toBeGreaterThan(0);
+  });
+
   it('adulterar qualquer item faz a verificação falhar', async () => {
     const env = await openVault();
     const { file } = await populate(env);

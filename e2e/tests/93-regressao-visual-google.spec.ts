@@ -23,6 +23,7 @@ const FROZEN_OFFSET_MS = 2 * 60 * 60_000;
 let fake: GoogleFakeServer | null = null;
 let api: APIRequestContext | null = null;
 let seedInstant = Date.now();
+let syncFailuresArmed = false;
 
 function frozenNow(): string {
   return new Date(seedInstant + FROZEN_OFFSET_MS).toISOString();
@@ -259,7 +260,14 @@ async function ensureSyncError(): Promise<void> {
 
 function armSyncFailures(): void {
   if (fake === null) throw new Error('O servidor falso não foi iniciado.');
+  if (syncFailuresArmed) return;
   fake.failNext({ status: 500, pathIncludes: '/events', times: 1000 });
+  syncFailuresArmed = true;
+}
+
+function clearSyncFailures(): void {
+  fake?.clearFailures();
+  syncFailuresArmed = false;
 }
 
 async function syncError(): Promise<boolean> {
@@ -317,6 +325,10 @@ function defineErro(width: 1280 | 360): void {
     await ensureSyncError();
   });
 
+  test.afterAll(() => {
+    clearSyncFailures();
+  });
+
   for (const theme of THEMES) {
     test(`cartão com erro no tema ${theme}`, async ({ page }) => {
       await freezeClockAt(page, frozenNow());
@@ -369,6 +381,10 @@ test.describe('Integrações com erro em 360 px', () => {
 
 test.describe('Integrações com erro resistem a novas rodadas', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+
+  test.afterAll(() => {
+    clearSyncFailures();
+  });
 
   test('o erro continua depois de outra tentativa de sincronização', async () => {
     await ensureSyncError();

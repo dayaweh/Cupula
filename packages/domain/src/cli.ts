@@ -15,6 +15,7 @@ import { verifyDatabaseFile } from '@cupula/db';
 import { checkBackupFolder, hashFile } from './backup-folder.ts';
 import type { Clock, Logger } from './ctx.ts';
 import { IntegrityError, ValidationError } from './errors.ts';
+import { RESTORE_STAGE_PREFIX } from './partials.ts';
 import { DB_FILE, FILES_DIR, KEYSTORE_FILE, PRESERVED_PREFIX } from './paths.ts';
 import { folderStamp } from './time.ts';
 import { createCupula } from './vault.ts';
@@ -110,7 +111,7 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
   const { items } = check.manifest;
 
   await mkdir(dataDir, { recursive: true });
-  const stage = path.join(dataDir, `.restauracao-${randomBytes(6).toString('hex')}`);
+  const stage = path.join(dataDir, `${RESTORE_STAGE_PREFIX}${randomBytes(6).toString('hex')}`);
   const moved: { from: string; to: string }[] = [];
   let preservedDir: string | null = null;
   try {

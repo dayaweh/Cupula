@@ -46,10 +46,15 @@ export function ProjectsBoardPage() {
   useNewProjectShortcut(openCreate, !createOpen && editingId === null && !statusesOpen);
 
   const boardScroll = useRef<HTMLDivElement>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
+  const attachBoardScroll = useCallback((element: HTMLDivElement | null) => {
+    boardScroll.current = element;
+    setScrollElement(element);
+  }, []);
   const [scrollbar, setScrollbar] = useState({ visible: false, left: 0, width: 1 });
   const boardData = board.data;
   useEffect(() => {
-    const element = boardScroll.current;
+    const element = scrollElement;
     if (element === null) return;
     const update = () => {
       const track = element.scrollWidth;
@@ -71,7 +76,7 @@ export function ProjectsBoardPage() {
       element.removeEventListener('scroll', update);
       observer?.disconnect();
     };
-  }, [boardData]);
+  }, [scrollElement, boardData]);
 
   const total = board.data?.statuses.reduce((sum, group) => sum + group.projects.length, 0) ?? 0;
   const areaList = areas.data?.items ?? [];
@@ -192,7 +197,7 @@ export function ProjectsBoardPage() {
       ) : (
         <div className="grid gap-1">
           <div
-            ref={boardScroll}
+            ref={attachBoardScroll}
             role="region"
             aria-label={t('projetos.board.label')}
             tabIndex={0}
