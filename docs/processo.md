@@ -4,23 +4,23 @@ Este é um estudo de caso do processo, não um anúncio. A Cúpula é um app loc
 
 ## 1. O que este documento mede
 
-O recorte é do primeiro commit ao fechamento desta documentação: **414 commits entre 11/11/2026 e 03/12/2026** (`git log`), nas fases 0 a 10 e na fase 10.5. A fase 10.5 é curta e não tem funcionalidade nova de produto: ela existe para tornar os testes confiáveis, automatizar o que dependia de olho humano e registrar o processo (`docs/contratos/fase-10.5.md`).
+O recorte é do primeiro commit ao fechamento desta documentação: **421 commits entre 11/11/2026 e 03/12/2026** (`git log`, HEAD em `cfdb294`), nas fases 0 a 10 e na fase 10.5. A fase 10.5 é curta e não tem funcionalidade nova de produto: ela existe para tornar os testes confiáveis, automatizar o que dependia de olho humano e registrar o processo (`docs/contratos/fase-10.5.md`).
 
 Números de contexto, cada um com a fonte:
 
-| O que                           | Número                                                                       | Fonte                                 |
-| ------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------- |
-| Commits                         | 414                                                                          | `git log`, HEAD em 03/12/2026         |
-| Período                         | 11/11/2026 a 03/12/2026                                                      | `git log`                             |
-| Fases concluídas                | 0 a 10, mais a 10.5 em andamento                                             | `README.md`; `PROGRESSO.md`           |
-| ADRs                            | 18                                                                           | `README.md`                           |
-| PRs                             | 19 no total: 15 com merge, 3 fechados sem merge, 1 aberto                    | `gh pr list --state all`              |
-| PRs da 10.5                     | 17 (números #3 a #19), sendo 2 fechados sem merge e 1 aberto                 | `gh pr list --state all`              |
-| Testes no fechamento da fase 10 | 5.144 em `packages` + `apps/server` e 2.873 no `apps/web`                    | `PROGRESSO.md`, fase 10               |
-| e2e no fechamento da fase 10    | 490 passaram, 0 falharam                                                     | `PROGRESSO.md`, fase 10               |
-| Achados de revisão documentados | 260 nas fases com contagem (0 a 5 e 7 a 10; a fase 6 não tem total)          | soma de `docs/revisao/fase-*.md`      |
-| Achados de QA                   | 94 nas fases 0 a 10                                                          | IDs `QA-N-*` em `docs/qa/fase-*.md`   |
-| Achados de segurança            | 93 registrados nas fases 0 a 10, informativos incluídos; 4 altos, 0 críticos | tabelas de `docs/seguranca/fase-*.md` |
+| O que                           | Número                                                                       | Fonte                                     |
+| ------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------- |
+| Commits                         | 421                                                                          | `git log`, HEAD em `cfdb294` (03/12/2026) |
+| Período                         | 11/11/2026 a 03/12/2026                                                      | `git log`                                 |
+| Fases concluídas                | 0 a 10 e 10.5                                                                | `README.md`; `PROGRESSO.md`               |
+| ADRs                            | 18                                                                           | `README.md`                               |
+| PRs                             | 26 no total: 22 com merge, 3 fechados sem merge, 1 aberto                    | `gh pr list --state all`                  |
+| PRs da 10.5                     | 24 (números #3 a #26), sendo 21 com merge, 2 fechados sem merge e 1 aberto   | `gh pr list --state all`                  |
+| Testes no fechamento da fase 10 | 5.144 em `packages` + `apps/server` e 2.873 no `apps/web`                    | `PROGRESSO.md`, fase 10                   |
+| e2e no fechamento da fase 10    | 490 passaram, 0 falharam                                                     | `PROGRESSO.md`, fase 10                   |
+| Achados de revisão documentados | 260 nas fases com contagem (0 a 5 e 7 a 10; a fase 6 não tem total)          | soma de `docs/revisao/fase-*.md`          |
+| Achados de QA                   | 94 nas fases 0 a 10                                                          | IDs `QA-N-*` em `docs/qa/fase-*.md`       |
+| Achados de segurança            | 93 registrados nas fases 0 a 10, informativos incluídos; 4 altos, 0 críticos | tabelas de `docs/seguranca/fase-*.md`     |
 
 Os totais de revisão, QA e segurança são somas das tabelas citadas; não são uma medição independente. Onde a fonte não existe, o número não aparece: a revisão da fase 6, por exemplo, não tem relatório e ficou fora do total.
 
@@ -60,7 +60,7 @@ A pista também declara o que **não** sabe: "dúvida que mude o desenho: `ask`,
 
 O plano da fase 10 mostra a ordem: P (protótipo) → A1 (contratos) → A2 (banco) → A3 (registro) → (B1 ∥ B4 ∥ F1) → (B2 ∥ B3 ∥ B5) → C (servidor) → (F2 ∥ F3 ∥ F4 ∥ F5) → F6 (e2e) → S/R (segurança e revisão) → correções → Q/M (QA e medição) → verificação completa → e2e completo → D (documentação) → push (contrato, 9.7). A posse é explícita: B1 é a única que toca `pages.ts`; B2 é a única que toca `reminder-horizon.ts`, `reminders.ts` e `tasks.ts`; F2 é a única que toca a página da Início; `pt-BR.ts` é compartilhado por blocos de chave.
 
-A fase 10.5 trocou o eixo: em vez de áreas do produto, as pistas são **qualidade e processo** — A (testes sem data e ordem), B (layout, acessibilidade e mutação), C (finanças amarradas), D (pacote do front), E (vitrine) e F (processo) (`docs/contratos/fase-10.5.md`). Uma fase sem funcionalidade nova gerou 17 PRs (#3 a #19), sendo 2 fechados sem merge e 1 aberto (`gh pr list --state all`).
+A fase 10.5 trocou o eixo: em vez de áreas do produto, as pistas são **qualidade e processo** — A (testes sem data e ordem), B (layout, acessibilidade e mutação), C (finanças amarradas), D (pacote do front), E (vitrine) e F (processo), com V (correções visuais), T (telas no mesmo instante) e R (correções da revisão de fase) no fechamento (`docs/contratos/fase-10.5.md`). Uma fase sem funcionalidade nova gerou 24 PRs (#3 a #26), sendo 21 com merge, 2 fechados sem merge (#7 e #8) e 1 aberto (#26) (`gh pr list --state all`, 03/12/2026).
 
 ## 4. TDD
 
@@ -94,9 +94,9 @@ Desde 01/12/2026, nada vai direto para a `main` (PR #3; PROGRESSO.md, "Fluxo de 
 6. O CI do PR é o portão: vermelho não está pronto; não se desliga teste nem se relaxa regra para passar. Mudar o CI só com o dono.
 7. Merge squash, branch apagada, só com CI verde, revisão aprovada e nada em aberto. PR que toca autenticação, cofre e criptografia, sessão, exportação, importação e backup, migração de banco, segurança HTTP, CI ou dependências espera aprovação explícita do dono.
 
-O hook `.githooks/pre-push` recusa push direto na `main`; a `main` protegida no GitHub exige PR com squash, os jobs `verificar` e `segredos` verdes e conversas resolvidas, sem push forçado nem exclusão (PR #3). A proteção **não** exige aprovação de revisão no GitHub: `required_approving_review_count: 0`, porque o revisor é um agente e não uma conta; a aprovação é conferida pelo orquestrador antes do merge (PR #3). É uma limitação do processo, não um detalhe.
+O hook `.githooks/pre-push` recusa push direto na `main`; a `main` protegida no GitHub exige PR com squash, os jobs `verificar`, `segredos` e `telas` verdes e conversas resolvidas, sem push forçado nem exclusão (PR #3; ruleset "main protegida", atualizado em 03/12/2026 no PR #22). A proteção **não** exige aprovação de revisão no GitHub: `required_approving_review_count: 0`, porque o revisor é um agente e não uma conta; a aprovação é conferida pelo orquestrador antes do merge (PR #3). É uma limitação do processo, não um detalhe.
 
-Números do fluxo: 19 PRs no total, 15 com merge, 3 fechados sem merge (#1, #7 e #8) e 1 aberto (#17) (`gh pr list --state all`). O PR #1 foi substituído pelo #3 depois da reescrita do e-mail no histórico; o conteúdo era o mesmo e as duas rodadas de revisão continuaram valendo (PR #3). Os PRs #7 e #8 foram diagnósticos temporários, fechados sem merge, e o #9 foi uma correção de dependência (`cross-spawn` 7.1.2, GHSA-ghv9-86vm-4v8m).
+Números do fluxo: 26 PRs no total, 22 com merge, 3 fechados sem merge (#1, #7 e #8) e 1 aberto (#26) (`gh pr list --state all`, 03/12/2026). O PR #1 foi substituído pelo #3 depois da reescrita do e-mail no histórico; o conteúdo era o mesmo e as duas rodadas de revisão continuaram valendo (PR #3). Os PRs #7 e #8 foram diagnósticos temporários, fechados sem merge, e o #9 foi uma correção de dependência (`cross-spawn` 7.1.2, GHSA-ghv9-86vm-4v8m). Os PRs #17, #21 a #25 entraram na `main` em 03/12/2026; o #26 ("Já falei") estava aberto em revisão no fechamento.
 
 ## 6. A revisão por modelo diferente
 
@@ -115,14 +115,16 @@ O que a revisão **não** pegou:
 - **Limite:** o `nextAfter` perdendo a última ocorrência (PR #16) só apareceu na mutação.
 - **Ambiente:** o fuso do processo no calendário (fase 2) só apareceu no CI em UTC.
 
-O contrato da 10.5 pede anotar, para cada achado, se era real e **qual revisor pegou**, para decidir com números se a segunda opinião fica (decisão 5). Isso não foi mantido de forma consistente nos relatórios; hoje é **não medido**. A decisão sobre manter a segunda opinião, portanto, ainda não tem a base numérica que o contrato queria.
+O contrato da 10.5 pede anotar, para cada achado, se era real e **qual revisor pegou**, para decidir com números se a segunda opinião fica (decisão 5). A revisão de fim da 10.5 foi a primeira com esse registro completo (`docs/revisao/fase-10.5.md`): **17 achados distintos** — 13 do Opus, 6 da Luna e 2 em comum (restauração e importação conferindo o servidor só pela porta; falta de `docs/contratos/fase-0.md`). O Opus teve **6 defeitos de código corrigidos** no PR #25 e a decisão de texto que virou o #26; a Luna **não corrigiu nenhum**, mas acrescentou **3 riscos reais** que só ela viu (manifesto sem anexo, verificação de layout com `overflow: hidden` e Defender no CI), além de 1 item que não era defeito (Pages). Dos 17, 7 foram corrigidos, 7 ficaram registrados como risco, 1 foi avaliado sem mudança e 2 não eram defeito.
+
+A conclusão que esses números permitem, **para esta fase**: a segunda opinião não mudou o código, mas mudou o registro de risco — 3 riscos reais só ela viu, e ela confirmou os 2 achados em comum. Como revisora dos PRs de correção, a mesma Luna pegou 2 defeitos que as correções criaram (#25 e #26), ambos corrigidos com teste. A conclusão que eles **não** permitem: generalizar a taxa de acerto ou decidir sozinhos se a segunda opinião fica, porque é uma fase só, os revisores usam modelos diferentes, não houve medição de tempo ou custo por revisão e não há terceira opinião para desempatar. O limite é o de um estudo de caso, não o de uma amostra.
 
 ## 7. O CI como portão
 
 O CI (`.github/workflows/ci.yml`) roda em `windows-latest` e tem três jobs:
 
 - **`verificar`:** `npm ci`, varredura de segredos própria (`scripts/scan-secrets.mjs --all`), `npm run typecheck`, `npm run lint` (com 6 GB de heap só nesse passo), `npm test`, build do front com o orçamento de tamanho, `npm audit --omit=dev --audit-level=high` e licenças.
-- **`telas`:** layout e acessibilidade em todas as telas, com `continue-on-error: true` e timeout de 40 min. Roda o spec 12 nos projetos `telas-desktop` e `telas-360`; na primeira execução, o runner não resolvia `cupula.localhost` e o passo que registra o nome no `hosts` foi acrescentado (PR #11).
+- **`telas`:** layout e acessibilidade em todas as telas, com timeout de 40 min e sem `continue-on-error` desde o PR #22. Roda o spec 12 nos projetos `telas-desktop` e `telas-360`; na primeira execução, o runner não resolvia `cupula.localhost` e o passo que registra o nome no `hosts` foi acrescentado (PR #11). Os dois projetos prendem navegador e servidor no mesmo instante e falham se algum sair do dia (PR #22).
 - **`segredos`:** gitleaks, com `contents: read` e `pull-requests: read` (o segundo foi acrescentado no PR #3 para o gitleaks não receber 403).
 
 O que **não** está no CI:
@@ -132,9 +134,9 @@ O que **não** está no CI:
 - **Mutação:** é comando local (`npm run test:mutation`), com nota registrada e não imposta.
 - **Medições de desempenho:** são locais, com scripts e relatórios em `docs/medicoes/`.
 
-O job `telas` nasceu com `continue-on-error` para não bloquear enquanto a taxa de falha falsa era desconhecida; ele vira obrigatório depois de 10 execuções sem falha falsa, contando a partir do commit `48d9291` (PR #11). A `main` protegida exige `verificar` e `segredos`, não `telas` (PR #3). Isso significa que o portão de acessibilidade/layout ainda é **parcial**.
+O job `telas` nasceu com `continue-on-error` para não bloquear enquanto a taxa de falha falsa era desconhecida; o PR #22 tirou a exceção, depois de 26 execuções concluídas desde `48d9291` com o `telas` verde, e o CI da `main` ficou verde em `e753ec0` (PR #22). A proteção da `main` passou a exigir os três jobs — `verificar`, `segredos` e `telas` —, conferida no ruleset "main protegida" em 03/12/2026. O portão de acessibilidade/layout deixou de ser parcial.
 
-Números do CI: o PR #10 mediu três rodadas verdes seguidas, com os prazos antigos, em cerca de 15, 19 e 15 min; o job `telas` rodou 130 testes em 7 min na primeira versão e 134 testes com as correções (PR #11). O e2e completo do PR #6 levou 28 min (491 passaram, 272 pulados).
+Números do CI: o PR #10 mediu três rodadas verdes seguidas, com os prazos antigos, em cerca de 15, 19 e 15 min; o job `telas` rodou 130 testes em 7 min na primeira versão e 134 testes com as correções (PR #11); com o relógio fixo, a medição local de 03/12/2026 deu 69 verdes em `telas-desktop` e 69 em `telas-360` (PR #22). O e2e completo do PR #6 levou 28 min (491 passaram, 272 pulados).
 
 O CI também ficou instável por motivo de infraestrutura: os testes do cofre estouravam prazo quando o runner ficava lento, e a `main` sem mudança nenhuma também ficou 2 a 3 vezes mais lenta na mesma madrugada. O PR #4 teve três rodadas vermelhas sem relação com o diff; os PRs #7 e #8 foram diagnósticos temporários; o #5 excluiu a pasta do repositório e a temporária do antivírus do runner; o #10 mudou `TEMP`/`TMP` para o disco rápido e devolveu os prazos de 60 s para 20 s. A medição do #8 mostrou que o custo estava no checkpoint do WAL do SQLite (cerca de 200–340 ms por banco), não no `close`, e que o disco `D:` reduzia a mediana por banco de 404–458 ms para 171–184 ms no modo antigo (PR #10). Ainda assim, três rodadas reduzem a dúvida, não provam que a travada nunca volta (PR #10, riscos).
 
@@ -156,14 +158,14 @@ O dono decide o produto e os casos sensíveis; o orquestrador não decide no lug
 - 27 decisões na fase 10, 30 na fase 9, 19 na fase 8, 14 na fase 7 (PROGRESSO.md, decisões 21, 20, 19 e 18).
 - 6 decisões na 10.5: fazer as seis pistas antes da fase 11; demonstração no GitHub Pages do próprio repositório; `README.en.md` separado; importação do Notion/Obsidian para a fase 12 ou 13; revisão de fim de fase com Opus 5.5 e segunda opinião GPT-6 Luna; fluxo de branch e PR (contrato da 10.5).
 - Aprovação explícita para merge que toca CI, dependências, autenticação, cofre, sessão, exportação/importação/backup ou migração. Exemplos: o dono aprovou a mudança do CI no PR #5 ("sim, pode fazer"), a permissão do job `segredos` no PR #3, o merge do PR #11 (dependências e CI) e o do #13 (build) (PRs #3, #5, #11, #13).
-- Decisão de produto em cima de um achado: a continuação da regra de fatura na revisão semanal foi decidida pelo dono em 02/12/2026 e virou o PR #14; o PR #17 espera o dono ver a folha de antes e depois.
+- Decisão de produto em cima de um achado: a continuação da regra de fatura na revisão semanal foi decidida pelo dono em 02/12/2026 e virou o PR #14; o dono aprovou o limite de 20 pixels e a regravação do #17, e aprovou tornar o `telas` obrigatório no #22, em 03/12/2026 (PRs #17 e #22).
 
 O padrão é: o contrato leva as perguntas com recomendação; o dono aceita, rejeita ou muda; a decisão volta numerada para o contrato e para o `PROGRESSO.md`; o código segue. Quando a decisão muda durante a construção, o contrato ganha uma seção de ajustes (fase 10, 11.30).
 
 ## 10. O que funcionou
 
 - **Contrato antes do código.** As fases com contrato fechado e protótipo aprovado chegaram ao fim com menos surpresa de produto. A fase 7, com a regra "Pessoas é sempre pessoal" decidida antes, teve 0 crítico, 0 alto e 0 médio na auditoria (PROGRESSO.md, fase 7).
-- **Pistas com posse de arquivos.** 414 commits entre 11/11 e 03/12/2026, com várias pistas em paralelo sem sobreposição de arquivos (`git log`; contrato, 9.7).
+- **Pistas com posse de arquivos.** 421 commits entre 11/11 e 03/12/2026, com várias pistas em paralelo sem sobreposição de arquivos (`git log`; contrato, 9.7).
 - **Testes em volume.** 8.017 testes no fechamento da fase 10 (5.144 + 2.873) e 490 e2e verdes (PROGRESSO.md, fase 10). O volume não é prova de qualidade, mas dá uma rede que pegou regressões reais, como a Roda da Vida na fase 9.
 - **Revisão por outro modelo.** Pegou composição, contrato e falso divergente: 260 achados documentados nas fases com contagem. Ela registrou 9 achados altos na fase 8 e 4 na fase 9, corrigidos antes do fechamento. Não há medição do que outro portão teria pego sem ela.
 - **Segurança separada.** 0 críticos e 4 altos, todos corrigidos. O modelo de ameaça por fase (membro de cúpula com papel menor, provedores externos, Openverse, Open-Meteo) encontrou caminhos que a revisão de código não encontrou.
@@ -175,22 +177,23 @@ O padrão é: o contrato leva as perguntas com recomendação; o dono aceita, re
 
 - **A revisão chega tarde.** A fase 8 teve 45 achados, 9 altos; a fase 9, 25, 4 altos; a fase 10, 23, 1 alto. São correções em cima de uma fase já construída. Revisão por pista reduz o intervalo, mas a revisão de fase inteira continua sendo o maior evento de retrabalho.
 - **Segurança não é substituta da revisão, nem o contrário.** Quatro altos escaparam dos testes e da revisão e só apareceram na auditoria: importação de Finanças não ligada, dois de acesso na fase 6 e o diário vazando para cúpula na fase 10.
-- **O QA não é refeito depois das correções em toda fase.** A fase 4 e a fase 5 registraram que o QA não repetiu os roteiros; a fase 10.5 tentou compensar com teste automatizado de tela, mas o `telas` ainda é `continue-on-error`.
+- **O QA não é refeito depois das correções em toda fase.** A fase 4 e a fase 5 registraram que o QA não repetiu os roteiros; a fase 10.5 compensou com teste automatizado de tela e, no fim, tornou o `telas` obrigatório (PR #22).
 - **O e2e não está no CI.** As imagens são comparadas na máquina, não no runner. "CI verde" não prova e2e verde nem regressão visual. A suíte completa já levou 28 min (PR #6) e não roda em toda mudança.
-- **A tolerância de 1% escondeu tela velha.** O PR #17, aberto, regravou 142 imagens, muitas desatualizadas; a `main` ainda tem 1% (`e2e/playwright.config.ts` no HEAD). O PR #17 não está concluído.
+- **A tolerância de 1% escondeu tela velha.** O PR #17 regravou 142 imagens, muitas desatualizadas, e apertou o limite para 20 pixels por imagem (`maxDiffPixels: 20`); entrou na `main` em 03/12/2026. O limite continua local e vale para esta máquina: outra placa de vídeo ou versão do Chrome pode passar de 20 pixels.
+- **A aparência não era verificada até a captura.** As capturas do README revelaram 4 defeitos que a suíte não pegava — plural do zero, nome cortado no meio da letra, "Fim do quadro" na borda e intervalo truncado no celular —, corrigidos no PR #23 com 42 imagens regravadas. A captura entrou como verificação, mas a conferência continua humana: o script não tem teste automático.
 - **Testes instáveis sem nome.** 1 de 3.175 testes da web falhou uma vez e o nome não foi guardado (PR #11); a causa é desconhecida. A pista B também mediu 28 de 59 testes vermelhos no baseline de telas, 1.613 nós de acessibilidade (soma dos itens da tabela de regras) e 79 vazamentos — dívida que existia e não era vista.
-- **O CI ficou instável por infraestrutura.** Três rodadas do PR #4 falharam sem relação com o diff; foram precisos dois PRs de diagnóstico (#7 e #8) e dois de correção (#5 e #10). O `telas` ainda pode falhar sem bloquear.
+- **O CI ficou instável por infraestrutura.** Três rodadas do PR #4 falharam sem relação com o diff; foram precisos dois PRs de diagnóstico (#7 e #8) e dois de correção (#5 e #10). O `telas` deixou de poder falhar sem bloquear no PR #22, mas a instabilidade do runner não acabou.
 - **O TDD não foi universal.** A pista E pediu um teste que falhasse para corrigir o servidor falso, mas o comportamento já era o correto (PR #18). Muitas correções de revisão ganharam teste depois, não antes.
-- **A segunda opinião não tem o número que o contrato pediu.** O contrato da 10.5 manda anotar qual revisor pegou cada achado; isso não foi mantido de forma consistente. A decisão de manter ou não a segunda opinião continua sem base numérica.
+- **A segunda opinião tem número em uma fase só.** O contrato da 10.5 manda anotar qual revisor pegou cada achado. Na revisão de fim da 10.5, o Opus achou 13, a Luna 6 e os dois 2 iguais; o Opus teve 6 defeitos de código corrigidos e a Luna nenhum, mas 3 riscos reais só ela viu. Uma fase não mede taxa de acerto nem custo, e a decisão de manter ou não a segunda opinião continua sem base para generalizar.
 - **Documentação faltou.** `docs/revisao/fase-6.md` não existe; o total da revisão da fase 6 é desconhecido. O `PROGRESSO.md` registrou que o QA da fase 8 não estava na árvore quando a documentação foi escrita (hoje está). O placar tem buracos por isso.
 - **O orquestrador errou.** Contou 65 testes quando eram 67, disse "tipos limpos" com o comando errado, comparou imagens por nome repetido, pediu ajuste desnecessário no servidor falso e deixou sessões fantasmas escreverem. A lista está em `docs/licoes.md`, seção 6.
 - **A demonstração não tem teste automatizado.** O PR #18 conferiu 14 rotas e 9 capturas à mão; não há e2e, axe nem orçamento de tamanho para os ~7 MB da demo. A primeira entrega tinha ícones como texto, aviso cobrindo o menu e rotina às 04:00 com os testes direcionados da pista verdes (notas do orquestrador; PR #18).
 
 ## 12. Custo e ritmo
 
-O que se pode medir: 414 commits entre 11/11 e 03/12/2026 (`git log`), 19 PRs, 17 deles na 10.5 (`gh pr list`). O que não se pode medir com a fonte atual: horas de trabalho, tokens, custo por fase e tempo de parede por pista. Não há registro; é **não medido**.
+O que se pode medir: 421 commits entre 11/11 e 03/12/2026 (`git log`), 26 PRs, 24 deles na 10.5 (#3 a #26) (`gh pr list`). O que não se pode medir com a fonte atual: horas de trabalho, tokens, custo por fase e tempo de parede por pista. Não há registro; é **não medido**.
 
-O ritmo da 10.5 mostra o custo de qualidade: uma fase sem funcionalidade nova gerou 17 PRs, dois deles só de diagnóstico de CI, um de dependência e um ainda aberto. Em compensação, deixou barreiras que valem para as próximas fases: relógio fixo, lint de data, servidor por spec visual, layout/axe no CI, orçamento de pacote e o comando de mutação.
+O ritmo da 10.5 mostra o custo de qualidade: uma fase sem funcionalidade nova gerou 24 PRs (#3 a #26), dois deles só de diagnóstico de CI, um de dependência, um de correções visuais em duas rodadas, um de telas e um de revisão de fase; o #26 segue aberto. Em compensação, deixou barreiras que valem para as próximas fases: relógio fixo no Vitest e no e2e, lint de data, servidor por spec visual, limite de 20 pixels, layout/axe no CI com `telas` obrigatório, orçamento de pacote e o comando de mutação.
 
 ## 13. Como repetir
 
@@ -209,11 +212,11 @@ O ritmo da 10.5 mostra o custo de qualidade: uma fase sem funcionalidade nova ge
 
 - `PROGRESSO.md`: estado, decisões do dono, regras de trabalho, limitações e números de fechamento de cada fase.
 - `docs/contratos/fase-0.md` a `fase-10.md` e `fase-10.5.md`: contratos e planos de pista.
-- `docs/revisao/fase-*.md`: achados de revisão (a fase 6 não tem relatório).
+- `docs/revisao/fase-*.md`: achados de revisão (a fase 6 não tem relatório; a 10.5 tem `fase-10.5.md`).
 - `docs/seguranca/fase-*.md`: auditorias e contagens por gravidade.
 - `docs/qa/fase-*.md` e `docs/qa/fase-10.5-telas.md`: QA no Chrome, baseline de telas e mutação.
 - `docs/medicoes/fase-*.md` e `docs/medicoes/fase-10.5-pacote.md`: medições de desempenho e pacote.
 - `.github/workflows/ci.yml`, `.github/pull_request_template.md` e `.githooks/pre-push`: portões.
-- PRs #1 a #19 (`gh pr list --state all`, `gh pr view N`): o que mudou, a verificação e a revisão de cada um.
+- PRs #1 a #26 (`gh pr list --state all`, `gh pr view N`): o que mudou, a verificação e a revisão de cada um.
 - `git log`: commits e datas.
 - Notas do orquestrador: erros de contagem, comando, comparação de imagens e ajuste desnecessário.

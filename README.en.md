@@ -6,6 +6,8 @@ Cúpula is a personal life dashboard that runs on one computer. It keeps notes, 
 
 The app and its documentation are in Portuguese. This file is a short English entry point for GitHub.
 
+**Status:** phases 0 to 10 and 10.5 are complete. The next product phase is 11 (MCP and chat).
+
 ## Screens
 
 The screenshots use invented data; nothing is saved.

@@ -1,12 +1,12 @@
 # Progresso da Cúpula
 
-Atualizado em 30/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 03/12/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 10 (Início, busca, diário e revisão) concluída; em andamento a fase 10.5 (qualidade, vitrine e processo); depois a fase 11 (MCP e chat)
+## Estado: fases 10 e 10.5 concluídas; pausa antes da fase 11 (MCP e chat)
 
-A fase 10.5 tem contrato curto em `docs/contratos/fase-10.5.md`, decidido pelo dono em 01/12/2026: testes sem dependência de data e de ordem, checagens automáticas (layout, acessibilidade, mutação), finanças da Início amarradas ao relatório, pacote do front menor, demonstração pública no GitHub Pages com README em inglês e o processo registrado como skill, `docs/processo.md` e `docs/licoes.md`. A partir dela, toda fase passa por `/code-review high` em sessão separada antes do push.
+A fase 10.5 teve contrato curto em `docs/contratos/fase-10.5.md`, decidido pelo dono em 01/12/2026: testes sem dependência de data e de ordem, checagens automáticas (layout, acessibilidade, mutação), finanças da Início amarradas ao relatório, pacote do front menor, demonstração pública no GitHub Pages com README em inglês e o processo registrado como skill, `docs/processo.md` e `docs/licoes.md`. A partir dela, toda fase passa por `/code-review high` em sessão separada antes do push.
 
-Contrato em `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 estão na seção 11, as escolhas do contrato na 11.28, o aceite do protótipo na 11.29 e os ajustes da construção na 11.30). As fases 0 a 9 estão fechadas abaixo; a fase 11 ainda não tem contrato: o primeiro passo é escrever `docs/contratos/fase-11.md`.
+Contrato em `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 estão na seção 11, as escolhas do contrato na 11.28, o aceite do protótipo na 11.29 e os ajustes da construção na 11.30). As fases 0 a 10.5 estão fechadas abaixo; a fase 11 ainda não tem contrato: o primeiro passo é escrever `docs/contratos/fase-11.md`, depois da pausa decidida pelo dono em 03/12/2026.
 
 ### Fase 0 (fundação): concluída
 
@@ -234,7 +234,24 @@ Contrato: `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 na 
 - **Achados abertos e adiados**: **R10-16** (foco "manter" é o padrão sem escolha explícita; reabrir e concluir reaplica as escolhas à semana seguinte da semana antiga, desfazível pelo histórico) e **R10-22 parcial** (`PageUpdateServiceInput.cupolaId`/`PageMoveServiceInput.cupolaId` sem rota e a semana ISO em cinco cópias concordantes); **SEG-10-04** aceito (cache de 50 buscas global); o total do "Meu ano" soma só por área; o sino não foi entregue no horário exato na QA; a busca repete o título no trecho e o mural de lembretes fica alto; o seletor de nota do projeto ainda lista a nota especial e só recusa no salvamento; leitor de tela real, Firefox/Edge/Safari, papéis no navegador (até a 13.5), o arrastar do recorte da exportação e o Open-Meteo real não foram exercitados. O detalhe está em `docs/arquitetura.md`, "Limitações conhecidas da fase 10", e no ADR 0018.
 - **Próxima fase**: **fase 11 — MCP e chat**. O primeiro passo é escrever `docs/contratos/fase-11.md` no mesmo formato, respondendo à pergunta da cúpula (decisão 19) e com a seção de integração (decisão 10).
 
-## Próximos passos (fase 11: MCP e chat)
+### Fase 10.5 (qualidade, vitrine e processo): concluída em 03/12/2026
+
+Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/2026 (seis pistas antes da fase 11; demonstração no Pages; `README.en.md`; importação do Notion/Obsidian para a fase 12 ou 13; revisão de fim de fase com Opus 5.5 e segunda opinião GPT-6 Luna; fluxo de branch e PR). Nenhuma funcionalidade nova de produto e nenhuma dependência de runtime nova.
+
+- **A — testes sem data e ordem:** relógio fixo em 31/12/2026 23:30 em São Paulo nos dois projetos do Vitest, 75 arquivos e 300 ocorrências migrados, regra de lint contra as formas de ler a data real em três rodadas (PR #4); servidor e cofre próprios para as specs visuais 90, 92, 94, 98 e 99 (PR #6), depois 95, 96, 97 e 100 (PR #17); pasta temporária no disco do runner e prazos do Vitest (PR #10); testes instáveis resolvidos pela causa (PR #15 e #19); `nextAfter` corrigido pela mutação, com 64 testes (PR #16); limite de imagem de **20 pixels** por imagem, 142 imagens regravadas e isolamento das specs visuais (PR #17).
+- **B — layout, acessibilidade e mutação:** a primeira execução do spec 12 deu **28 vermelhos de 59 testes**, 1.613 nós de acessibilidade e 79 vazamentos de layout, todos corrigidos; o tema escuro era medido como claro em 4 telas e passou a falhar se o tema final não for o pedido; 55 telas × 2 temas × 1280/360 no e2e (67 testes por largura, 134 no total) e Stryker em 76,45% (27 arquivos, 4.161 alterações válidas, 819 sobreviventes e 161 sem cobertura) (PR #11; `docs/qa/fase-10.5-telas.md`).
+- **C — finanças amarradas:** a Início passou a usar as funções do relatório e um teste exige o mesmo número; a revisão semanal seguiu a fatura por decisão do dono em 02/12/2026 (PR #12 e #14).
+- **D — pacote do front:** a medição mostrou que editor, mapa e quadro já carregavam sob demanda; o orçamento ficou 5% acima do medido — inicial 414,3 kB, editor 260,5 kB, mapa 546,8 kB e quadro 138,3 kB (gzip) —, com `check-bundle-size.mjs` no build e teste no navegador (PR #13).
+- **E — vitrine:** build estático `dist-demo` (~7 MB) com o servidor falso, seed para todas as áreas, aviso fixo e `404.html`, 14 rotas conferidas em 1280/360 (PR #18); 10 capturas no `README.md`, `README.en.md` e gerador `e2e/capturas-readme.ts` com relógio fixo (PR #24). A demonstração **não foi publicada**; o Pages fica para decisão do dono, depois da pausa.
+- **F — processo:** `docs/licoes.md`, `docs/processo.md` e a skill `.claude/skills/pista-cupula/SKILL.md`, com três rodadas de revisão, a última autorizada pelo dono (PR #20). Esta entrega fecha os números e as tabelas da 10.5.
+- **V — correções visuais:** o PR #21 corrigiu a barra de zoom do quadro, o nome cortado na Agenda de hoje, o calendário em 360 px e o fuso do servidor falso, com 32 imagens regravadas; a revisão achou a tarefa de dia inteiro em UTC e a meia-noite inexistente no horário de verão. O PR #23 corrigiu o plural do zero ("0 projeto"), o nome cortado no meio da letra, o "Fim do quadro" na borda e o intervalo truncado no celular, com 42 imagens regravadas.
+- **T — telas no mesmo instante:** navegador e servidor dos projetos `telas-desktop` e `telas-360` presos em 02/12/2026 15:00 UTC, com teste que falha se algum sair do dia; o `continue-on-error` saiu e o `telas` virou obrigatório na proteção da `main`, ao lado de `verificar` e `segredos`. Antes disso, 26 execuções concluídas desde `48d9291` tiveram o `telas` verde, e o CI da `main` ficou verde em `e753ec0`; a medição local deu 69 verdes por largura (PR #22).
+- **R — revisão de fim de fase:** Opus 5.5 com `/code-review high` e GPT-6 Luna no mesmo escopo (diff da fase desde `64eea60` e auditoria completa da fase 0) acharam **17 achados distintos** — 13 do Opus, 6 da Luna e 2 em comum. Foram 7 corrigidos (6 de código no PR #25 e o texto "Já falei" no #26), 7 registrados como risco, 1 avaliado sem mudança e 2 que não eram defeito. A revisão do #25 achou que a limpeza nova da pasta de restauração podia responder sucesso sem instalar o backup; corrigido com teste (`cli-stage.test.ts`). Relatório e triagem em `docs/revisao/fase-10.5.md`; o #26 entra na `main` antes deste PR de documentação.
+- **Verificação final (03/12/2026, na árvore do #26):** **8.237 testes de unidade verdes em 598 arquivos** e **e2e completo dos 17 projetos com 629 verdes e nenhuma falha** (`mobile` em duas metades por memória), registrada no corpo do PR #26.
+- **O que fica para depois:** os riscos registrados na triagem (restauração e importação conferindo o servidor só pela porta; manifesto podendo omitir anexo; backup correndo com a limpeza de anexos; `auth-state.json` corrompido zerando a espera; verificação de layout com `overflow: hidden`; Defender no runner do CI; ausência de `docs/contratos/fase-0.md`); a publicação no Pages (decisão do dono, depois da pausa); os blocos de deslocamento sem horário na grade (PR #23); endurecer o teste do quadro, que espera a chamada a `/projects`, não a resposta (PR #25); os alertas moderados do `npm audit` só em dependências de desenvolvimento (`drizzle-kit`, `minimatch`); a ordem dos testes de `06-tags-e-areas` no `mobile`; o cartão "conectado" em 360 px com 823 px de altura (triagem da revisão, 03/12/2026); e a limpeza de comentários no código todo, pedida pelo dono, depois deste PR.
+- **Próxima fase:** **fase 11 — MCP e chat**, depois da pausa decidida pelo dono em 03/12/2026. O primeiro passo é escrever `docs/contratos/fase-11.md` no mesmo formato.
+
+## Próximos passos (fase 11: MCP e chat, depois da pausa)
 
 1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 10), `docs/contratos/fase-10.md` e os ADRs 0016, 0017 e 0018 como modelo de contrato e de documentação.
 2. Escrever `docs/contratos/fase-11.md` no mesmo formato, com a seção de integração (decisão 10) e a resposta explícita a "esta área pode morar numa cúpula compartilhada?" (ADR 0014, decisão 19): se puder, qual papel lê e escreve e o que continua pessoal; se não, por quê e em que fase muda. Os pontos de encaixe são a Início, a busca e a paleta, o sino, as notas e o agente de IA (decisão 3), com o mínimo privilégio e a confirmação humana das ações destrutivas já registrados no `SECURITY.md`.
@@ -306,6 +323,7 @@ Contrato: `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 na 
 
 - Apagar as pastas `C:\localhost` e `C:\127.0.0.1`, criadas por engano durante a auditoria de segurança da fase 0 (cópias cifradas de um backup de teste, sem dados reais).
 - Decidir se a varredura de segredos (`scripts/scan-secrets.mjs`) pode ignorar valores sem aspas que são identificadores em código (hoje cada falso positivo é marcado com `scan-secrets: allow`). O orquestrador não mexe no scanner sem autorização.
+- Decidir se a demonstração vai ao GitHub Pages, depois da pausa. O build local (`npm run build:demo -w @cupula/web`) está pronto e não foi publicado.
 
 ## Achados abertos e adiados
 
@@ -341,11 +359,10 @@ Contrato: `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 na 
 
 ## Próximas fases
 
-9 Quadro dos Sonhos · 10 Início, busca, diário e revisão (concluída) · 10.5 Qualidade, vitrine e processo · 11 MCP e chat · 12 Automações e integrações (candidata a receber a importação do Notion e do Obsidian, decidido em 01/12/2026) · 13 Módulos extras e insights · 13.5 Multiusuário e cúpulas compartilhadas · 14 Auditoria final, Tauri e documentação.
+9 Quadro dos Sonhos · 10 Início, busca, diário e revisão (concluída) · 10.5 Qualidade, vitrine e processo (concluída) · 11 MCP e chat (depois da pausa de 03/12/2026) · 12 Automações e integrações (candidata a receber a importação do Notion e do Obsidian, decidido em 01/12/2026) · 13 Módulos extras e insights · 13.5 Multiusuário e cúpulas compartilhadas · 14 Auditoria final, Tauri e documentação.
 
 ## Ideias futuras
 
-- Baselines visuais com tolerância menor nas telas de nota (a de 1% não pegou os marcadores de lista sumidos).
 - Fórmulas e relações no banco de dados do bloco, se fizer falta (hoje travado em 7 tipos e 4 visões).
 - Extrair o CSS do FullCalendar para um arquivo do app e tirar o hash do `<style>` vazio da CSP (recomendação do spike da fase 2).
 - Navegação por setas dentro da grade do calendário, se o FullCalendar permitir no futuro.
