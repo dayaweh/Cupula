@@ -14,8 +14,8 @@ Números de contexto, cada um com a fonte:
 | Período                         | 11/11/2026 a 03/12/2026                                                      | `git log`                                 |
 | Fases concluídas                | 0 a 10 e 10.5                                                                | `README.md`; `PROGRESSO.md`               |
 | ADRs                            | 18                                                                           | `README.md`                               |
-| PRs                             | 26 até o #26: 23 com merge, 3 fechados sem merge                    | `gh pr list --state all`                  |
-| PRs da 10.5                     | 24 (números #3 a #26), sendo 22 com merge e 2 fechados sem merge   | `gh pr list --state all`                  |
+| PRs                             | 26 até o #26: 23 com merge, 3 fechados sem merge                             | `gh pr list --state all`                  |
+| PRs da 10.5                     | 24 (números #3 a #26), sendo 22 com merge e 2 fechados sem merge             | `gh pr list --state all`                  |
 | Testes no fechamento da fase 10 | 5.144 em `packages` + `apps/server` e 2.873 no `apps/web`                    | `PROGRESSO.md`, fase 10                   |
 | e2e no fechamento da fase 10    | 490 passaram, 0 falharam                                                     | `PROGRESSO.md`, fase 10                   |
 | Achados de revisão documentados | 260 nas fases com contagem (0 a 5 e 7 a 10; a fase 6 não tem total)          | soma de `docs/revisao/fase-*.md`          |
