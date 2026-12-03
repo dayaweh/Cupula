@@ -2240,10 +2240,10 @@ function travelZonedInstant(day: string, time: string, timeZone: string): number
     );
     return local - instant;
   };
-  let instant = guess - offsetAt(guess);
-  instant = guess - offsetAt(instant);
-  if (offsetAt(instant) !== offsetAt(guess)) instant = guess - offsetAt(instant);
-  return instant;
+  const before = guess - offsetAt(guess - DAY_MS);
+  const after = guess - offsetAt(guess + DAY_MS);
+  const exact = [before, after].filter((instant) => instant + offsetAt(instant) === guess);
+  return exact.length === 0 ? before : Math.min(...exact);
 }
 
 function travelRangeDays(startDay: string, endDay: string): string[] {
@@ -7675,6 +7675,10 @@ export class FakeApi {
     return items;
   }
 
+  #agendaTimeZone(): string {
+    return this.settings.calendar.timeZone ?? 'America/Sao_Paulo';
+  }
+
   #eventFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
     for (const record of this.events) {
@@ -7728,26 +7732,29 @@ export class FakeApi {
 
   #taskFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
+    const timeZone = this.#agendaTimeZone();
     for (const record of this.tasks) {
       if (record.deletedAt !== null || record.status === 'cancelled') continue;
       const due = dueOf(record);
       if (due === null) continue;
-      const allDay = record.dueAt === null;
-      const start = allDay ? dayStartOf(due) : due;
-      const end = allDay
-        ? start + DAY_MS
-        : due + Math.max(1, record.estimateMinutes ?? 30) * 60_000;
+      const allDayDay = record.dueAt === null ? record.dueDate : null;
+      const start = allDayDay === null ? due : travelZonedInstant(allDayDay, '00:00', timeZone);
+      const end =
+        allDayDay === null
+          ? due + Math.max(1, record.estimateMinutes ?? 30) * 60_000
+          : travelZonedInstant(shiftDay(allDayDay, 1), '00:00', timeZone);
+      const allDay = allDayDay !== null;
       if (start >= to || end <= from) continue;
       const project = record.projectId === null ? undefined : this.#projectRecord(record.projectId);
       items.push({
         kind: 'task',
         id: record.id,
-        occurrenceAt: due,
+        occurrenceAt: start,
         title: record.title,
         start,
         end,
         allDay,
-        timeZone: 'UTC',
+        timeZone,
         palette: project?.palette ?? 'green',
         icon: 'square-check',
         sourceId: null,
@@ -7774,23 +7781,26 @@ export class FakeApi {
     const status = this.#statusRecord(record.statusId);
     if (status?.kind === 'cancelled') return [];
     const items: AgendaOccurrence[] = [];
+    const timeZone = this.#agendaTimeZone();
     const marker = (
       id: string,
       title: string,
       day: string,
       meta: { projectItem: 'deadline' | 'milestone'; milestoneId?: string },
     ): void => {
-      const start = instantOfDay(day);
-      if (start === null || start >= to || start + DAY_MS <= from) return;
+      if (instantOfDay(day) === null) return;
+      const start = travelZonedInstant(day, '00:00', timeZone);
+      const end = travelZonedInstant(shiftDay(day, 1), '00:00', timeZone);
+      if (start >= to || end <= from) return;
       items.push({
         kind: 'project',
         id,
         occurrenceAt: start,
         title,
         start,
-        end: start + DAY_MS,
+        end,
         allDay: true,
-        timeZone: 'UTC',
+        timeZone,
         palette: record.palette,
         icon: 'folder-kanban',
         sourceId: 'projects',
@@ -7816,23 +7826,28 @@ export class FakeApi {
 
   #projectTaskFeedItems(record: FakeProjectRecord, from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
+    const timeZone = this.#agendaTimeZone();
     for (const task of this.#projectTasksOf(record.id)) {
       if (task.status === 'cancelled') continue;
       const due = dueOf(task);
       if (due === null) continue;
-      const allDay = task.dueAt === null;
-      const start = allDay ? dayStartOf(due) : due;
-      const end = allDay ? start + DAY_MS : due + Math.max(1, task.estimateMinutes ?? 30) * 60_000;
+      const allDayDay = task.dueAt === null ? task.dueDate : null;
+      const start = allDayDay === null ? due : travelZonedInstant(allDayDay, '00:00', timeZone);
+      const end =
+        allDayDay === null
+          ? due + Math.max(1, task.estimateMinutes ?? 30) * 60_000
+          : travelZonedInstant(shiftDay(allDayDay, 1), '00:00', timeZone);
+      const allDay = allDayDay !== null;
       if (start >= to || end <= from) continue;
       items.push({
         kind: 'task',
         id: task.id,
-        occurrenceAt: due,
+        occurrenceAt: start,
         title: task.title,
         start,
         end,
         allDay,
-        timeZone: 'UTC',
+        timeZone,
         palette: record.palette,
         icon: 'square-check',
         sourceId: null,
@@ -8031,10 +8046,12 @@ export class FakeApi {
 
   #habitFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
-    for (let dayStart = dayStartOf(from); dayStart < to; dayStart += DAY_MS) {
-      const day = dayOf(dayStart);
-      const start = dayStart;
-      const end = dayStart + DAY_MS;
+    const timeZone = this.#agendaTimeZone();
+    const firstDay = travelZonedDay(from, timeZone);
+    const lastDay = travelZonedDay(to - 1, timeZone);
+    for (let day = firstDay; day <= lastDay; day = shiftDay(day, 1)) {
+      const start = travelZonedInstant(day, '00:00', timeZone);
+      const end = travelZonedInstant(shiftDay(day, 1), '00:00', timeZone);
       if (start >= to || end <= from) continue;
       for (const record of this.habits) {
         if (record.deletedAt !== null || !this.#habitScheduled(record, day)) continue;
@@ -8047,7 +8064,7 @@ export class FakeApi {
           start,
           end,
           allDay: true,
-          timeZone: 'UTC',
+          timeZone,
           palette: 'orange',
           icon: 'list-checks',
           sourceId: null,
@@ -8067,12 +8084,12 @@ export class FakeApi {
 
   #financeFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
-    const fromDay = dayOf(from);
-    const toDay = dayOf(Math.max(from, to - DAY_MS));
-    for (let dayStart = dayStartOf(from); dayStart < to; dayStart += DAY_MS) {
-      const day = dayOf(dayStart);
-      const start = dayStart;
-      const end = dayStart + DAY_MS;
+    const timeZone = this.#agendaTimeZone();
+    const firstDay = travelZonedDay(from, timeZone);
+    const lastDay = travelZonedDay(Math.max(from, to - 1), timeZone);
+    for (let day = firstDay; day <= lastDay; day = shiftDay(day, 1)) {
+      const start = travelZonedInstant(day, '00:00', timeZone);
+      const end = travelZonedInstant(shiftDay(day, 1), '00:00', timeZone);
       if (start >= to || end <= from) continue;
 
       for (const record of this.financeTransactions) {
@@ -8087,7 +8104,7 @@ export class FakeApi {
           start,
           end,
           allDay: true,
-          timeZone: 'UTC',
+          timeZone,
           palette: 'green',
           icon: 'wallet',
           sourceId: null,
@@ -8121,7 +8138,7 @@ export class FakeApi {
           start,
           end,
           allDay: true,
-          timeZone: 'UTC',
+          timeZone,
           palette: 'green',
           icon: 'wallet',
           sourceId: null,
@@ -8140,13 +8157,15 @@ export class FakeApi {
     for (const card of this.financeAccounts) {
       if (card.deletedAt !== null || card.kind !== 'credit_card') continue;
       for (
-        let month = fromDay.slice(0, 7);
-        month <= toDay.slice(0, 7);
+        let month = firstDay.slice(0, 7);
+        month <= lastDay.slice(0, 7);
         month = shiftMonth(month, 1)
       ) {
         const statement = this.#financeStatement(card, month);
-        const dueStart = instantOfDay(statement.dueDate);
-        if (dueStart === null || dueStart < from || dueStart >= to) continue;
+        if (instantOfDay(statement.dueDate) === null) continue;
+        const dueStart = travelZonedInstant(statement.dueDate, '00:00', timeZone);
+        const dueEnd = travelZonedInstant(shiftDay(statement.dueDate, 1), '00:00', timeZone);
+        if (dueStart >= to || dueEnd <= from) continue;
         if (statement.totalCents === 0 || statement.paidCents >= statement.totalCents) continue;
         items.push({
           kind: 'bill',
@@ -8154,9 +8173,9 @@ export class FakeApi {
           occurrenceAt: dueStart,
           title: `Fatura ${card.name}`,
           start: dueStart,
-          end: dueStart + DAY_MS,
+          end: dueEnd,
           allDay: true,
-          timeZone: 'UTC',
+          timeZone,
           palette: 'green',
           icon: 'wallet',
           sourceId: null,

@@ -122,6 +122,26 @@ describe('área livre na página do quadro', () => {
     expect(stage?.className).toContain('min-w-0');
   });
 
+  it('põe o link do mosaico e a barra de zoom fora do palco, numa linha acima dele', async () => {
+    const api = new FakeApi();
+    const { board } = seed(api);
+    renderBoard(api, `/sonhos/quadros/${board.id}`);
+
+    const link = await screen.findByRole('link', { name: 'Ver como mosaico' });
+    const fit = screen.getByRole('button', { name: 'Ajustar à tela' });
+    const region = screen
+      .getAllByRole('region', { name: 'Área livre do quadro' })
+      .find((element) => element.querySelector('[data-konva="Stage"]') !== null);
+    const canvas = region?.querySelector('[aria-hidden="true"]') as HTMLElement;
+
+    expect(canvas).not.toBeNull();
+    expect(canvas.contains(link)).toBe(false);
+    expect(canvas.contains(fit)).toBe(false);
+    expect(link.parentElement).toBe(fit.parentElement?.parentElement);
+    expect(link.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fit.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('cria o primeiro sonho já no centro do quadro, não no canto', async () => {
     const api = new FakeApi();
     const board = api.ensureMainDreamBoard();

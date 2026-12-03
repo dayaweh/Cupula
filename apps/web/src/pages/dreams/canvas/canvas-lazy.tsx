@@ -90,10 +90,10 @@ export function CanvasLazy({
   );
 
   const failed = (
-    <section aria-label={t('dreamCanvas.regionLabel')} className="grid gap-2">
+    <section aria-label={t('dreamCanvas.regionLabel')} className="grid gap-2 px-3 pt-3 pb-3">
       <a
         href="?visao=mosaico"
-        className="justify-self-start text-sm underline underline-offset-4"
+        className="inline-flex min-h-6 items-center justify-self-start rounded-sm text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         onClick={(event) => {
           event.preventDefault();
           onShowMosaic();
