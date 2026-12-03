@@ -261,8 +261,8 @@ export interface AgendaItemProps {
 }
 
 const ROW_CLASSES =
-  'flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-md border border-line bg-surface px-3 py-2 ' +
-  'text-left text-md text-ink transition-[background-color,border-color] duration-(--dur-1) ease-soft ' +
+  'flex min-h-11 w-full min-w-0 flex-wrap items-center gap-2.5 rounded-md border border-line bg-surface px-3 py-2 ' +
+  '@container text-left text-md text-ink transition-[background-color,border-color] duration-(--dur-1) ease-soft ' +
   'hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 ' +
   'focus-visible:outline-action';
 
@@ -343,7 +343,8 @@ function AgendaRow({
       <span
         className={cn(
           'min-w-0 truncate',
-          variant === 'row' && 'flex-1 font-medium',
+          variant === 'row' &&
+            'flex-1 font-medium @max-[22rem]:basis-auto @max-[22rem]:whitespace-normal @max-[22rem]:line-clamp-2',
           done && 'line-through opacity-70',
         )}
       >

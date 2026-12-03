@@ -531,8 +531,8 @@ describe('fake-api: Roda da Vida (fase 4, seção 5.3)', () => {
 });
 
 describe('fake-api: hábito no feed da agenda (fase 4, 2.8)', () => {
-  const FROM = Date.UTC(2026, 10, 13);
-  const TO = Date.UTC(2026, 10, 15);
+  const FROM = Date.UTC(2026, 10, 13, 3);
+  const TO = Date.UTC(2026, 10, 15, 3);
 
   it('entrega dia inteiro com valor, meta, unidade e cumprido', async () => {
     const api = new FakeApi().install();
@@ -2237,5 +2237,104 @@ describe('fake-api: gasto do mês da Início pelo mês da fatura (10.5)', () => 
 
     expect(body.month).toBe('2027-03');
     expect(body.spentCents).toBe(15_000);
+  });
+});
+
+describe('feed do fake no dia local do usuário (America/Sao_Paulo)', () => {
+  const SP = 'America/Sao_Paulo';
+  const DAY = '2026-11-15';
+  const FROM = Date.UTC(2026, 10, 15, 3);
+  const TO = Date.UTC(2026, 10, 16, 3);
+
+  interface FeedItem {
+    readonly title: string;
+    readonly start: number;
+    readonly end: number;
+    readonly allDay: boolean;
+    readonly timeZone: string;
+  }
+
+  async function feedOf(source: string): Promise<FeedItem[]> {
+    const response = await request('GET', `/agenda/feed?from=${FROM}&to=${TO}&sources=${source}`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: FeedItem[] };
+    return body.items;
+  }
+
+  it('traz cada hábito uma vez só, à meia-noite local', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2026, 10, 15, 15);
+    for (const title of ['Beber água', 'Ler 20 páginas', 'Caminhar no parque']) {
+      api.addHabit(title, { startDay: '2026-11-01' });
+    }
+
+    const items = await feedOf('habits');
+
+    expect(items.map((item) => item.title).sort()).toEqual([
+      'Beber água',
+      'Caminhar no parque',
+      'Ler 20 páginas',
+    ]);
+    for (const item of items) {
+      expect(item.start).toBe(FROM);
+      expect(item.end).toBe(TO);
+      expect(item.timeZone).toBe(SP);
+      expect(item.allDay).toBe(true);
+    }
+  });
+
+  it('cobra só o vencimento do dia local, à meia-noite local', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2026, 10, 15, 15);
+    const account = api.addFinanceAccount('Conta', 'checking');
+    api.addFinanceTransaction('Conta de luz', {
+      accountId: account.id,
+      amountCents: 12_000,
+      day: DAY,
+      status: 'planned',
+    });
+    api.addFinanceTransaction('Internet', {
+      accountId: account.id,
+      amountCents: 9_000,
+      day: '2026-11-16',
+      status: 'planned',
+    });
+
+    const items = await feedOf('finance');
+
+    expect(items.map((item) => item.title)).toEqual(['Conta de luz']);
+    expect(items[0]?.start).toBe(FROM);
+    expect(items[0]?.end).toBe(TO);
+    expect(items[0]?.timeZone).toBe(SP);
+  });
+
+  it('põe a tarefa de dia inteiro nos limites do dia local', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2026, 10, 15, 15);
+    api.addTask('Tarefa de hoje', { dueDate: DAY });
+    api.addTask('Tarefa de amanhã', { dueDate: '2026-11-16' });
+
+    const items = await feedOf('tasks');
+
+    expect(items.map((item) => item.title)).toEqual(['Tarefa de hoje']);
+    expect(items[0]?.start).toBe(FROM);
+    expect(items[0]?.end).toBe(TO);
+    expect(items[0]?.timeZone).toBe(SP);
+    expect(items[0]?.allDay).toBe(true);
+  });
+
+  it('põe o marco do projeto nos limites do dia local', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2026, 10, 15, 15);
+    const project = api.addProject('Reforma da varanda', { dueDay: DAY });
+    api.addProjectMilestone(project.id, 'Piso instalado', '2026-11-16');
+
+    const items = await feedOf('projects');
+
+    expect(items.map((item) => item.title)).toEqual(['Reforma da varanda']);
+    expect(items[0]?.start).toBe(FROM);
+    expect(items[0]?.end).toBe(TO);
+    expect(items[0]?.timeZone).toBe(SP);
+    expect(items[0]?.allDay).toBe(true);
   });
 });

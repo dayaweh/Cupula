@@ -239,10 +239,10 @@ export default function BoardCanvas({
       data-area="dreams"
       className="grid min-w-0 gap-2"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pt-3">
         <a
           href="?visao=mosaico"
-          className="text-sm underline underline-offset-4"
+          className="inline-flex min-h-6 items-center rounded-sm text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           onClick={(event) => {
             event.preventDefault();
             onShowMosaic();
@@ -250,10 +250,44 @@ export default function BoardCanvas({
         >
           {t('dreamCanvas.skipToMosaic')}
         </a>
+        {items.length === 0 ? null : (
+          <div className="ml-auto flex items-center gap-1 rounded-md border border-line bg-surface p-0.5 shadow-1">
+            <button
+              type="button"
+              aria-label={t('dreamCanvas.zoomOut')}
+              className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-surface-2"
+              onClick={() => {
+                controller.setZoom(zoomOut(zoom));
+              }}
+            >
+              −
+            </button>
+            <span className="min-w-12 text-center text-xs text-ink-2 tabular-nums">
+              {t('dreamCanvas.zoomValue', { percent: Math.round(zoom * 100) })}
+            </span>
+            <button
+              type="button"
+              aria-label={t('dreamCanvas.zoomIn')}
+              className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-surface-2"
+              onClick={() => {
+                controller.setZoom(zoomIn(zoom));
+              }}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="rounded-sm px-2 py-1 text-xs text-ink-2 hover:bg-surface-2"
+              onClick={fit}
+            >
+              {t('dreamCanvas.fitToScreen')}
+            </button>
+          </div>
+        )}
       </div>
 
       {items.length === 0 ? (
-        <div className="grid gap-1 rounded-lg border border-dashed border-line-strong bg-surface-2 p-6 text-center">
+        <div className="mx-3 mb-3 grid gap-1 rounded-lg border border-dashed border-line-strong bg-surface-2 p-6 text-center">
           <p className="font-display text-lg text-ink">{t('dreamCanvas.emptyTitle')}</p>
           <p className="text-sm text-ink-2">{t('dreamCanvas.emptyDescription')}</p>
         </div>
@@ -262,7 +296,7 @@ export default function BoardCanvas({
           <div
             ref={containerRef}
             aria-hidden="true"
-            className="h-[70vh] min-h-80 w-full overflow-hidden rounded-lg border border-line bg-paper motion-reduce:transition-none"
+            className="h-[70vh] min-h-80 w-full overflow-hidden rounded-t-none rounded-b-xl border border-line bg-paper motion-reduce:transition-none"
           >
             <Stage
               ref={stageRef}
@@ -334,39 +368,6 @@ export default function BoardCanvas({
                 </Layer>
               )}
             </Stage>
-          </div>
-
-          <div className="absolute top-2 right-2 flex items-center gap-1 rounded-md border border-line bg-surface p-0.5 shadow-1">
-            <button
-              type="button"
-              aria-label={t('dreamCanvas.zoomOut')}
-              className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-surface-2"
-              onClick={() => {
-                controller.setZoom(zoomOut(zoom));
-              }}
-            >
-              −
-            </button>
-            <span className="min-w-12 text-center text-xs text-ink-2 tabular-nums">
-              {t('dreamCanvas.zoomValue', { percent: Math.round(zoom * 100) })}
-            </span>
-            <button
-              type="button"
-              aria-label={t('dreamCanvas.zoomIn')}
-              className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-surface-2"
-              onClick={() => {
-                controller.setZoom(zoomIn(zoom));
-              }}
-            >
-              +
-            </button>
-            <button
-              type="button"
-              className="rounded-sm px-2 py-1 text-xs text-ink-2 hover:bg-surface-2"
-              onClick={fit}
-            >
-              {t('dreamCanvas.fitToScreen')}
-            </button>
           </div>
 
           {readOnly ? (

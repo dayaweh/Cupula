@@ -225,10 +225,16 @@ export function TodayAgenda() {
         <span className="grid size-9 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep">
           <CalendarDays aria-hidden="true" className="size-5" />
         </span>
-        <CardTitle id="inicio-agenda-titulo">{t('home.agenda.title')}</CardTitle>
-        {feed.isSuccess ? (
-          <span className="text-sm text-ink-3">{agendaSummary(items, t)}</span>
-        ) : null}
+        <div className="@container flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <CardTitle id="inicio-agenda-titulo" className="flex-none whitespace-nowrap">
+            {t('home.agenda.title')}
+          </CardTitle>
+          {feed.isSuccess ? (
+            <span className="text-sm text-ink-3 @max-[20rem]:basis-full">
+              {agendaSummary(items, t)}
+            </span>
+          ) : null}
+        </div>
       </CardHeader>
 
       {feed.isPending ? (

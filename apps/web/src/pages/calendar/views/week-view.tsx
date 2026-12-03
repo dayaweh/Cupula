@@ -421,7 +421,9 @@ export function TimeGridView({
                   className="grid min-w-0 gap-1.5 rounded-md border border-line bg-surface px-2 py-2 data-[today=true]:border-area-deep"
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <h3 className="min-w-0 flex-1 text-sm font-medium text-ink">{dayLabel}</h3>
+                    <h3 className="min-w-0 flex-1 basis-40 text-sm font-medium text-ink">
+                      {dayLabel}
+                    </h3>
                     <span className="text-2xs text-ink-3">{summary}</span>
                     {onOpenDay === undefined || mode === 'day' ? null : (
                       <Button
@@ -459,7 +461,7 @@ export function TimeGridView({
           ) : null}
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-ink-3">
-            <p className="min-w-0 flex-1">
+            <p className="min-w-0 flex-1 max-sm:basis-full">
               {drag.editable ? t('calendar.timeGrid.dragHint') : t('calendar.timeGrid.touchHint')}
             </p>
             <p id={gridHintId} className="min-w-0">
