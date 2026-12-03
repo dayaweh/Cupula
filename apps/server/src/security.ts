@@ -28,7 +28,6 @@ export const MAX_TRAVEL_RESERVATION_FILE_BODY_BYTES = MAX_FILE_BYTES + 1024 * 10
 export const MAX_DREAM_IMAGE_BODY_BYTES =
   LIMITS.dreamImageMaxBytes + LIMITS.dreamThumbMaxBytes + 1024 * 1024;
 
-/** O FullCalendar cria um `<style data-fullcalendar>` vazio e insere as regras por `insertRule`; a CSP confere o texto vazio, então o hash é o da string vazia (conferido no Chrome). */
 export const CALENDAR_STYLE_HASH = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
 
 export const CALENDAR_STYLE_HASHES = [CALENDAR_STYLE_HASH] as const;

@@ -22,7 +22,6 @@ const LOCK_EXEMPT_ROUTES = new Set([
   `POST ${API_PREFIX}/auth/logout`,
 ]);
 
-// `cupula.localhost` é contexto seguro para o navegador, que aceita e devolve o cookie `Secure` em http.
 const COOKIE_BASE = { httpOnly: true, secure: true, sameSite: 'Strict', path: '/' } as const;
 
 export function setSessionCookie(c: Context, grant: SessionGrant, now: Clock): void {

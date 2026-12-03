@@ -303,7 +303,6 @@ export const financeBudgets = sqliteTable(
     amountCents: integer('amount_cents').notNull(),
   },
   (t) => [
-    // O SQLite não trata dois `NULL` como iguais: o padrão precisa do índice próprio.
     uniqueIndex('finance_budgets_month_uq')
       .on(t.userId, t.categoryId, t.month)
       .where(sql`"month" is not null and "deleted_at" is null`),

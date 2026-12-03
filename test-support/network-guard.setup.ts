@@ -208,8 +208,6 @@ function installHttpGuard(): void {
     );
   }
 
-  // Qualquer socket TCP passa por aqui — inclusive quando a função exportada do módulo não pode
-  // ser trocada (namespace ESM somente leitura). O objeto `Socket` e seu protótipo são mutáveis.
   const socket: unknown = Reflect.get(net, 'Socket');
   if (typeof socket === 'function') {
     const prototype: unknown = Reflect.get(socket, 'prototype');

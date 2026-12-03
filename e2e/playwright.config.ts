@@ -27,7 +27,6 @@ import { instanteFixo } from './relogio-fixo.ts';
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const DATA_PREFIX = 'cupula-e2e-';
 
-// O Playwright avalia esta configuração no processo principal e em cada trabalhador.
 const inherited = process.env.CUPULA_E2E_DATA_DIR?.trim() ?? '';
 const dataDir = inherited === '' ? mkdtempSync(path.join(os.tmpdir(), DATA_PREFIX)) : inherited;
 process.env.CUPULA_E2E_DATA_DIR = dataDir;

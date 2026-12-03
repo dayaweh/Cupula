@@ -123,14 +123,10 @@ export interface FakeFailure {
   status: number;
   reason?: string;
   message?: string;
-  /** Corpo cru (usado para simular resposta gigante/hostil). Sem isso, sai JSON de erro do Google. */
   body?: string;
   headers?: Record<string, string>;
-  /** Só falha requisições deste método. */
   method?: string;
-  /** Só falha caminhos que contenham este trecho. */
   pathIncludes?: string;
-  /** Quantas requisições falham seguidas (padrão 1). */
   times?: number;
 }
 
@@ -142,17 +138,11 @@ export interface FakeAuthorizeInput {
 }
 
 export interface GoogleFakeServerOptions {
-  /** Porta fixa (e2e usa 4452); padrão 0, escolhida pelo SO. */
   port?: number;
-  /** Base do relógio injetado; padrão `FAKE_GOOGLE_DEFAULT_NOW`. */
   startAt?: number;
-  /** Quanto o relógio avança a cada mutação; padrão 1 000 ms. `0` congela. */
   tickMs?: number;
-  /** `maxResults` quando a requisição não manda; padrão 250. */
   defaultMaxResults?: number;
-  /** Validade do access token no relógio injetado; padrão 1 h. */
   accessTokenTtlMs?: number;
-  /** Validade do `code`; padrão 10 min. */
   codeTtlMs?: number;
   clientId?: string;
   clientSecret?: string;
@@ -168,7 +158,6 @@ export interface GoogleFakeServer {
   readonly revokedTokens: readonly string[];
 
   close(): Promise<void>;
-  /** Zera fixtures, falhas, log, tokens e o relógio (mantém porta e cliente OAuth). */
   reset(): void;
   clearRequests(): void;
   clearFailures(): void;
@@ -197,7 +186,6 @@ export interface GoogleFakeServer {
   advance(ms: number): void;
   now(): number;
 
-  /** Registra um par PKCE e devolve o `code` sem passar pelo navegador. */
   authorize(input: FakeAuthorizeInput): string;
   codeChallenge(codeVerifier: string): string;
 }
@@ -386,7 +374,6 @@ function base64Url(buffer: Buffer): string {
   return buffer.toString('base64url');
 }
 
-/** `BASE64URL(SHA256(verifier))` sem padding (RFC 7636, S256). */
 function pkceS256(codeVerifier: string): string {
   return base64Url(createHash('sha256').update(codeVerifier).digest());
 }

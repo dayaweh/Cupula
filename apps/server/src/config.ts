@@ -4,7 +4,6 @@ export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
 export const DEFAULT_PORT = 4317;
 export const LOOPBACK_HOST = '127.0.0.1';
-/** O navegador resolve `*.localhost` sem DNS e separa o cookie do host; cookies não se separam por porta. */
 export const CANONICAL_HOSTNAME = 'cupula.localhost';
 export const LEGACY_HOSTNAMES: readonly string[] = ['127.0.0.1', 'localhost'];
 

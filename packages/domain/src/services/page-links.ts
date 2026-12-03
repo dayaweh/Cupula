@@ -774,7 +774,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         }
         classCondition = eq(pages.cupolaId, cupolaId);
       }
-      // `instr` compara o título normalizado sem curinga: `%` e `_` digitados são texto.
       const rows = db
         .select({ id: pages.id, title: pages.title, icon: pages.icon })
         .from(pages)

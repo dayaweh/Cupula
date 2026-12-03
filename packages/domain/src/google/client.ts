@@ -14,7 +14,6 @@ const MAX_INSTANCE_PAGE_SIZE = 2_500;
 const DEFAULT_INSTANCE_PAGE_SIZE = 250;
 const GOOGLE_ERROR_REASON = /^[A-Za-z0-9_.-]{1,64}$/u;
 const PRINTABLE_ETAG = /^[\x20-\x7e]{1,128}$/u;
-/** Sem `fields`, o Google devolve o recurso inteiro e a página passa do teto de 1 MiB do cliente. */
 export const EVENT_LIST_FIELDS =
   'items(id,etag,updated,status,eventType,summary,description,location,hangoutLink,start,end,recurrence,recurringEventId,originalStartTime,reminders,iCalUID,extendedProperties),nextPageToken,nextSyncToken';
 
@@ -85,7 +84,6 @@ export interface RemoteEventPage {
   readonly nextSyncToken: string | null;
 }
 
-/** `PATCH` mescla: `description`/`location` nulos limpam o campo; campos não modelados não aparecem. */
 export interface RemoteEventBody {
   readonly summary: string;
   readonly description: string | null;
@@ -104,7 +102,6 @@ export interface ListEventsInput {
   readonly accessToken: string;
   readonly syncToken?: string | null | undefined;
   readonly pageToken?: string | null | undefined;
-  /** Adoção por `iCalUID` (2.5); nunca junto de `syncToken`. */
   readonly iCalUid?: string | null | undefined;
   readonly maxResults?: number | undefined;
   readonly signal?: AbortSignal | undefined;
@@ -185,7 +182,6 @@ interface JsonRequest {
   readonly signal?: AbortSignal | undefined;
   readonly attempt?: number | undefined;
   readonly maxBytes?: number | undefined;
-  /** `410` de item (`events.get/patch/delete`, `instances`) é "não existe mais"; só em `events.list` fala do `syncToken`. */
   readonly goneMeansDeleted?: boolean | undefined;
 }
 
@@ -613,7 +609,6 @@ export function createGoogleCalendarClient(
       if (syncToken !== null && iCalUid !== null) {
         throw new ValidationError('Sincronização incremental não aceita busca por iCalUID.');
       }
-      // Conjunto congelado (2.5): o Google exige os mesmos parâmetros em todas as chamadas.
       url.searchParams.set('fields', EVENT_LIST_FIELDS);
       url.searchParams.set('showDeleted', 'true');
       url.searchParams.set('singleEvents', 'false');

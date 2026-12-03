@@ -31,7 +31,6 @@ const STATUS_LABELS: Readonly<Record<FinanceStatus, string>> = {
 
 const DANGEROUS_FIRST = new Set(['=', '+', '-', '@', '\t', '\r']);
 
-/** O Excel só reconhece número sem `R$`: sinal, milhar com ponto e decimal com vírgula. */
 export function formatExportCents(cents: number): string {
   if (!Number.isSafeInteger(cents)) {
     throw new ValidationError('Valor em centavos inválido.');

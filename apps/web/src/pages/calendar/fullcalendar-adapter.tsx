@@ -69,9 +69,6 @@ export function firstDayOf(weekStartsOn: number): number {
     : 0;
 }
 
-/**
- * O FullCalendar mede o pai: com `height: '100%'` a grade fica com 0 px; `auto` deixa crescer.
- */
 export const CALENDAR_GRID_HEIGHT: NonNullable<CalendarOptions['height']> = 'auto';
 
 export interface OccurrenceRef {

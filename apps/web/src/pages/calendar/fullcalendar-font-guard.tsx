@@ -1,8 +1,3 @@
-/*
- * O FullCalendar injeta o CSS no import dos pacotes, e o `@font-face` em `data:` viola
- * `font-src 'self'`; este módulo é importado antes dele para filtrar a regra na inserção.
- */
-
 export function isIconFontRule(rule: string): boolean {
   return /^@font-face\b[\s\S]*\b(?:fcicons|data:)/iu.test(rule);
 }

@@ -65,10 +65,6 @@ function ruleParts(rrule: string): RruleParts {
   return parsed.parts;
 }
 
-/**
- * O `rrule` pula o dia inexistente (`BYMONTHDAY=30` em fevereiro); o contrato manda cair no
- * último dia do mês, por isso o token `-1` acompanha os dias pedidos.
- */
 function normalizeRule(parts: RruleParts, rrule: string, startDay: string): NormalizedRule {
   const monthly = parts.freq === 'MONTHLY';
   const yearly = parts.freq === 'YEARLY';
@@ -78,7 +74,6 @@ function normalizeRule(parts: RruleParts, rrule: string, startDay: string): Norm
   const segments = rrule.split(';');
   const hasMonthDay = segments.some((segment) => segment.startsWith(BYMONTHDAY_PREFIX));
   const hasMonth = segments.some((segment) => segment.startsWith(BYMONTH_PREFIX));
-  // Sem `BYMONTHDAY`, o `rrule` usa o dia do início; o mensal no dia 31 vira último dia.
   const requested = hasMonthDay ? [...parts.byMonthDay] : [dayOfMonth(startDay)];
   const days = requested.filter((day) => day > 0);
   const fromEnd = requested.filter((day) => day < 0);
@@ -91,8 +86,6 @@ function normalizeRule(parts: RruleParts, rrule: string, startDay: string): Norm
   );
   const normalized = segments.filter((segment) => !segment.startsWith(BYMONTHDAY_PREFIX));
   normalized.push(`${BYMONTHDAY_PREFIX}${withLastDay.join(',')}`);
-  // `BYMONTHDAY` sem `BYMONTH` no anual faz o `rrule` expandir em todos os meses: o mês
-  // implícito do início precisa virar explícito quando o dia é derivado dele.
   if (yearly && !hasMonthDay && !hasMonth) {
     normalized.push(`${BYMONTH_PREFIX}${monthOfDay(startDay).slice(5)}`);
   }

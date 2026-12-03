@@ -17,7 +17,6 @@ async function main(): Promise<number> {
     fail('Uso: npm run restore -- <pasta-do-backup>');
     return 2;
   }
-  // Relativo a onde o comando foi chamado (o npm troca a pasta atual para a raiz).
   const backupDir = path.resolve(process.env.INIT_CWD ?? process.cwd(), backupArg);
   if (!existsSync(path.join(backupDir, 'manifest.json'))) {
     fail('Essa pasta não tem manifest.json. Aponte para a pasta de um backup da Cúpula.');

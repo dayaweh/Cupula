@@ -214,7 +214,6 @@ function defineFlows(viewport: Viewport): void {
       });
       const habitId = await habitIdByTitle(page, title);
 
-      // Em pt-BR o CLDR trata zero como singular ("0 dia").
       await page.goto(`/metas/habitos/${habitId}`);
       await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible();
       await expect(page.getByText('Sequência atual').locator('..')).toContainText('0 dia');
@@ -495,7 +494,6 @@ function defineFlows(viewport: Viewport): void {
           : page.locator('aside');
       const source = sidebar.getByRole('checkbox', { name: /^Hábitos/ });
       await expect(source).not.toBeChecked();
-      // O `check()` do Playwright falha se o estado não vira no clique; esta caixa espera o `PATCH /settings`.
       await source.click();
       await expect(source).toBeChecked();
       if (viewport === 'mobile') {

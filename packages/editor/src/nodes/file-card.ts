@@ -36,7 +36,6 @@ export function createFileCard(document: Document, options: FileCardOptions): HT
   link.href = fileContentUrl(options.fileId);
   link.setAttribute('download', '');
   link.setAttribute('rel', 'noopener');
-  // `<bdi>` isola o nome: uma marca de direção (U+202E) não inverte o trecho seguinte.
   const isolated = document.createElement('bdi');
   isolated.textContent = name;
   link.append(isolated);

@@ -131,7 +131,6 @@ export const ALL_EDITOR_SHORTCUTS: readonly ToolbarShortcut[] = Object.freeze([
   ...EDITOR_SHORTCUTS.filter((shortcut) => !TOOLBAR_SHORTCUT_KEYS.has(shortcut.keys)),
 ]);
 
-/** `AltGr` chega como `Ctrl+Alt` no Windows e não deve abrir o link. */
 export function isLinkShortcut(event: ShortcutEventLike): boolean {
   const modifier = event.ctrlKey || event.metaKey;
   return modifier && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k';

@@ -3,11 +3,6 @@ import { t } from '@cupula/i18n';
 import type { PdfPreviewContext, PdfPreviewRenderer } from './file-block.ts';
 import { fileContentUrl, isPdfMime } from './file-info.ts';
 
-/**
- * O visualizador nativo de PDF do Chrome não abre sob `sandbox` (qualquer valor cai em
- * `chrome-error`); a defesa vem dos cabeçalhos de `GET /api/v1/files/:id`.
- */
-
 const PDF_FILE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const PDF_FILE_ID_LENGTH = 36;
