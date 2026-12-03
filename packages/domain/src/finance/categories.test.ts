@@ -106,3 +106,101 @@ describe('categorias: rollUpCategories', () => {
     expect(rolled[0]?.categoryId).toBe('transport');
   });
 });
+
+describe('categorias: somas e ordem nas bordas', () => {
+  it('acumula totais repetidos da mesma categoria e da mesma filha', () => {
+    const sums = parentTotals(categories, [
+      { categoryId: 'market', totalCents: 1_000 },
+      { categoryId: 'market', totalCents: 2_000 },
+      { categoryId: 'food', totalCents: 500 },
+    ]);
+    expect(sums.get('food')).toBe(3_500);
+  });
+
+  it('filha de filha sobe apenas um nível', () => {
+    const three: readonly CategoryNode[] = [
+      { categoryId: 'food', name: 'Alimentação', parentId: null },
+      { categoryId: 'market', name: 'Mercado', parentId: 'food' },
+      { categoryId: 'organic', name: 'Orgânicos', parentId: 'market' },
+    ];
+    expect(parentTotals(three, [{ categoryId: 'organic', totalCents: 700 }]).get('market')).toBe(
+      700,
+    );
+    expect(rollUpCategories(three, [{ categoryId: 'organic', totalCents: 700 }])).toEqual([
+      {
+        categoryId: 'market',
+        name: 'Mercado',
+        totalCents: 700,
+        children: [{ categoryId: 'organic', name: 'Orgânicos', totalCents: 700 }],
+      },
+    ]);
+  });
+
+  it('mensagens de erro de categoria são as que o usuário lê', () => {
+    expect(() => parentTotals([{ categoryId: '', name: 'Vazia', parentId: null }], [])).toThrow(
+      'Categoria sem identificador.',
+    );
+    expect(() =>
+      parentTotals(
+        [
+          { categoryId: 'food', name: 'Alimentação', parentId: null },
+          { categoryId: 'food', name: 'Outra', parentId: null },
+        ],
+        [],
+      ),
+    ).toThrow('Categoria repetida na lista.');
+    expect(() =>
+      parentTotals([{ categoryId: 'orphan', name: 'Órfã', parentId: 'missing' }], []),
+    ).toThrow('Subcategoria sem a categoria mãe.');
+    expect(() => parentTotals(categories, [{ categoryId: 'food', totalCents: 2 ** 53 }])).toThrow(
+      'Total de categoria inválido.',
+    );
+    expect(() => parentTotals(categories, [{ categoryId: 'ghost', totalCents: 1 }])).toThrow(
+      'Total de categoria desconhecida.',
+    );
+    expect(() =>
+      rollUpCategories(categories, [{ categoryId: 'food', totalCents: Number.NaN }]),
+    ).toThrow('Total de categoria inválido.');
+  });
+
+  it('ordena por valor decrescente e desempata pelo nome', () => {
+    const rolled = rollUpCategories(categories, [
+      { categoryId: 'food', totalCents: 1_000 },
+      { categoryId: 'transport', totalCents: 3_000 },
+    ]);
+    expect(rolled.map((item) => item.categoryId)).toEqual(['transport', 'food']);
+  });
+
+  it('mesmo nome e mesmo valor desempata pelo identificador', () => {
+    const sameName: readonly CategoryNode[] = [
+      { categoryId: 'food', name: 'Alimentação', parentId: null },
+      { categoryId: 'transport', name: 'Alimentação', parentId: null },
+      { categoryId: 'health', name: 'Saúde', parentId: null },
+    ];
+    expect(
+      rollUpCategories(sameName, [
+        { categoryId: 'transport', totalCents: 1_000 },
+        { categoryId: 'health', totalCents: 1_000 },
+        { categoryId: 'food', totalCents: 1_000 },
+      ]).map((item) => item.categoryId),
+    ).toEqual(['food', 'transport', 'health']);
+  });
+
+  it('filha zerada some da lista de filhas', () => {
+    const rolled = rollUpCategories(categories, [
+      { categoryId: 'food', totalCents: 5_000 },
+      { categoryId: 'market', totalCents: 0 },
+    ]);
+    expect(rolled).toEqual([
+      { categoryId: 'food', name: 'Alimentação', totalCents: 5_000, children: [] },
+    ]);
+  });
+
+  it('filhas são ordenadas por valor e depois por nome', () => {
+    const rolled = rollUpCategories(categories, [
+      { categoryId: 'market', totalCents: 100 },
+      { categoryId: 'restaurant', totalCents: 300 },
+    ]);
+    expect(rolled[0]?.children.map((child) => child.categoryId)).toEqual(['restaurant', 'market']);
+  });
+});

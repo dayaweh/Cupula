@@ -595,3 +595,368 @@ describe('divisão de série: splitRule (2.10)', () => {
     }
   });
 });
+
+describe('fase de séries antigas', () => {
+  it('série diária de três em três dias desde 1970 mantém a fase', () => {
+    const series = timedSeries('FREQ=DAILY;INTERVAL=3', '1970-01-01', '09:00');
+    expect(starts(expandSeries(series, rangeFrom('2026-11-01', 9), LIMITS))).toEqual([
+      Date.UTC(2026, 10, 3, 12),
+      Date.UTC(2026, 10, 6, 12),
+      Date.UTC(2026, 10, 9, 12),
+    ]);
+  });
+
+  it('série semanal de três em três semanas desde 1970 mantém a fase', () => {
+    const series = timedSeries('FREQ=WEEKLY;INTERVAL=3', '1970-01-05', '09:00');
+    expect(starts(expandSeries(series, rangeFrom('2026-11-02', 15), LIMITS))).toEqual([
+      Date.UTC(2026, 10, 16, 12),
+    ]);
+  });
+
+  it('série mensal antiga no dia 31 só cai nos meses de 31 dias', () => {
+    const series = timedSeries('FREQ=MONTHLY;BYMONTHDAY=31', '1970-01-31', '09:00');
+    const occurrences = expandSeries(
+      series,
+      {
+        from: zonedDateTimeToInstant('2026-01-01', '00:00', SAO_PAULO),
+        to: zonedDateTimeToInstant('2027-01-01', '00:00', SAO_PAULO),
+      },
+      LIMITS,
+    );
+    expect(starts(occurrences)).toEqual([
+      Date.UTC(2026, 0, 31, 12),
+      Date.UTC(2026, 2, 31, 12),
+      Date.UTC(2026, 4, 31, 12),
+      Date.UTC(2026, 6, 31, 12),
+      Date.UTC(2026, 7, 31, 12),
+      Date.UTC(2026, 9, 31, 12),
+      Date.UTC(2026, 11, 31, 12),
+    ]);
+  });
+
+  it('série anual de 29 de fevereiro desde 1972 só cai no ano bissexto', () => {
+    const series = timedSeries('FREQ=YEARLY', '1972-02-29', '09:00');
+    const occurrences = expandSeries(
+      series,
+      {
+        from: zonedDateTimeToInstant('2026-01-01', '00:00', SAO_PAULO),
+        to: zonedDateTimeToInstant('2029-01-01', '00:00', SAO_PAULO),
+      },
+      LIMITS,
+    );
+    expect(starts(occurrences)).toEqual([Date.UTC(2028, 1, 29, 12)]);
+  });
+});
+
+describe('bordas da expansão', () => {
+  it('UNTIL igual ao início da série mantém a primeira ocorrência', () => {
+    const series = timedSeries('FREQ=DAILY;UNTIL=20261115T120000Z');
+    expect(starts(expandSeries(series, rangeFrom('2026-11-15', 2), LIMITS))).toEqual([
+      Date.UTC(2026, 10, 15, 12),
+    ]);
+    expect(nextAfter(series, Date.UTC(2026, 10, 15, 12), LIMITS)).toBeNull();
+  });
+
+  it('evento único cancelado some da agenda', () => {
+    const base = timedSeries(null);
+    const cancelled: SeriesInput = {
+      ...base,
+      exceptions: [{ recurrenceAt: base.startAt, kind: 'cancelled' }],
+    };
+    expect(expandSeries(cancelled, rangeFrom('2026-11-15', 1), LIMITS)).toEqual([]);
+  });
+
+  it('evento único com override aparece no dia novo', () => {
+    const base = timedSeries(null);
+    const moved: SeriesInput = {
+      ...base,
+      exceptions: [
+        {
+          recurrenceAt: base.startAt,
+          kind: 'override',
+          startAt: Date.UTC(2026, 10, 17, 12),
+          endAt: Date.UTC(2026, 10, 17, 13),
+        },
+      ],
+    };
+    expect(starts(expandSeries(moved, rangeFrom('2026-11-17', 1), LIMITS))).toEqual([
+      Date.UTC(2026, 10, 17, 12),
+    ]);
+    expect(expandSeries(moved, rangeFrom('2026-11-20', 1), LIMITS)).toEqual([]);
+  });
+
+  it('evento que termina no início da janela fica fora', () => {
+    const base = timedSeries(null);
+    expect(expandSeries(base, { from: base.endAt, to: base.endAt + DAY }, LIMITS)).toEqual([]);
+    expect(expandSeries(base, { from: base.startAt - DAY, to: base.startAt }, LIMITS)).toEqual([]);
+    expect(expandSeries(base, { from: base.startAt, to: base.endAt }, LIMITS)).toHaveLength(1);
+  });
+
+  it('janela vazia com início igual ao fim é válida e devolve nada', () => {
+    expect(expandSeries(timedSeries('FREQ=DAILY'), { from: NOW, to: NOW }, LIMITS)).toEqual([]);
+  });
+
+  it('dia inteiro de um dia termina no começo do dia seguinte', () => {
+    const series = allDaySeries('FREQ=DAILY;COUNT=2', '2026-11-15', '2026-11-15');
+    const occurrences = expandSeries(series, rangeFrom('2026-11-15', 3), LIMITS);
+    expect(starts(occurrences)).toEqual([Date.UTC(2026, 10, 15, 3), Date.UTC(2026, 10, 16, 3)]);
+    expect(occurrences.map((occurrence) => occurrence.endAt)).toEqual([
+      Date.UTC(2026, 10, 16, 3),
+      Date.UTC(2026, 10, 17, 3),
+    ]);
+  });
+
+  it('teto de zero iterações não devolve ocorrência', () => {
+    const limits: RecurrenceLimits = { ...LIMITS, maxIterations: 0 };
+    expect(
+      expandSeries(timedSeries('FREQ=DAILY;COUNT=3'), rangeFrom('2026-11-15', 5), limits),
+    ).toEqual([]);
+    expect(nextAfter(timedSeries('FREQ=DAILY;COUNT=3'), NOW, limits)).toBeNull();
+  });
+});
+
+describe('bordas das exceções', () => {
+  it('override sem fim herda a duração da série', () => {
+    const series = timedSeries('FREQ=DAILY;COUNT=2', '2026-11-15', '09:00', SAO_PAULO, [
+      {
+        recurrenceAt: Date.UTC(2026, 10, 16, 12),
+        kind: 'override',
+        startAt: Date.UTC(2026, 10, 16, 15),
+      },
+    ]);
+    const moved = expandSeries(series, rangeFrom('2026-11-16', 1), LIMITS)[0];
+    expect(moved?.startAt).toBe(Date.UTC(2026, 10, 16, 15));
+    expect(moved?.endAt).toBe(Date.UTC(2026, 10, 16, 16));
+  });
+
+  it('override de dia inteiro sem fim termina no dia seguinte', () => {
+    const series = allDaySeries('FREQ=DAILY;COUNT=2', '2026-11-15', '2026-11-15');
+    const withOverride: SeriesInput = {
+      ...series,
+      exceptions: [
+        {
+          recurrenceAt: Date.UTC(2026, 10, 16, 3),
+          kind: 'override',
+          startAt: Date.UTC(2026, 10, 16, 3),
+          allDay: true,
+        },
+      ],
+    };
+    const moved = expandSeries(withOverride, rangeFrom('2026-11-16', 1), LIMITS)[0];
+    expect(moved?.endAt).toBe(Date.UTC(2026, 10, 17, 3));
+  });
+
+  it('override de dia inteiro em série com horário muda o tipo da ocorrência', () => {
+    const series = timedSeries('FREQ=DAILY;COUNT=2', '2026-11-15', '09:00', SAO_PAULO, [
+      {
+        recurrenceAt: Date.UTC(2026, 10, 16, 12),
+        kind: 'override',
+        startAt: Date.UTC(2026, 10, 16, 3),
+        endAt: Date.UTC(2026, 10, 17, 3),
+        allDay: true,
+      },
+    ]);
+    const second = expandSeries(series, rangeFrom('2026-11-16', 1), LIMITS)[0];
+    expect(second?.allDay).toBe(true);
+    expect(second?.endAt).toBe(Date.UTC(2026, 10, 17, 3));
+  });
+
+  it('ordena pelo início real da ocorrência movida', () => {
+    const series = timedSeries('FREQ=DAILY;COUNT=2', '2026-11-15', '09:00', SAO_PAULO, [
+      {
+        recurrenceAt: Date.UTC(2026, 10, 15, 12),
+        kind: 'override',
+        startAt: Date.UTC(2026, 10, 18, 12),
+        endAt: Date.UTC(2026, 10, 18, 13),
+      },
+    ]);
+    expect(starts(expandSeries(series, rangeFrom('2026-11-15', 5), LIMITS))).toEqual([
+      Date.UTC(2026, 10, 16, 12),
+      Date.UTC(2026, 10, 18, 12),
+    ]);
+  });
+
+  it('empate de início desempata pela ocorrência de origem', () => {
+    const at25 = Date.UTC(2026, 10, 25, 12);
+    const series = timedSeries('FREQ=DAILY;COUNT=1', '2026-11-15', '09:00', SAO_PAULO, [
+      {
+        recurrenceAt: Date.UTC(2026, 10, 20, 12),
+        kind: 'override',
+        startAt: at25,
+        endAt: at25 + HOUR,
+      },
+      {
+        recurrenceAt: Date.UTC(2026, 10, 19, 12),
+        kind: 'override',
+        startAt: at25,
+        endAt: at25 + HOUR,
+      },
+    ]);
+    expect(
+      expandSeries(series, rangeFrom('2026-11-25', 1), LIMITS).map(
+        (occurrence) => occurrence.recurrenceAt,
+      ),
+    ).toEqual([Date.UTC(2026, 10, 19, 12), Date.UTC(2026, 10, 20, 12)]);
+  });
+
+  it('cancelada fora da regra e override sem início não viram ocorrência', () => {
+    const series = timedSeries('FREQ=DAILY;COUNT=1', '2026-11-15', '09:00', SAO_PAULO, [
+      {
+        recurrenceAt: Date.UTC(2026, 10, 20, 12),
+        kind: 'cancelled',
+        startAt: Date.UTC(2026, 10, 21, 12),
+      },
+      { recurrenceAt: Date.UTC(2026, 10, 22, 12), kind: 'override' },
+    ]);
+    expect(expandSeries(series, rangeFrom('2026-11-20', 5), LIMITS)).toEqual([]);
+  });
+
+  it('override também respeita o teto de ocorrências', () => {
+    const limits: RecurrenceLimits = { ...LIMITS, maxOccurrences: 1 };
+    const series = timedSeries('FREQ=DAILY;COUNT=2', '2026-11-15', '09:00', SAO_PAULO, [
+      {
+        recurrenceAt: Date.UTC(2026, 10, 16, 12),
+        kind: 'override',
+        startAt: Date.UTC(2026, 10, 15, 13),
+        endAt: Date.UTC(2026, 10, 15, 14),
+      },
+    ]);
+    expect(expandSeries(series, rangeFrom('2026-11-15', 1), limits)).toHaveLength(1);
+  });
+});
+
+describe('bordas da próxima ocorrência', () => {
+  it('pula a ocorrência cancelada', () => {
+    const series = timedSeries('FREQ=DAILY;COUNT=3', '2026-11-15', '09:00', SAO_PAULO, [
+      { recurrenceAt: Date.UTC(2026, 10, 16, 12), kind: 'cancelled' },
+    ]);
+    expect(nextAfter(series, series.startAt, LIMITS)?.startAt).toBe(Date.UTC(2026, 10, 17, 12));
+  });
+
+  it('não devolve a ocorrência que começa no próprio instante consultado', () => {
+    const series = timedSeries('FREQ=DAILY;COUNT=3');
+    expect(nextAfter(series, Date.UTC(2026, 10, 16, 12), LIMITS)?.startAt).toBe(
+      Date.UTC(2026, 10, 17, 12),
+    );
+  });
+
+  it('teto de iterações limita a busca da próxima', () => {
+    const series = timedSeries('FREQ=DAILY;COUNT=3', '2026-11-15', '09:00', SAO_PAULO, [
+      { recurrenceAt: Date.UTC(2026, 10, 16, 12), kind: 'cancelled' },
+    ]);
+    expect(nextAfter(series, series.startAt + 1, { ...LIMITS, maxIterations: 1 })).toBeNull();
+    expect(nextAfter(series, series.startAt + 1, { ...LIMITS, maxIterations: 2 })?.startAt).toBe(
+      Date.UTC(2026, 10, 17, 12),
+    );
+  });
+
+  it('evento único de dia inteiro termina quando começa', () => {
+    const series = allDaySeries(null, '2026-11-15');
+    const before = nextAfter(series, series.startAt - 1, LIMITS);
+    expect(before?.startAt).toBe(Date.UTC(2026, 10, 15, 3));
+    expect(before?.allDay).toBe(true);
+    expect(nextAfter(series, series.startAt, LIMITS)).toBeNull();
+  });
+
+  it('devolve a ocorrência que cai exatamente no UNTIL', () => {
+    const single = timedSeries('FREQ=DAILY;UNTIL=20261115T120000Z');
+    expect(nextAfter(single, Date.UTC(2026, 10, 14, 12), LIMITS)?.startAt).toBe(
+      Date.UTC(2026, 10, 15, 12),
+    );
+    expect(nextAfter(single, Date.UTC(2026, 10, 15, 11), LIMITS)?.startAt).toBe(
+      Date.UTC(2026, 10, 15, 12),
+    );
+
+    const twice = timedSeries('FREQ=DAILY;UNTIL=20261116T120000Z');
+    expect(nextAfter(twice, twice.startAt, LIMITS)?.startAt).toBe(Date.UTC(2026, 10, 16, 12));
+    expect(nextAfter(twice, twice.startAt + HOUR, LIMITS)?.startAt).toBe(
+      Date.UTC(2026, 10, 16, 12),
+    );
+  });
+
+  it('cursor na própria última ocorrência continua sem próxima', () => {
+    const series = timedSeries('FREQ=DAILY;UNTIL=20261116T120000Z');
+    expect(nextAfter(series, Date.UTC(2026, 10, 16, 12), LIMITS)).toBeNull();
+  });
+
+  it('última ocorrência de dia inteiro no UNTIL é devolvida', () => {
+    const series = allDaySeries('FREQ=DAILY;UNTIL=20261116T030000Z', '2026-11-15');
+    const next = nextAfter(series, series.startAt, LIMITS);
+    expect(next?.startAt).toBe(Date.UTC(2026, 10, 16, 3));
+    expect(next?.allDay).toBe(true);
+  });
+
+  it('última ocorrência cancelada não deixa próxima', () => {
+    const series = timedSeries(
+      'FREQ=DAILY;UNTIL=20261117T120000Z',
+      '2026-11-15',
+      '09:00',
+      SAO_PAULO,
+      [{ recurrenceAt: Date.UTC(2026, 10, 17, 12), kind: 'cancelled' }],
+    );
+    expect(nextAfter(series, Date.UTC(2026, 10, 16, 12), LIMITS)).toBeNull();
+  });
+
+  it('última ocorrência movida por exceção aparece no dia novo', () => {
+    const series = timedSeries(
+      'FREQ=DAILY;UNTIL=20261117T120000Z',
+      '2026-11-15',
+      '09:00',
+      SAO_PAULO,
+      [
+        {
+          recurrenceAt: Date.UTC(2026, 10, 17, 12),
+          kind: 'override',
+          startAt: Date.UTC(2026, 10, 18, 12),
+          endAt: Date.UTC(2026, 10, 18, 13),
+        },
+      ],
+    );
+    const next = nextAfter(series, Date.UTC(2026, 10, 16, 12), LIMITS);
+    expect(next?.startAt).toBe(Date.UTC(2026, 10, 18, 12));
+    expect(next?.recurrenceAt).toBe(Date.UTC(2026, 10, 17, 12));
+  });
+});
+
+describe('regras raras e impossíveis', () => {
+  it('quinto dia útil nomeado continua valendo', () => {
+    const series = timedSeries('FREQ=MONTHLY;BYDAY=5MO', '2026-01-05', '09:00');
+    const occurrences = expandSeries(
+      series,
+      {
+        from: zonedDateTimeToInstant('2026-01-01', '00:00', SAO_PAULO),
+        to: zonedDateTimeToInstant('2027-01-01', '00:00', SAO_PAULO),
+      },
+      LIMITS,
+    );
+    expect(starts(occurrences)).toEqual([
+      Date.UTC(2026, 2, 30, 12),
+      Date.UTC(2026, 5, 29, 12),
+      Date.UTC(2026, 7, 31, 12),
+      Date.UTC(2026, 10, 30, 12),
+    ]);
+  });
+
+  it('posição inválida junto de uma válida não descarta a regra', () => {
+    const series = timedSeries('FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1,30', '2026-01-05', '09:00');
+    const occurrences = expandSeries(series, rangeFrom('2026-01-01', 120), LIMITS);
+    expect(starts(occurrences)).toEqual([
+      Date.UTC(2026, 0, 5, 12),
+      Date.UTC(2026, 1, 2, 12),
+      Date.UTC(2026, 2, 2, 12),
+      Date.UTC(2026, 3, 6, 12),
+    ]);
+  });
+
+  it('dia 31 em fevereiro é impossível e não varre o calendário', () => {
+    const series = timedSeries('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=31', '2026-01-05', '09:00');
+    const spy = spyOnRuleWalking();
+    try {
+      expect(expandSeries(series, rangeFrom('2026-01-01', 366), LIMITS)).toEqual([]);
+      expect(nextAfter(series, NOW, LIMITS)).toBeNull();
+      expect(spy.walked()).toBe(0);
+    } finally {
+      spy.restore();
+    }
+  });
+});
