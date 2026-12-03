@@ -610,7 +610,6 @@ async function purgePages(
       )
       .run();
 
-    // O SQLite confere as chaves estrangeiras no fim da instrução; por isso as linhas de `pages` saem juntas.
     db.delete(pages)
       .where(and(eq(pages.userId, userId), inArray(pages.id, uniqueIds)))
       .run();

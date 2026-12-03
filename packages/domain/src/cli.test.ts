@@ -21,7 +21,6 @@ function listRecursive(dir: string): string[] {
 async function corruptDatabase(backupDir: string): Promise<void> {
   const dbPath = path.join(backupDir, 'cupula.db');
   const bytes = readFileSync(dbPath);
-  // Mantém o sal do SQLCipher (16 primeiros bytes) e destrói a primeira página cifrada.
   bytes.fill(0xff, 16, Math.min(bytes.length, 4096));
   writeFileSync(dbPath, bytes);
 

@@ -10,10 +10,6 @@ export class BackupDestinationExistsError extends Error {
   }
 }
 
-/**
- * `sqlite.backup()` abre o destino sem chave, e o SQLite3MC recusa copiar de banco cifrado
- * para destino em claro; `VACUUM INTO` copia numa transação só e grava o destino cifrado.
- */
 export function backupDatabase(handle: DatabaseHandle, destPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const tempPath = `${destPath}.${randomBytes(8).toString('hex')}.tmp`;

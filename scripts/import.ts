@@ -17,7 +17,6 @@ async function main(): Promise<number> {
     fail('Uso: npm run import -- <pasta-da-exportacao>');
     return 2;
   }
-  // Relativo a onde o comando foi chamado (o npm troca a pasta atual para a raiz).
   const exportDir = path.resolve(process.env.INIT_CWD ?? process.cwd(), exportArg);
   if (!existsSync(path.join(exportDir, 'data.json'))) {
     fail('Essa pasta não tem data.json. Aponte para a pasta de uma exportação da Cúpula.');

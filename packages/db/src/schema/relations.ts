@@ -32,7 +32,6 @@ export const tags = sqliteTable(
   {
     ...baseColumns(),
     name: text('name').notNull(),
-    // O `lower()` do SQLite só converte ASCII: "Ação" e "AÇÃO" não colidiriam num índice com ele.
     nameKey: text('name_key').notNull(),
     color: text('color'),
   },

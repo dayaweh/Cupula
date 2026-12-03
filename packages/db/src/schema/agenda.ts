@@ -126,7 +126,6 @@ export const eventExceptions = sqliteTable(
     googleEventId: text('google_event_id'),
     googleEtag: text('google_etag'),
     googleSyncHash: text('google_sync_hash'),
-    // Sem `CHECK` de propósito: acrescentar constraint no SQLite exigiria reconstruir a tabela.
     origin: text('origin', { enum: AGENDA_ORIGINS }).notNull().default('local'),
   },
   (t) => [

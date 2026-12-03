@@ -14,7 +14,6 @@ import {
 } from './calendar-time.ts';
 import { ValidationError } from './errors.ts';
 
-// `rrule` é bundle CJS/UMD sem exports nomeados para o Node: o import padrão recebe o `module.exports`.
 const { RRule, Weekday } = rrule;
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -196,7 +195,6 @@ function ruleFromParts(
 function canonicalText(parts: RuleParts): string {
   const text = ruleFromParts(parts, null, parts.until).toString();
   const withoutPrefix = text.startsWith(RULE_PREFIX) ? text.slice(RULE_PREFIX.length) : text;
-  // `rrule` escreve ordinal positivo como `+1FR`; o alfabeto de 6.1 não tem `+`.
   return withoutPrefix.replaceAll('+', '');
 }
 
@@ -204,7 +202,6 @@ export function parseAndCanonicalize(input: string, limits: RecurrenceLimits): s
   return canonicalText(parseRule(input, limits, true));
 }
 
-/** Sem deslocar `dtstart`, o `rrule` varre desde 1970 e gasta ~100 ms por série; só vale sem `COUNT`. */
 function fastForwardWallStart(parts: RuleParts, startWall: number, targetWall: number): number {
   if (targetWall <= startWall || parts.count !== null) {
     return startWall;
@@ -272,7 +269,6 @@ function maxCandidatesPerPeriod(parts: RuleParts): number {
   }
 }
 
-/** O `rrule` percorre até o ano 9999 procurando candidato; famílias impossíveis são recusadas antes. */
 function ruleCannotMatch(parts: RuleParts): boolean {
   if (parts.byMonthDay.length > 0) {
     const months = parts.byMonth.length > 0 ? parts.byMonth : ALL_MONTHS;

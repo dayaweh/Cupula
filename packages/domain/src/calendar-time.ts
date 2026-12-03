@@ -55,7 +55,6 @@ function readPart(
   return parts.find((part) => part.type === type)?.value ?? '0';
 }
 
-// O `Intl` do processo é a autoridade: a lista de `supportedValuesOf` do Node só traz os canônicos do ICU e recusa nomes válidos que os navegadores mandam.
 export function isSupportedTimeZone(name: string): boolean {
   return isKnownTimeZone(name);
 }

@@ -31,8 +31,6 @@ function relay(stream, name, output) {
 function killTree(child) {
   if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
   if (process.platform === 'win32') {
-    // No Windows, `kill` derruba só o processo pai: `node --watch` e o Vite
-    // deixariam filhos órfãos segurando as portas.
     spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
   } else {
     child.kill('SIGTERM');

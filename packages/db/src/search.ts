@@ -97,8 +97,6 @@ function remove(handle: DatabaseHandle, ref: SearchRef): void {
 }
 
 function upsert(handle: DatabaseHandle, doc: SearchDocument, now: number = Date.now()): void {
-  // FTS5 não tem chave única nem UPDATE barato de texto: troca-se o documento apagando e
-  // inserindo com o mesmo `rowid`.
   const replace = handle.sqlite.transaction(() => {
     const rowid = findRowid(handle, doc);
     const insert = handle.sqlite.prepare(

@@ -273,7 +273,6 @@ describe('backup', () => {
     ]) {
       handle.sqlite.exec(`DROP TABLE "${table}"`);
     }
-    // O índice sai antes da coluna; o SQLite não deixa excluir coluna indexada.
     handle.sqlite.exec('DROP INDEX reminders_block_idx');
     handle.sqlite.exec('ALTER TABLE reminders DROP COLUMN block_id');
     handle.sqlite.exec('DROP INDEX reminders_occurrence_uq');

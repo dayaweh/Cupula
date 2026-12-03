@@ -56,7 +56,6 @@ export class DiskFileStore implements FileStore {
 
   async #publish(temp: string, target: string): Promise<void> {
     try {
-      // `link` falha com EEXIST de forma atômica; `rename` sobrescreveria em silêncio.
       await link(temp, target);
       return;
     } catch (error) {
@@ -64,7 +63,6 @@ export class DiskFileStore implements FileStore {
       if (code === 'EEXIST') {
         throw new FileAlreadyExistsError();
       }
-      // Sistemas de arquivos sem ligação física (FAT, exFAT, algumas pastas de rede).
       if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'ENOSYS' && code !== 'EISDIR') {
         throw error;
       }

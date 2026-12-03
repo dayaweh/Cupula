@@ -668,7 +668,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         throw error;
       }
       if (error.status === 409) {
-        // O Google responde `409` quando o evento com o mesmo `iCalUID` já existe.
         const iCalUid = `${event.id}@cupula.local`;
         const adopted = await adoptByICalUid(ctx, state, remoteCalendarId, iCalUid);
         if (!adopted.ok) {
@@ -1110,7 +1109,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       )
       .map((exception) => exception.recurrenceAt);
     const seriesCancelled = uniqueSorted([...cancelled, ...autonomous]);
-    // `PATCH` sem `recurrence` mescla e o Google preserva a regra antiga.
     const becameSingle = event.googleEventId !== null && event.rrule === null;
     let body: RemoteEventBody;
     let hash: string;

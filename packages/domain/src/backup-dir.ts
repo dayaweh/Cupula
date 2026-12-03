@@ -33,7 +33,6 @@ function checkWindows(value: string): string {
     if (WINDOWS_FORBIDDEN.test(segment)) {
       fail();
     }
-    // O Windows apaga ponto e espaço no fim do nome: o caminho gravado não seria o usado.
     if (/[. ]$/.test(segment)) {
       fail();
     }
@@ -47,7 +46,6 @@ function checkWindows(value: string): string {
 }
 
 function checkPosix(value: string): string {
-  // `//x` tem sentido próprio em alguns sistemas (rede); só uma barra no começo.
   if (!value.startsWith('/') || value.startsWith('//')) {
     fail();
   }

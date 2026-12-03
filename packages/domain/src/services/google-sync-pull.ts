@@ -295,7 +295,6 @@ function localSignature(row: EventRow): string {
     row.title,
     row.description,
     row.location,
-    // `link_url` fica de fora: vem do `hangoutLink`, que o Google não aceita no envio.
     row.allDay,
     row.startAt,
     row.endAt,
@@ -908,7 +907,6 @@ export function createGoogleSyncPullService(
     run.stats.pulled += 1;
   }
 
-  /** O Google não garante ordem de paginação: a instância pode chegar antes do mestre. */
   async function resolveMaster(run: PullRun, googleMasterId: string): Promise<string | null> {
     const cached = run.masterCache.get(googleMasterId);
     if (cached !== undefined) {

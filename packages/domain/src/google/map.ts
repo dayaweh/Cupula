@@ -159,10 +159,6 @@ function isRealDay(day: string): boolean {
   }
 }
 
-/**
- * Instante de um `dateTime` do Google. Exige offset explícito (`Z` ou `±HH:MM`): sem ele,
- * `Date.parse` usaria o fuso do processo e o evento "andaria" (6.3 e 2.7).
- */
 function parseRemoteDateTime(value: string): number | null {
   if (!RFC3339_DATE_TIME.test(value)) {
     return null;
@@ -375,8 +371,6 @@ function readPrivateProperty(
 }
 
 function readOriginalStart(properties: Readonly<Record<string, string>> | null): number | null {
-  // Propriedade nossa, gravada pelo envio autônomo da exceção (2.8): o evento criado no
-  // Google não aceita `originalStartTime` de série, então o instante original viaja aqui.
   const value = readPrivateProperty(properties, 'cupula_original_start');
   if (value === null || !DIGITS.test(value)) {
     return null;
@@ -606,7 +600,6 @@ function mapAsEvent(
     cupulaEventIdValue !== null && LOCAL_ID.test(cupulaEventIdValue) ? cupulaEventIdValue : null;
 
   if (cancelled && rawRecurringEventId === null) {
-    // O guia do Google: cancelado sem `recurringEventId` é evento apagado.
     return accepted({ type: 'deleted', googleEventId: id }, notesOf(false, 0, false));
   }
 
@@ -787,7 +780,6 @@ function eventTimes(
     ) {
       throw new ValidationError('Evento de dia inteiro sem datas válidas.');
     }
-    // `end.date` é exclusivo no Google (2.7): nosso fim inclusivo + 1 dia.
     return {
       start: { date: input.startDate },
       end: { date: addDays(input.endDate, 1) },

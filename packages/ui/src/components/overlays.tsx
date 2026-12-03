@@ -13,11 +13,6 @@ import { cn } from '../lib/cn.ts';
 import { ScrollLock } from '../lib/scroll-lock.tsx';
 import { IconButton } from './button.tsx';
 
-/*
- * Sem `Overlay` do Radix: ele monta o react-remove-scroll, que injeta um <style> em tempo de
- * execução, proibido pela CSP. O Content ocupa a tela e o <ScrollLock> trava a rolagem.
- */
-
 const layer =
   'group/layer fixed inset-0 z-50 outline-none data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in';
 const veil = 'fixed inset-0 bg-veil';

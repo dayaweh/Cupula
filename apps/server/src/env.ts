@@ -73,7 +73,6 @@ export function googleCredentialsFromEnv(env: Env = process.env): GoogleClientCr
   };
 }
 
-/** O Google só aceita IP de loopback como `redirect_uri` de app instalado. */
 export function googleRedirectUri(port: number): string {
   return `http://${LOOPBACK_HOST}:${port}${GOOGLE_CALLBACK_PATH}`;
 }

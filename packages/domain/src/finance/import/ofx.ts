@@ -281,7 +281,6 @@ export function parseOfx(text: string): OfxRow[] {
         flush();
         return true;
       }
-      // SGML pode omitir o fechamento: a próxima transação encerra a anterior.
       flush();
       if (rows.length >= CSV_MAX_DATA_ROWS) {
         throw tooManyRows();

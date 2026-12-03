@@ -172,9 +172,6 @@ export interface FileTransferLike {
   readonly items?: ArrayLike<TransferItemLike> | null | undefined;
 }
 
-/**
- * `items` é a reserva para o Safari, que expõe a imagem em `items` com `files` vazio.
- */
 export function filesFromTransfer(transfer: FileTransferLike | null | undefined): File[] {
   if (transfer === null || transfer === undefined) return [];
 

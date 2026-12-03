@@ -12,7 +12,6 @@ const PATTERNS: readonly { readonly pattern: RegExp; readonly replacement: strin
       /("(?:access_token|refresh_token|id_token|client_secret|code_verifier)"\s*:\s*")[^"]*(")/giu,
     replacement: `$1${REDACTED}$2`,
   },
-  // Formatos típicos de token do Google: `ya29.…` e `1//…`.
   { pattern: /\bya29\.[0-9A-Za-z._-]{8,}/gu, replacement: REDACTED },
   { pattern: /\b1\/\/[0-9A-Za-z._-]{16,}/gu, replacement: REDACTED },
 ];

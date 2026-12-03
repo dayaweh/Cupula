@@ -217,7 +217,6 @@ export const googleDisconnectInputSchema = z.strictObject({
 });
 export type GoogleDisconnectInput = z.infer<typeof googleDisconnectInputSchema>;
 
-// O Google pode acrescentar `scope`, `authuser`, `hd` e `iss` na volta do OAuth.
 export const googleCallbackQuerySchema = z.object({
   code: z.string().max(512).optional(),
   state: z.string().max(200).optional(),
