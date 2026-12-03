@@ -406,7 +406,7 @@ describe('cliente de Pessoas: escrita', () => {
     expect(api.tasks.find((item) => item.id === task.id)?.deletedAt).toBeNull();
   });
 
-  it('"falei com ela" cria interação de hoje e zera o prazo; adiar move o vencimento', async () => {
+  it('"já falei" cria interação de hoje e zera o prazo; adiar move o vencimento', async () => {
     const api = setup();
     const helena = api.addPerson('Helena Prado', {
       contactEveryDays: 30,
@@ -423,7 +423,7 @@ describe('cliente de Pessoas: escrita', () => {
     expect(interactions.items[0]).toMatchObject({
       kind: 'other',
       occurredOn: '2026-11-13',
-      summary: 'Falei com ela',
+      summary: 'Já falei',
       derived: false,
     });
 

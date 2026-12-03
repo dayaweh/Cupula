@@ -872,7 +872,7 @@ describe('pessoa: interações e encontro derivado', () => {
 });
 
 describe('pessoa: cadência e "a contatar"', () => {
-  it('liga a cadência, vence, "falei com ela" zera e adiar empurra', () => {
+  it('liga a cadência, vence, "já falei" zera e adiar empurra', () => {
     const created = fixture.people.create(fixture.ctx, { name: 'Helena' });
     const cadenced = fixture.people.setCadence(fixture.ctx, created.id, 30, 1);
     expect(cadenced.contactEveryDays).toBe(30);
@@ -891,7 +891,7 @@ describe('pessoa: cadência e "a contatar"', () => {
     expect(interactions[0]).toMatchObject({
       kind: 'other',
       occurredOn: today(),
-      summary: 'Falei com ela',
+      summary: 'Já falei',
       derived: false,
     });
 
@@ -903,7 +903,7 @@ describe('pessoa: cadência e "a contatar"', () => {
     );
   });
 
-  it('desfaz "falei com ela" e o adiamento pelo histórico', () => {
+  it('desfaz "já falei" e o adiamento pelo histórico', () => {
     const created = fixture.people.create(fixture.ctx, { name: 'Helena' });
     fixture.people.setCadence(fixture.ctx, created.id, 30, 1);
     fixture.env.clock.advance(31 * 24 * 60 * 60_000);

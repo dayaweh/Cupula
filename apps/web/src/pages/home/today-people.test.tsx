@@ -50,7 +50,7 @@ describe('cartão de Pessoas da Início', () => {
     );
   });
 
-  it('mostra quem está a contatar e a ação rápida "falei com ela"', async () => {
+  it('mostra quem está a contatar e a ação rápida "já falei"', async () => {
     const api = new FakeApi();
     const ruth = api.addPerson('Dona Ruth', {
       contactEveryDays: 30,
@@ -67,7 +67,7 @@ describe('cartão de Pessoas da Início', () => {
       `/pessoas/${ruth.id}`,
     );
 
-    await user.click(within(card).getByRole('button', { name: 'Falei com ela, Dona Ruth' }));
+    await user.click(within(card).getByRole('button', { name: 'Já falei com Dona Ruth' }));
 
     await waitFor(() => {
       expect(api.callsTo('POST', `/people/${ruth.id}/contact`)).toHaveLength(1);

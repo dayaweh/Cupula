@@ -111,6 +111,7 @@ faltam        = próximo prazo − hoje   (0 = vence hoje; negativo = atrasada)
 
 - **Ligar** grava `cadence_started_day = hoje` (o dia local) e mantém o último contato se já existir; **desligar** limpa `contact_every_days` e `cadence_started_day` e não apaga interação nenhuma.
 - **"Falei com ela"** cria uma interação `other` com a data de hoje e a nota "Falei com ela", e zera o adiamento (`contact_snoozed_until = null`); o prazo recomeça no dia da interação + N.
+  - Na fase 10.5 o botão e a nota passaram a dizer **"Já falei"**, e o nome lido pelo leitor de tela, "Já falei com {nome}": o texto antigo atribuía gênero à pessoa. Decisão do dono em 03/12/2026.
 - **Adiar 1, 3 ou 7 dias** grava `contact_snoozed_until = maior(hoje + dias, base)`; não cria interação e não altera o último contato.
 - **Qualquer interação**, manual ou encontro derivado, é âncora do prazo. Registrar uma ligação retroativa de ontem usa ontem, não hoje.
 - **A contatar** lista só quem tem cadência ligada e `vence = true`, ordenado pelo prazo mais antigo e depois pelo nome. Mostra "sem contato há X dias" (ou "nunca") e as ações "Falei com ela" e "Adiar".
