@@ -364,6 +364,13 @@ export function eventContentOf(
   name.dataset.eventTitle = '';
   name.className = short ? 'min-w-0 truncate' : nameLinesClass(minutes);
   name.textContent = gridTitle.name;
+  if (projectName !== undefined) {
+    const project = document.createElement('span');
+    project.setAttribute('data-project-name', '');
+    project.className = 'text-ink-3';
+    project.textContent = ` · ${projectName}`;
+    name.append(project);
+  }
 
   if (short) {
     root.append(time, document.createTextNode(' '), name);
