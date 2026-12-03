@@ -7,6 +7,18 @@ export const NOTES_VISUAL_BASE_URL = `http://cupula.localhost:${NOTES_VISUAL_POR
 export const VIAGENS_VISUAL_PORT = 4465;
 export const VIAGENS_VISUAL_BASE_URL = `http://cupula.localhost:${VIAGENS_VISUAL_PORT}`;
 
+export const FINANCAS_VISUAL_PORT = 4468;
+export const FINANCAS_VISUAL_BASE_URL = `http://cupula.localhost:${FINANCAS_VISUAL_PORT}`;
+
+export const PROJETOS_VISUAL_PORT = 4469;
+export const PROJETOS_VISUAL_BASE_URL = `http://cupula.localhost:${PROJETOS_VISUAL_PORT}`;
+
+export const PESSOAS_VISUAL_PORT = 4470;
+export const PESSOAS_VISUAL_BASE_URL = `http://cupula.localhost:${PESSOAS_VISUAL_PORT}`;
+
+export const HOJE_VISUAL_PORT = 4471;
+export const HOJE_VISUAL_BASE_URL = `http://cupula.localhost:${HOJE_VISUAL_PORT}`;
+
 export const PASSWORD = 'senha mestra de teste 2026';
 export const SHORT_PASSWORD = 'curta';
 

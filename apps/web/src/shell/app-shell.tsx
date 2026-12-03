@@ -148,7 +148,7 @@ export function AppShell() {
             variant="ghost"
             size="sm"
             aria-label={t('nav.searchEverything')}
-            className="shrink-0"
+            className="shrink-0 max-sm:hidden"
           >
             <Link to="/busca" aria-label={t('nav.searchEverything')}>
               <Search aria-hidden="true" />

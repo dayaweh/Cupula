@@ -1,10 +1,10 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { HOME_CARD_IDS } from '@cupula/contracts';
-import { BASE_URL, CHANGE_HEADERS, PASSWORD } from '../support.ts';
+import { HOJE_VISUAL_BASE_URL, CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
 import { freezeClockAt, patchSettings, signIn } from './helpers.ts';
 
-process.env.CUPULA_E2E_ORIGIN = BASE_URL;
+process.env.CUPULA_E2E_ORIGIN = HOJE_VISUAL_BASE_URL;
 
 const THEMES = ['light', 'dark'] as const;
 
@@ -252,13 +252,11 @@ async function removeSeeded(request: APIRequestContext): Promise<void> {
 }
 
 test.beforeAll(async ({ request }) => {
-  if (test.info().project.name !== 'desktop') return;
   await ensureVault(request);
   await seedVisualData(request);
 });
 
 test.afterAll(async ({ request }) => {
-  if (test.info().project.name !== 'desktop') return;
   await ensureVault(request);
   await removeSeeded(request);
 });
@@ -438,12 +436,6 @@ function defineShots(width: 1280 | 360): void {
 }
 
 function defineCaptures(width: 1280 | 360): void {
-  test.beforeEach(({}, testInfo) => {
-    test.skip(
-      testInfo.project.name !== 'desktop',
-      'as duas larguras são capturadas no projeto de computador, com `test.use` próprio.',
-    );
-  });
   defineShots(width);
 }
 

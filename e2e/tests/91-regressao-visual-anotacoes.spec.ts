@@ -456,6 +456,20 @@ async function pageIdByTitle(page: Page, title: string): Promise<string> {
   throw new Error(`Não achei a página "${title}" para a baseline.`);
 }
 
+async function fixVersionDate(container: Locator): Promise<void> {
+  const line = container.getByText(/^Conteúdo da versão de /);
+  await line.evaluate((element) => {
+    for (const node of element.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      node.nodeValue = (node.nodeValue ?? '').replace(
+        /\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}/,
+        '03/12/2026, 10:00',
+      );
+    }
+  });
+  await expect(line).toContainText('03/12/2026, 10:00');
+}
+
 function dateMasks(page: Page): Locator[] {
   return [
     page.locator('time'),
@@ -467,6 +481,18 @@ function dateMasks(page: Page): Locator[] {
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(2, 2);
+  await page.waitForFunction(
+    () =>
+      document
+        .getAnimations()
+        .every(
+          (animacao) =>
+            animacao.playState !== 'running' ||
+            animacao.effect?.getComputedTiming().endTime === Infinity,
+        ),
+    undefined,
+    { timeout: 5_000 },
+  );
 }
 
 async function openNote(page: Page): Promise<void> {
@@ -527,6 +553,7 @@ for (const theme of THEMES) {
         return;
       }
 
+      await settle(page);
       await page.getByRole('button', { name: 'Abrir a lista de páginas' }).click();
       const drawer = page.getByRole('dialog', { name: 'Páginas' });
       await expect(drawer).toBeVisible();
@@ -559,6 +586,7 @@ for (const theme of THEMES) {
         await expect(panel.getByRole('textbox', { name: 'Prévia da versão' })).toContainText(
           'Rascunho:',
         );
+        await fixVersionDate(panel);
         await settle(page);
         await expect(panel).toHaveScreenshot(`anotacoes-versoes-${theme}.png`, {
           mask: dateMasks(page),
@@ -573,6 +601,7 @@ for (const theme of THEMES) {
       await expect(sheet.getByRole('textbox', { name: 'Prévia da versão' })).toContainText(
         'Rascunho:',
       );
+      await fixVersionDate(sheet);
       await settle(page);
       await expect(sheet).toHaveScreenshot(`anotacoes-versoes-${theme}.png`, {
         mask: dateMasks(page),
