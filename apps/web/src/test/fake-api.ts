@@ -2240,10 +2240,10 @@ function travelZonedInstant(day: string, time: string, timeZone: string): number
     );
     return local - instant;
   };
-  let instant = guess - offsetAt(guess);
-  instant = guess - offsetAt(instant);
-  if (offsetAt(instant) !== offsetAt(guess)) instant = guess - offsetAt(instant);
-  return instant;
+  const before = guess - offsetAt(guess - DAY_MS);
+  const after = guess - offsetAt(guess + DAY_MS);
+  const exact = [before, after].filter((instant) => instant + offsetAt(instant) === guess);
+  return exact.length === 0 ? before : Math.min(...exact);
 }
 
 function travelRangeDays(startDay: string, endDay: string): string[] {
@@ -7749,7 +7749,7 @@ export class FakeApi {
       items.push({
         kind: 'task',
         id: record.id,
-        occurrenceAt: due,
+        occurrenceAt: start,
         title: record.title,
         start,
         end,
@@ -7842,7 +7842,7 @@ export class FakeApi {
       items.push({
         kind: 'task',
         id: task.id,
-        occurrenceAt: due,
+        occurrenceAt: start,
         title: task.title,
         start,
         end,

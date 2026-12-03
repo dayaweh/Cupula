@@ -2252,10 +2252,11 @@ describe('feed do fake no dia local do usuário (America/Sao_Paulo)', () => {
     readonly end: number;
     readonly allDay: boolean;
     readonly timeZone: string;
+    readonly occurrenceAt: number;
   }
 
-  async function feedOf(source: string): Promise<FeedItem[]> {
-    const response = await request('GET', `/agenda/feed?from=${FROM}&to=${TO}&sources=${source}`);
+  async function feedOf(source: string, from = FROM, to = TO): Promise<FeedItem[]> {
+    const response = await request('GET', `/agenda/feed?from=${from}&to=${to}&sources=${source}`);
     expect(response.status).toBe(200);
     const body = (await response.json()) as { items: FeedItem[] };
     return body.items;
@@ -2318,9 +2319,28 @@ describe('feed do fake no dia local do usuário (America/Sao_Paulo)', () => {
 
     expect(items.map((item) => item.title)).toEqual(['Tarefa de hoje']);
     expect(items[0]?.start).toBe(FROM);
+    expect(items[0]?.occurrenceAt).toBe(FROM);
     expect(items[0]?.end).toBe(TO);
     expect(items[0]?.timeZone).toBe(SP);
     expect(items[0]?.allDay).toBe(true);
+  });
+
+  it('começa o dia à uma da manhã quando o horário de verão pula a meia-noite', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2026, 8, 6, 15);
+    api.settings = {
+      ...api.settings,
+      calendar: { ...api.settings.calendar, timeZone: 'America/Santiago' },
+    };
+    api.addHabit('Beber água', { startDay: '2026-09-01' });
+    const from = Date.UTC(2026, 8, 6, 4);
+    const to = Date.UTC(2026, 8, 7, 3);
+
+    const items = await feedOf('habits', from, to);
+
+    expect(items).toHaveLength(1);
+    expect(items[0]?.start).toBe(from);
+    expect(items[0]?.end).toBe(to);
   });
 
   it('põe o marco do projeto nos limites do dia local', async () => {
