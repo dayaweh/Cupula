@@ -52,7 +52,7 @@ O contexto importa: a Cúpula é um app local-first, em pt-BR, com banco cifrado
 
 **Contexto:** a pista E1 mudou o servidor falso dos testes (`fake-api.ts`) para a demonstração.
 
-**O que aconteceu:** a pista rodou só os próprios arquivos; **3 testes da Agenda** quebraram (PR #18, corrigido antes do merge).
+**O que aconteceu:** a pista rodou só os próprios arquivos. A suíte completa, rodada pelo orquestrador, mostrou **3 falhas em `agenda.test.ts`** na primeira entrega (notas do orquestrador; não está no PR #18). A versão seguinte teve mais **2 falhas da própria mudança**, uma na Agenda e uma nos dados da demonstração (PR #18 registra as duas). Todas foram corrigidas antes do merge.
 
 **Causa:** a regra de posse cobria arquivos, não o comportamento de uma peça compartilhada. O servidor falso é usado por muitas telas; mudar o fuso dele muda a expectativa de testes que não são da pista.
 
@@ -330,7 +330,7 @@ O valor **1.613** da pista B é a soma dos oito itens da tabela de regras do bas
 
 Somas úteis, com a ressalva de que são **somas das fontes citadas**, não uma medição independente:
 
-- Segurança nas fases 0 a 10: 93 achados registrados nas tabelas de `docs/seguranca/`, informativos incluídos; sem os informativos, esta tabela soma 52. São 4 altos (fase 5: 1; fase 6: 2; fase 10: 1) e 0 críticos.
+- Segurança nas fases 0 a 10: 93 achados registrados nas tabelas de `docs/seguranca/`, informativos incluídos; sem os informativos, esta tabela soma 51. São 4 altos (fase 5: 1; fase 6: 2; fase 10: 1) e 0 críticos.
 - QA nas fases 0 a 10: 94 achados (soma dos IDs `QA-N-*`).
 - Revisão nas fases com contagem (0 a 5 e 7 a 10): 260 achados; a fase 6 não tem total.
 
