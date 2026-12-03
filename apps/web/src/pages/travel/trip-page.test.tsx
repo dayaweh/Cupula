@@ -423,6 +423,9 @@ describe('detalhe da viagem', () => {
     });
 
     const undo = await screen.findByRole('button', { name: 'Desfazer' });
+    await waitFor(() => {
+      expect(document.body).not.toHaveStyle({ pointerEvents: 'none' });
+    });
     await user.click(undo);
     expect(await screen.findByText('Viagem restaurada')).toBeVisible();
     expect(

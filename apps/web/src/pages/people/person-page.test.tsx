@@ -196,6 +196,9 @@ describe('detalhe da pessoa', () => {
       expect(api.callsTo('DELETE', `/people/${helena.id}`)).toHaveLength(1);
     });
 
+    await waitFor(() => {
+      expect(document.body).not.toHaveStyle({ pointerEvents: 'none' });
+    });
     await user.click(await screen.findByText('Desfazer'));
     await waitFor(() => {
       expect(api.people.find((item) => item.id === helena.id)?.deletedAt).toBeNull();
