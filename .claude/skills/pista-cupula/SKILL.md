@@ -110,15 +110,16 @@ Dúvida: `ask`.
 - [ ] O teste novo falha sem a correção (ou o PR diz por que não falha).
 - [ ] A asserção prova o comportamento, não a implementação.
 - [ ] O caso de borda está coberto: vazio, limite, erro, concorrência, desfazer.
-- [ ] Data, fuso e relógio: teste com relógio fixo; nada lê o dia real sem pedido.
+- [ ] Data, fuso e relógio: teste com relógio fixo; nada lê o dia real sem pedido. No e2e, navegador e servidor partem do mesmo instante.
 - [ ] Acesso: papel, escopo, 404/403, nota especial, cúpula, membro removido.
 - [ ] O falso segue o domínio real; o que não segue está declarado.
 - [ ] Nenhum segredo, dado pessoal, nome do dono, e-mail ou caminho de máquina.
 - [ ] Nenhum comentário em código novo, salvo restrição externa.
 - [ ] Texto em pt-BR pelo i18n; nenhuma cor fixa fora dos tokens.
 - [ ] 1280 e 360, claro e escuro, teclado, console e CSP, quando há tela.
-- [ ] A imagem de regressão foi regravada só se a mudança foi de propósito, com motivo.
-- [ ] O CI foi lido job a job; `continue-on-error` não conta como verde.
+- [ ] A imagem de regressão foi regravada só se a mudança foi de propósito, com motivo; o limite é de 20 pixels por imagem, não uma porcentagem.
+- [ ] A mudança visível foi conferida na captura, não só no teste.
+- [ ] O CI foi lido job a job; `verificar`, `telas` e `segredos` são obrigatórios, e `continue-on-error` não conta como verde.
 - [ ] Cada número do PR tem fonte; o que não foi medido está escrito.
 - [ ] O relatório de revisão diz o que não foi verificado.
 - [ ] O PR não toca área sensível sem aprovação explícita do dono.
@@ -137,9 +138,10 @@ Dúvida: `ask`.
 
 ## Erros que já custaram caro
 
-- Teste que lê a data real e quebra na virada do mês.
+- Teste que lê a data real e quebra na virada do mês, no Vitest ou no e2e.
 - Tema conferido no começo da medição; o servidor aplica o tema depois do login.
-- Tolerância de 1% em imagem: esconde tela velha.
+- Tolerância larga em imagem (1% ou mais): esconde tela velha. O limite é de 20 pixels por imagem.
+- E2E com o navegador em um instante e o servidor no dia real.
 - Spec visual que depende do cofre de outra spec.
 - Mudar o servidor falso e rodar só os próprios testes.
 - Dizer "verde" sem ler a saída inteira ou sem ler cada job do CI.

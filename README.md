@@ -11,7 +11,7 @@ A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda ano
 
 A integração de IA vem na fase 11, também opcional.
 
-**Estado:** fases 0 a 10 concluídas (a mais recente, a 10, trouxe a Início personalizável, a busca, o diário e a revisão semanal). A fase 10.5 (qualidade e vitrine) está em andamento; a próxima de produto é a 11 (MCP e chat). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
+**Estado:** fases 0 a 10 e 10.5 concluídas. A próxima de produto é a 11 (MCP e chat). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
 
 ## Telas
 
