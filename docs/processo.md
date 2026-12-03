@@ -96,7 +96,7 @@ Desde 01/12/2026, nada vai direto para a `main` (PR #3; PROGRESSO.md, "Fluxo de 
 
 O hook `.githooks/pre-push` recusa push direto na `main`; a `main` protegida no GitHub exige PR com squash, os jobs `verificar`, `segredos` e `telas` verdes e conversas resolvidas, sem push forçado nem exclusão (PR #3; ruleset "main protegida", atualizado em 03/12/2026 no PR #22). A proteção **não** exige aprovação de revisão no GitHub: `required_approving_review_count: 0`, porque o revisor é um agente e não uma conta; a aprovação é conferida pelo orquestrador antes do merge (PR #3). É uma limitação do processo, não um detalhe.
 
-Números do fluxo: 26 PRs no total, 23 com merge e 3 fechados sem merge (#1, #7 e #8); este PR de documentação é o #27 (`gh pr list --state all`, 03/12/2026). O PR #1 foi substituído pelo #3 depois da reescrita do e-mail no histórico; o conteúdo era o mesmo e as duas rodadas de revisão continuaram valendo (PR #3). Os PRs #7 e #8 foram diagnósticos temporários, fechados sem merge, e o #9 foi uma correção de dependência (`cross-spawn` 7.1.2, GHSA-ghv9-86vm-4v8m). Os PRs #17, #21 a #25 entraram na `main` em 03/12/2026; o #26 ("Já falei") estava aberto em revisão no fechamento.
+Números do fluxo: 26 PRs no total, 23 com merge e 3 fechados sem merge (#1, #7 e #8); este PR de documentação é o #27 (`gh pr list --state all`, 03/12/2026). O PR #1 foi substituído pelo #3 depois da reescrita do e-mail no histórico; o conteúdo era o mesmo e as duas rodadas de revisão continuaram valendo (PR #3). Os PRs #7 e #8 foram diagnósticos temporários, fechados sem merge, e o #9 foi uma correção de dependência (`cross-spawn` 7.1.2, GHSA-ghv9-86vm-4v8m). Os PRs #17 e #21 a #26 entraram na `main` em 03/12/2026.
 
 ## 6. A revisão por modelo diferente
 
