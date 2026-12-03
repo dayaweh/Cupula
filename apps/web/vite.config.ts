@@ -39,5 +39,6 @@ export default defineConfig({
   build: {
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 500,
+    manifest: true,
   },
 });

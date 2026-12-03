@@ -1,0 +1,32 @@
+{
+  "grupos": [
+    {
+      "nome": "inicial",
+      "descricao": "Entrada do app e tudo que ela importa estaticamente, mais o CSS: o que chega na primeira tela.",
+      "ancoras": ["index.html"],
+      "seguirDinamicos": false,
+      "limiteGzipKb": 435.1
+    },
+    {
+      "nome": "editor",
+      "descricao": "Área de Anotações e o bloco do editor TipTap/ProseMirror com o CSS dele, carregados só ao abrir a área.",
+      "ancoras": ["notes", "src"],
+      "seguirDinamicos": true,
+      "limiteGzipKb": 273.6
+    },
+    {
+      "nome": "mapa",
+      "descricao": "Quero conhecer e Por onde andei com o globo MapLibre, o worker e o CSS do mapa.",
+      "ancoras": ["wishlist-page", "visited-page", "globe-maplibre"],
+      "seguirDinamicos": true,
+      "limiteGzipKb": 574.2
+    },
+    {
+      "nome": "quadro",
+      "descricao": "Quadro dos sonhos em Konva: rotas dos Sonhos, o canvas e a biblioteca do desenho.",
+      "ancoras": ["dreams-routes", "board-canvas"],
+      "seguirDinamicos": true,
+      "limiteGzipKb": 145.3
+    }
+  ]
+}
