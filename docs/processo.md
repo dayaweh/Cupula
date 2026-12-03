@@ -14,8 +14,8 @@ Números de contexto, cada um com a fonte:
 | Período                         | 11/11/2026 a 03/12/2026                                                      | `git log`                                 |
 | Fases concluídas                | 0 a 10 e 10.5                                                                | `README.md`; `PROGRESSO.md`               |
 | ADRs                            | 18                                                                           | `README.md`                               |
-| PRs                             | 26 no total: 22 com merge, 3 fechados sem merge, 1 aberto                    | `gh pr list --state all`                  |
-| PRs da 10.5                     | 24 (números #3 a #26), sendo 21 com merge, 2 fechados sem merge e 1 aberto   | `gh pr list --state all`                  |
+| PRs                             | 26 até o #26: 23 com merge, 3 fechados sem merge                    | `gh pr list --state all`                  |
+| PRs da 10.5                     | 24 (números #3 a #26), sendo 22 com merge e 2 fechados sem merge   | `gh pr list --state all`                  |
 | Testes no fechamento da fase 10 | 5.144 em `packages` + `apps/server` e 2.873 no `apps/web`                    | `PROGRESSO.md`, fase 10                   |
 | e2e no fechamento da fase 10    | 490 passaram, 0 falharam                                                     | `PROGRESSO.md`, fase 10                   |
 | Achados de revisão documentados | 260 nas fases com contagem (0 a 5 e 7 a 10; a fase 6 não tem total)          | soma de `docs/revisao/fase-*.md`          |
@@ -60,7 +60,7 @@ A pista também declara o que **não** sabe: "dúvida que mude o desenho: `ask`,
 
 O plano da fase 10 mostra a ordem: P (protótipo) → A1 (contratos) → A2 (banco) → A3 (registro) → (B1 ∥ B4 ∥ F1) → (B2 ∥ B3 ∥ B5) → C (servidor) → (F2 ∥ F3 ∥ F4 ∥ F5) → F6 (e2e) → S/R (segurança e revisão) → correções → Q/M (QA e medição) → verificação completa → e2e completo → D (documentação) → push (contrato, 9.7). A posse é explícita: B1 é a única que toca `pages.ts`; B2 é a única que toca `reminder-horizon.ts`, `reminders.ts` e `tasks.ts`; F2 é a única que toca a página da Início; `pt-BR.ts` é compartilhado por blocos de chave.
 
-A fase 10.5 trocou o eixo: em vez de áreas do produto, as pistas são **qualidade e processo** — A (testes sem data e ordem), B (layout, acessibilidade e mutação), C (finanças amarradas), D (pacote do front), E (vitrine) e F (processo), com V (correções visuais), T (telas no mesmo instante) e R (correções da revisão de fase) no fechamento (`docs/contratos/fase-10.5.md`). Uma fase sem funcionalidade nova gerou 24 PRs (#3 a #26), sendo 21 com merge, 2 fechados sem merge (#7 e #8) e 1 aberto (#26) (`gh pr list --state all`, 03/12/2026).
+A fase 10.5 trocou o eixo: em vez de áreas do produto, as pistas são **qualidade e processo** — A (testes sem data e ordem), B (layout, acessibilidade e mutação), C (finanças amarradas), D (pacote do front), E (vitrine) e F (processo), com V (correções visuais), T (telas no mesmo instante) e R (correções da revisão de fase) no fechamento (`docs/contratos/fase-10.5.md`). Uma fase sem funcionalidade nova gerou 24 PRs (#3 a #26), sendo 22 com merge e 2 fechados sem merge (#7 e #8) (`gh pr list --state all`, 03/12/2026).
 
 ## 4. TDD
 
@@ -96,7 +96,7 @@ Desde 01/12/2026, nada vai direto para a `main` (PR #3; PROGRESSO.md, "Fluxo de 
 
 O hook `.githooks/pre-push` recusa push direto na `main`; a `main` protegida no GitHub exige PR com squash, os jobs `verificar`, `segredos` e `telas` verdes e conversas resolvidas, sem push forçado nem exclusão (PR #3; ruleset "main protegida", atualizado em 03/12/2026 no PR #22). A proteção **não** exige aprovação de revisão no GitHub: `required_approving_review_count: 0`, porque o revisor é um agente e não uma conta; a aprovação é conferida pelo orquestrador antes do merge (PR #3). É uma limitação do processo, não um detalhe.
 
-Números do fluxo: 26 PRs no total, 22 com merge, 3 fechados sem merge (#1, #7 e #8) e 1 aberto (#26) (`gh pr list --state all`, 03/12/2026). O PR #1 foi substituído pelo #3 depois da reescrita do e-mail no histórico; o conteúdo era o mesmo e as duas rodadas de revisão continuaram valendo (PR #3). Os PRs #7 e #8 foram diagnósticos temporários, fechados sem merge, e o #9 foi uma correção de dependência (`cross-spawn` 7.1.2, GHSA-ghv9-86vm-4v8m). Os PRs #17, #21 a #25 entraram na `main` em 03/12/2026; o #26 ("Já falei") estava aberto em revisão no fechamento.
+Números do fluxo: 26 PRs no total, 23 com merge e 3 fechados sem merge (#1, #7 e #8); este PR de documentação é o #27 (`gh pr list --state all`, 03/12/2026). O PR #1 foi substituído pelo #3 depois da reescrita do e-mail no histórico; o conteúdo era o mesmo e as duas rodadas de revisão continuaram valendo (PR #3). Os PRs #7 e #8 foram diagnósticos temporários, fechados sem merge, e o #9 foi uma correção de dependência (`cross-spawn` 7.1.2, GHSA-ghv9-86vm-4v8m). Os PRs #17, #21 a #25 entraram na `main` em 03/12/2026; o #26 ("Já falei") estava aberto em revisão no fechamento.
 
 ## 6. A revisão por modelo diferente
 
@@ -193,7 +193,7 @@ O padrão é: o contrato leva as perguntas com recomendação; o dono aceita, re
 
 O que se pode medir: 421 commits entre 11/11 e 03/12/2026 (`git log`), 26 PRs, 24 deles na 10.5 (#3 a #26) (`gh pr list`). O que não se pode medir com a fonte atual: horas de trabalho, tokens, custo por fase e tempo de parede por pista. Não há registro; é **não medido**.
 
-O ritmo da 10.5 mostra o custo de qualidade: uma fase sem funcionalidade nova gerou 24 PRs (#3 a #26), dois deles só de diagnóstico de CI, um de dependência, um de correções visuais em duas rodadas, um de telas e um de revisão de fase; o #26 segue aberto. Em compensação, deixou barreiras que valem para as próximas fases: relógio fixo no Vitest e no e2e, lint de data, servidor por spec visual, limite de 20 pixels, layout/axe no CI com `telas` obrigatório, orçamento de pacote e o comando de mutação.
+O ritmo da 10.5 mostra o custo de qualidade: uma fase sem funcionalidade nova gerou 24 PRs (#3 a #26), dois deles só de diagnóstico de CI, um de dependência, um de correções visuais em duas rodadas, um de telas, um de revisão de fase e um de texto de Pessoas (#26). Em compensação, deixou barreiras que valem para as próximas fases: relógio fixo no Vitest e no e2e, lint de data, servidor por spec visual, limite de 20 pixels, layout/axe no CI com `telas` obrigatório, orçamento de pacote e o comando de mutação.
 
 ## 13. Como repetir
 

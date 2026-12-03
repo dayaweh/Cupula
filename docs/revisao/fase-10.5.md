@@ -5,7 +5,7 @@ Revisão de fim de fase (decisão 5 do contrato da 10.5), feita em 03/12/2026 em
 - **Opus 5.5**, com `/code-review high`, sobre o diff da fase desde `64eea60` e uma auditoria completa da fase 0.
 - **GPT-6 Luna**, com o mesmo escopo, como segunda opinião.
 
-O diff revisado vai de `64eea60` (30/11/2026, README do fechamento da fase 10) até o último commit da fase antes das correções, e cobre os PRs #3 a #24. As correções viraram o PR #25 (`cfdb294`) e o texto de Pessoas virou o PR #26, ainda aberto. O escopo foi leitura de código, contrato e afirmações dos PRs; o relatório não traz prova de execução de suíte, build ou e2e.
+O diff revisado vai de `64eea60` (30/11/2026, README do fechamento da fase 10) até o último commit da fase antes das correções, e cobre os PRs #3 a #24. As correções viraram o PR #25 (`cfdb294`) e o texto de Pessoas virou o PR #26 (`8ecc13f`). O escopo foi leitura de código, contrato e afirmações dos PRs; o relatório não traz prova de execução de suíte, build ou e2e.
 
 ## Resumo
 
