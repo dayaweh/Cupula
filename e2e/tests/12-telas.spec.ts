@@ -1001,9 +1001,7 @@ async function esperarCarregamento(page: Page): Promise<void> {
 }
 
 async function visitar(page: Page, tela: Tela, tema: Tema): Promise<string[]> {
-  await page.addInitScript((valor) => {
-    window.localStorage.setItem('cupula.theme', valor);
-  }, tema);
+  await page.emulateMedia({ colorScheme: tema });
   if (tela.congelar === true) {
     await page.clock.setFixedTime(new Date(RELOGIO_FIXO));
   }
@@ -1022,6 +1020,10 @@ async function visitar(page: Page, tela: Tela, tema: Tema): Promise<string[]> {
     await expectAccessible(page, `${tela.nome}, tema ${tema}`);
   } catch (error) {
     problemas.push(error instanceof Error ? error.message : String(error));
+  }
+  const temaMedido = await page.locator('html').getAttribute('data-theme');
+  if (temaMedido !== tema) {
+    problemas.push(`${tela.nome}: o tema pedido era ${tema} e o medido foi ${String(temaMedido)}`);
   }
   return problemas;
 }
