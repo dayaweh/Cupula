@@ -1,6 +1,7 @@
 import { docToPlainText, editorDocSchema } from '@cupula/contracts';
 import type { EditorDoc } from '@cupula/contracts';
 import { Editor } from '@tiptap/core';
+import DOMPurify from 'dompurify';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -201,5 +202,16 @@ describe('arquivos da transferência', () => {
   it('devolve lista vazia sem transferência ou sem arquivo', () => {
     expect(filesFromTransfer(null)).toEqual([]);
     expect(filesFromTransfer({ files: [], items: [] })).toEqual([]);
+  });
+});
+
+describe('colagem recusada pelo DOMPurify', () => {
+  it('cola nada quando o DOMPurify não devolve fragmento', () => {
+    const sanitize = vi.spyOn(DOMPurify, 'sanitize').mockReturnValueOnce(null as never);
+    try {
+      expect(sanitizePastedHtml('<p>texto</p>')).toBe('');
+    } finally {
+      sanitize.mockRestore();
+    }
   });
 });
