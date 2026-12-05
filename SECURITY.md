@@ -8,7 +8,7 @@ Referências: OWASP ASVS nível 2 e OWASP Top 10, adaptados a um app local de um
 
 - Banco de dados (todo o conteúdo).
 - Arquivos anexados.
-- Tokens de integrações (Google) e chave de API da Anthropic.
+- Tokens de integrações (Google) e, a partir da fase 11, o token de cada cliente MCP.
 - Backups.
 
 ## De quem
