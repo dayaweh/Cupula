@@ -68,7 +68,7 @@ Não entra: chat ou modelo próprio da Cúpula; embeddings e transcrição; Chat
 
 ### 2.3 Bloqueio e cofre
 
-- O `Vault` ganha `hasUsableSession(userId, now)`: percorre as sessões do usuário, aplica a expiração absoluta e o bloqueio por inatividade (contando o `last_seen_at` em memória), **sem renovar nada nem gravar `locked_at`**. É a única porta do `mcp-gate` para a pergunta "o app está desbloqueado?".
+- O `Vault` ganha `hasUsableSession(userId, now)`: percorre as sessões do usuário, descarta as que já têm `locked_at`, aplica a expiração absoluta e o bloqueio por inatividade (contando o `last_seen_at` em memória), **sem renovar nada nem gravar `locked_at`**. É a única porta do `mcp-gate` para a pergunta "o app está desbloqueado?".
 
 - Com o cofre selado, o servidor responde erro JSON-RPC `-32001` "A Cúpula está fechada. Abra o app e entre com a senha."
 - Com o cofre aberto e todas as sessões do dono bloqueadas ou vencidas: `-32002` "A Cúpula está bloqueada. Desbloqueie o app para a IA continuar."
@@ -121,10 +121,10 @@ Edição de conteúdo existente além de acrescentar fica fora: reescrever uma n
 
 ### 2.6 Pedidos de aprovação
 
-- O pedido guarda a ferramenta, os argumentos validados, um resumo legível ("Apagar a tarefa 'Pagar IPTU' e 2 subtarefas"), o cliente, o `updated_at` do item no momento do pedido e o prazo (24 h).
+- O pedido guarda a ferramenta, os argumentos validados, um resumo legível ("Apagar a tarefa 'Pagar IPTU' e 2 subtarefas"), o cliente, o `updated_at` do item no momento do pedido (e, para tarefa, o número de subtarefas) e o prazo (24 h).
 - Estados: `pending` → `approved` (só dentro da transação da aprovação) → `executed` ou `failed`; `rejected` e `expired` saem direto de `pending`. `executed`, `failed`, `rejected` e `expired` são finais.
 - Aprovar é uma transição atômica (`UPDATE ... WHERE status = 'pending' AND expires_at > agora`): clique duplo executa uma vez só, e pedido vencido não executa mesmo antes do job de expiração passar.
-- A execução acontece na hora da aprovação, com o papel **atual** do dono, e confere o item: se o `updated_at` mudou desde o pedido (qualquer edição, inclusive concluir a tarefa) ou o item sumiu, o pedido vira `failed` com o motivo ("O item mudou depois do pedido").
+- A execução acontece na hora da aprovação, com o papel **atual** do dono, e confere o item: se o `updated_at` mudou desde o pedido (qualquer edição, inclusive concluir a tarefa), o número de subtarefas mudou ou o item sumiu, o pedido vira `failed` com o motivo ("O item mudou depois do pedido").
 - O resultado fica no pedido para `consultar_pedido`. Pedidos finais são apagados 90 dias depois, junto com o registro de acesso.
 - Até 20 pedidos pendentes por cliente; acima disso a ferramenta recusa com "Há pedidos demais esperando aprovação".
 
