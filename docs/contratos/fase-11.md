@@ -1,6 +1,6 @@
 # Contrato da fase 11: servidor MCP
 
-Status: rascunho de 05/12/2026, revisto no mesmo dia depois da revisão do PR #32 (6 achados importantes corrigidos), aguardando o aceite do dono. As decisões do dono (entrevista de 04/12/2026) estão na seção 11 e não se reabrem. As escolhas que o contrato fez onde não havia decisão estão em 11.2 e esperam o aceite antes da construção.
+Status: **aceito pelo dono em 05/12/2026**. As decisões da entrevista estão na seção 11.1 e as 14 escolhas do contrato, aceitas no mesmo dia, na 11.2. Nada aqui se reabre sem o dono.
 
 Fontes:
 
@@ -318,7 +318,7 @@ Q1, Q2, Q7, Q8, Q9 e Q11 tratavam do chat próprio e caíram com a Q12.
 14. (Q20) SDK oficial `@modelcontextprotocol/sdk` com versão fixa ("pode" do dono).
 15. CI: auditoria de dependências diária na `main` e formatação conferida no commit (PR próprio, fora das pistas desta fase).
 
-### 11.2 Escolhas do contrato (aguardam o aceite)
+### 11.2 Escolhas do contrato (aceitas pelo dono em 05/12/2026)
 
 1. Escrita em nota só acrescenta e renomeia; não reescreve conteúdo (2.5).
 2. Evento em calendário ligado ao Google conta como "mandar para fora" e vira pedido (2.5).
