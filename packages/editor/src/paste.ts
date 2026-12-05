@@ -154,6 +154,9 @@ export function sanitizePastedHtml(html: string): string {
     ...PASTE_PURIFY_CONFIG,
     RETURN_DOM_FRAGMENT: true,
   });
+  if (fragment === null) {
+    return '';
+  }
 
   normalizePastedFragment(fragment);
 
