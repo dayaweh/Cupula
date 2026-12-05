@@ -6,7 +6,7 @@ Cúpula is a personal life dashboard that runs on one computer. It keeps notes, 
 
 The app and its documentation are in Portuguese. This file is a short English entry point for GitHub.
 
-**Status:** phases 0 to 10 and 10.5 are complete. The next product phase is 11 (MCP and chat).
+**Status:** phases 0 to 10 and 10.5 are complete. The next product phase is 11 (an MCP server).
 
 ## Screens
 
@@ -103,7 +103,7 @@ The case study, with numbers and failures, is in [docs/processo.md](docs/process
 - Windows is the tested environment. macOS and Linux were not validated.
 - The interface and all documents are in Portuguese; this file is the only English entry point.
 - There is no password recovery. The master password is the only thing that opens the data.
-- AI integration is not built yet; it is planned for phase 11.
+- AI integration is not built yet. Phase 11 adds an MCP server so you can connect the AI you already use (such as Claude Desktop or Claude Code); Cúpula will not ship its own model or chat.
 - Google Calendar needs your own Google Cloud project. Shared calendars appear disabled because the minimal scopes do not allow editing them.
 - The static demo has no automated end-to-end test; it is checked by hand.
 - The full end-to-end suite runs locally before a push, not in CI. CI runs types, lint, unit tests, the build and the screens job (layout and accessibility).
