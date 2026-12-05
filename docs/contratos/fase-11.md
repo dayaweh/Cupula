@@ -1,6 +1,6 @@
 # Contrato da fase 11: servidor MCP
 
-Status: rascunho de 05/12/2026, aguardando o aceite do dono. As decisões do dono (entrevista de 04/12/2026) estão na seção 11 e não se reabrem. As escolhas que o contrato fez onde não havia decisão estão em 11.2 e esperam o aceite antes da construção.
+Status: rascunho de 05/12/2026, revisto no mesmo dia depois da revisão do PR #32 (6 achados importantes corrigidos), aguardando o aceite do dono. As decisões do dono (entrevista de 04/12/2026) estão na seção 11 e não se reabrem. As escolhas que o contrato fez onde não havia decisão estão em 11.2 e esperam o aceite antes da construção.
 
 Fontes:
 
@@ -36,8 +36,8 @@ Entra:
   - toda escrita entra no `activity_log` como "MCP · nome do cliente", com o desfazer que já existe;
   - toda leitura entra no registro de acesso da IA (`mcp_access_log`), sem conteúdo: ferramenta, tipo e ids lidos;
   - tela **`/ia/atividade`** com escritas, leituras e pedidos por cliente.
-- **Limites:** 120 chamadas por minuto por cliente; até 50 itens por resposta; texto de nota cortado em 8.000 caracteres por item, com aviso de corte; corpo da requisição até 256 KiB.
-- **O MCP segue o bloqueio do app:** só responde com o cofre aberto e pelo menos uma sessão do dono desbloqueada e válida. Chamada MCP não renova a sessão.
+- **Limites:** 120 chamadas por minuto por cliente; até 50 itens por resposta; texto de nota cortado em 8.000 caracteres por item, com aviso de corte; corpo da requisição até 256 KiB; um item criado por chamada; texto escrito até 64 KiB por chamada.
+- **O MCP segue o bloqueio do app:** só responde com o cofre aberto e pelo menos uma sessão do dono do token desbloqueada e válida. Chamada MCP não renova a sessão.
 
 Não entra: chat ou modelo próprio da Cúpula; embeddings e transcrição; ChatGPT e qualquer cliente que exija endereço público; OAuth; recursos (`resources`) e prompts do MCP; notificações do servidor ao cliente (SSE); escrita em Viagens, Sonhos, Metas, Pessoas e Revisão; anexos e imagens pelo MCP; mexer em senha, cofre, backup, exportação, importação, restauração, Google, clientes MCP e configurações de segurança pelo MCP.
 
@@ -61,14 +61,19 @@ Não entra: chat ou modelo próprio da Cúpula; embeddings e transcrição; Chat
 
 - Formato `cmcp_` + 32 bytes aleatórios em base64url. Mostrado uma vez, na criação; o banco guarda só o SHA-256.
 - Sem prazo de validade; revogar é imediato. Guarda `last_used_at` (gravado no máximo uma vez por minuto).
-- Só no cabeçalho `Authorization: Bearer`; token em query string é recusado.
-- Escopo por cliente: `read` (padrão) ou `write`. Pedido de aprovação existe nos dois escopos, mas só cliente `write` pode pedir para apagar.
+- Só no cabeçalho `Authorization: Bearer`; token em query string é recusado. O servidor procura pelo SHA-256 indexado e nunca compara token em texto.
+- Falhas de autenticação vão para o log do servidor (sem o token) e, acima de 20 por minuto, a rota responde `429` por um minuto. As rotas de descoberta OAuth (`/.well-known/oauth-*`) respondem `404` limpo, para o cliente mostrar "token inválido" em vez de tentar login.
+- A ponte também aceita `CUPULA_MCP_TOKEN_FILE` (caminho de um arquivo com o token), para quem não quer o token no `claude_desktop_config.json`. O README avisa que `claude mcp add --header ...` grava o token no histórico do terminal e mostra como evitar.
+- Escopo por cliente: `read` (padrão) ou `write`. Só cliente `write` tem ferramentas que geram pedido de aprovação; cliente `read` não escreve nem pede.
 
 ### 2.3 Bloqueio e cofre
+
+- O `Vault` ganha `hasUsableSession(userId, now)`: percorre as sessões do usuário, aplica a expiração absoluta e o bloqueio por inatividade (contando o `last_seen_at` em memória), **sem renovar nada nem gravar `locked_at`**. É a única porta do `mcp-gate` para a pergunta "o app está desbloqueado?".
 
 - Com o cofre selado, o servidor responde erro JSON-RPC `-32001` "A Cúpula está fechada. Abra o app e entre com a senha."
 - Com o cofre aberto e todas as sessões do dono bloqueadas ou vencidas: `-32002` "A Cúpula está bloqueada. Desbloqueie o app para a IA continuar."
 - Chamada MCP não toca `last_seen_at` de sessão nenhuma: o bloqueio por inatividade continua decidido só pelo uso no navegador.
+- "Dono" aqui é sempre o dono do token, não o dono do cofre: na 13.5, cada membro depende da própria sessão.
 
 ### 2.4 Ferramentas de leitura
 
@@ -83,7 +88,7 @@ Todas respeitam o interruptor do módulo, o escopo pessoal ou de cúpula e o pap
 | `ver_agenda`                                 | eventos, rotinas e lembretes num intervalo de até 62 dias               | Agenda             |
 | `listar_habitos`, `listar_metas`, `ler_meta` | com progresso e sequência                                               | Metas e Hábitos    |
 | `resumo_financas`, `listar_lancamentos`      | resumo do mês e lançamentos com filtro                                  | Finanças           |
-| `listar_pessoas`, `ler_pessoa`               | sem telefone, e-mail, endereço e foto; aniversário só dia e mês         | Pessoas            |
+| `listar_pessoas`, `ler_pessoa`               | sem telefone, e-mail e foto; aniversário só dia e mês; sem interações   | Pessoas            |
 | `listar_viagens`, `ler_viagem`               | viagens, paradas e roteiro                                              | Viagens            |
 | `listar_sonhos`, `ler_sonho`                 | sonhos e quadros                                                        | Quadro dos Sonhos  |
 | `ler_diario`, `ler_revisao`                  | diário de um dia e revisão de uma semana                                | Diário/Revisão     |
@@ -91,27 +96,36 @@ Todas respeitam o interruptor do módulo, o escopo pessoal ou de cúpula e o pap
 
 ### 2.5 Ferramentas de escrita (cliente `write`)
 
-| Ferramenta                                      | O que faz                                                        | Aprovação    |
-| ----------------------------------------------- | ---------------------------------------------------------------- | ------------ |
-| `criar_nota`                                    | título, pasta e texto em markdown simples                        | não          |
-| `acrescentar_na_nota`                           | acrescenta texto ao fim; não reescreve o que existe              | não          |
-| `renomear_nota`                                 | muda o título                                                    | não          |
-| `criar_tarefa`, `editar_tarefa`                 | título, projeto, prazo, prioridade, status, foco                 | não          |
-| `concluir_tarefa`, `reabrir_tarefa`             |                                                                  | não          |
-| `criar_evento`, `editar_evento`                 | em calendário local; em calendário ligado ao Google, vira pedido | só no Google |
-| `criar_lembrete`                                | lembrete do sino                                                 | não          |
-| `marcar_habito`                                 | marca ou desmarca um dia                                         | não          |
-| `escrever_no_diario`                            | acrescenta ao diário de hoje (cria a nota do dia se faltar)      | não          |
-| `lancar_financa`                                | despesa ou receita simples numa conta, com categoria             | não          |
-| `apagar_nota`, `apagar_tarefa`, `apagar_evento` | manda à lixeira quando a área tem lixeira                        | **sempre**   |
+| Ferramenta                          | O que faz                                                                                                 | Aprovação    |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------ |
+| `criar_nota`                        | título, pasta e texto em markdown simples                                                                 | não          |
+| `acrescentar_na_nota`               | acrescenta texto ao fim; não reescreve o que existe                                                       | não          |
+| `renomear_nota`                     | muda o título                                                                                             | não          |
+| `criar_tarefa`, `editar_tarefa`     | título, projeto, prazo, prioridade, status, foco                                                          | não          |
+| `concluir_tarefa`, `reabrir_tarefa` |                                                                                                           | não          |
+| `criar_evento`, `editar_evento`     | em calendário local; em calendário ligado ao Google, vira pedido                                          | só no Google |
+| `criar_lembrete`                    | lembrete do sino                                                                                          | não          |
+| `marcar_habito`                     | marca ou desmarca um dia                                                                                  | não          |
+| `escrever_no_diario`                | acrescenta ao diário de hoje (cria a nota do dia se faltar)                                               | não          |
+| `lancar_financa`                    | despesa ou receita simples numa conta, com categoria                                                      | não          |
+| `apagar_nota`                       | manda à lixeira de Notas (restaurável por 30 dias)                                                        | **sempre**   |
+| `apagar_tarefa`                     | apaga a tarefa e as subtarefas (o resumo do pedido diz quantas), restaurável pelo Desfazer da Atividade   | **sempre**   |
+| `apagar_evento`                     | só evento sem recorrência ou **uma** ocorrência de série; série inteira ou "daqui para frente" ficam fora | **sempre**   |
+
+Regras de escopo das ferramentas de escrita:
+
+- `editar_evento` em série recorrente mexe só na ocorrência pedida; mudar um evento de calendário local para calendário ligado ao Google vira pedido. Bloco de tempo de tarefa nunca vai ao Google (regra da fase 6), então não gera pedido.
+- Texto escrito tem teto de 64 KiB por chamada e cria no máximo um item por chamada.
 
 Edição de conteúdo existente além de acrescentar fica fora: reescrever uma nota inteira pela IA é o caso mais fácil de perder texto por injeção, e o desfazer não cobre bem edição em bloco.
 
 ### 2.6 Pedidos de aprovação
 
-- O pedido guarda a ferramenta, os argumentos validados, um resumo legível ("Apagar a tarefa 'Pagar IPTU'"), o cliente e o prazo (24 h).
-- Aprovar executa a ação **na hora da aprovação**, com o papel **atual** do dono e o estado atual do item; se o item mudou ou sumiu, o pedido termina como "não executado" com o motivo.
-- Recusar, expirar e executar são finais. O resultado fica no pedido para `consultar_pedido`.
+- O pedido guarda a ferramenta, os argumentos validados, um resumo legível ("Apagar a tarefa 'Pagar IPTU' e 2 subtarefas"), o cliente, o `updated_at` do item no momento do pedido e o prazo (24 h).
+- Estados: `pending` → `approved` (só dentro da transação da aprovação) → `executed` ou `failed`; `rejected` e `expired` saem direto de `pending`. `executed`, `failed`, `rejected` e `expired` são finais.
+- Aprovar é uma transição atômica (`UPDATE ... WHERE status = 'pending' AND expires_at > agora`): clique duplo executa uma vez só, e pedido vencido não executa mesmo antes do job de expiração passar.
+- A execução acontece na hora da aprovação, com o papel **atual** do dono, e confere o item: se o `updated_at` mudou desde o pedido (qualquer edição, inclusive concluir a tarefa) ou o item sumiu, o pedido vira `failed` com o motivo ("O item mudou depois do pedido").
+- O resultado fica no pedido para `consultar_pedido`. Pedidos finais são apagados 90 dias depois, junto com o registro de acesso.
 - Até 20 pedidos pendentes por cliente; acima disso a ferramenta recusa com "Há pedidos demais esperando aprovação".
 
 ### 2.7 O conteúdo é dado, não instrução
@@ -123,12 +137,16 @@ Edição de conteúdo existente além de acrescentar fica fora: reescrever uma n
 ### 2.8 Interruptores e o que nunca sai
 
 - Módulo desligado: suas ferramentas somem da lista (`tools/list`) e a busca não devolve seus itens.
+- **O interruptor vale também por id.** As ferramentas de Notas recusam (`-32004`) página de diário ou revisão quando Diário/Revisão está desligado (reaproveitando `specialPageKindOf` de `special-page-guard.ts`) e, com o módulo dono desligado, a nota ligada a pessoa, viagem ou sonho. Com o módulo ligado, diário e revisão continuam só do próprio dono (ADR 0018).
+- Com Pessoas desligado, menções e participantes em tarefas, eventos e notas saem como "[pessoa]", sem nome nem id.
 - Interruptor geral desligado: `/mcp` responde `-32003` "A IA conectada está desligada nas Configurações".
-- Nunca saem pelo MCP: senha, hashes, tokens (Google e MCP), chaves, caminhos do disco, anexos e imagens, e de Pessoas o telefone, o e-mail, o endereço e a foto.
+- Nunca saem pelo MCP: senha, hashes, tokens (Google e MCP), chaves, caminhos do disco, anexos e imagens (de qualquer área), e de Pessoas o telefone, o e-mail, a foto e as interações.
+- Limite honesto: a garantia vale para os **campos**. Um telefone escrito à mão numa nota, no apelido ou em "como nos conhecemos" é texto livre e sai como o resto do texto quando o módulo está ligado.
+- A pendência da fase 7 ("pessoa fora do contexto por padrão, com opt-in") é cumprida pelo módulo Pessoas desligado por padrão; ligar o módulo é o opt-in.
 
 ### 2.9 Cúpula: a resposta explícita do ADR 0014
 
-**Clientes MCP, pedidos e registro de acesso são sempre pessoais.** Não moram em cúpula, nenhum membro vê o cliente, os pedidos ou o registro de outro. A IA age **com o papel do dono e nunca acima dele**: numa cúpula onde o dono é leitor, as ferramentas de escrita recusam com o mesmo `403` traduzido; não-membro não enxerga o item (`404`, como nas rotas). A fase 13.5 herda isso sem mudança: cada membro conecta a própria IA com o próprio token.
+**Clientes MCP, pedidos e registro de acesso são sempre pessoais.** Diário e revisão continuam sempre pessoais com a IA (ADR 0018): `escrever_no_diario`, `ler_diario` e `ler_revisao` só alcançam os do dono do token. Não moram em cúpula, nenhum membro vê o cliente, os pedidos ou o registro de outro. A IA age **com o papel do dono e nunca acima dele**: numa cúpula onde o dono é leitor, as ferramentas de escrita recusam com o mesmo `403` traduzido; não-membro não enxerga o item (`404`, como nas rotas). A fase 13.5 herda isso sem mudança: cada membro conecta a própria IA com o próprio token.
 
 ### 2.10 Integração com as outras áreas (decisão 10)
 
@@ -137,6 +155,8 @@ Edição de conteúdo existente além de acrescentar fica fora: reescrever uma n
 - **Busca:** a ferramenta `buscar` reaproveita o serviço de `/busca`, com os mesmos filtros e as mesmas regras de diário e revisão só para o dono.
 - **Configurações:** seção nova "IA conectada" ao lado de "Recursos online".
 - **Ctrl+K:** comandos "Pedidos da IA" e "Atividade da IA".
+- **Início:** sem cartão novo nesta fase; os pedidos pendentes chegam pelo sino.
+- **Pessoas:** com o módulo desligado, menções viram "[pessoa]" (2.8).
 
 ## 3. Esquema
 
@@ -152,8 +172,7 @@ Edição de conteúdo existente além de acrescentar fica fora: reescrever uma n
 
 ### 3.3 Exportação, backup e importação
 
-- `mcp_clients` não entra na exportação em claro (token é credencial, como o do Google); entra no backup cifrado. Importar numa pasta nova deixa a lista vazia.
-- `mcp_approvals` e `mcp_access_log` entram na exportação e no backup; a importação confere dono, formatos e referências como nas outras tabelas.
+- As três tabelas entram no **backup cifrado** (cópia do banco inteiro) e ficam **fora da exportação em claro**: `EXPORT_EXCLUDED_TABLES` e `IMPORT_EXCLUDED_TABLES` ganham `mcp_clients`, `mcp_approvals` e `mcp_access_log`. O token é credencial, como o do Google; pedidos e registro dependem dos clientes e guardam argumentos com conteúdo de nota ou valor financeiro. Importar numa pasta nova começa sem clientes, pedidos nem registro.
 
 ### 3.4 Registro de entidades
 
@@ -166,14 +185,22 @@ Edição de conteúdo existente além de acrescentar fica fora: reescrever uma n
 - `packages/domain/src/services/mcp-clients.ts`: criar, listar, revogar, autenticar pelo hash, gravar último uso.
 - `packages/domain/src/services/mcp-approvals.ts`: criar, listar, aprovar (executa revalidando), recusar, expirar.
 - `packages/domain/src/services/mcp-access.ts`: registrar leitura e consultar o registro.
-- `packages/domain/src/services/mcp-gate.ts`: cofre aberto, sessão desbloqueada, interruptores e limite por minuto.
-- Jobs: `mcpExpireApprovals` (a cada 5 min) e `mcpPurgeAccessLog` (diário).
+- `packages/domain/src/services/mcp-gate.ts`: cofre aberto, sessão desbloqueada (pelo `Vault.hasUsableSession`), interruptores (inclusive por id, 2.8) e limite por minuto.
+- `packages/domain/src/vault.ts`: método novo `hasUsableSession(userId, now)` (2.3).
+- Jobs: `mcpExpireApprovals` (a cada 5 min) e `mcpPurge` (diário: registro de acesso e pedidos finais com mais de 90 dias).
 
 ## 5. API
 
 ### 5.1 MCP
 
-- `POST /mcp`: só `Authorization: Bearer`; isenta de cookie de sessão, CSRF e checagem de `Origin` de navegador, mas **recusa qualquer `Origin` presente que não seja o canônico** (proteção contra DNS rebinding exigida pela especificação) e mantém a lista de `Host` permitidos, que passa a aceitar `127.0.0.1:<porta>` só nesta rota.
+- `POST /mcp`: só `Authorization: Bearer`.
+- Middlewares globais, um a um:
+  - `hostAllowlist`: nesta rota aceita só `127.0.0.1:<porta>` e `cupula.localhost:<porta>`; `localhost`, `[::1]` e outra porta são recusados;
+  - `originCheck`: continua valendo e **recusa qualquer `Origin` presente que não seja o canônico** (proteção contra DNS rebinding exigida pela especificação); sem `Origin` passa;
+  - `csrfGuard` e `sessionGuard`: não se aplicam a `/mcp`;
+  - `bodyLimits`: teto próprio de 256 KiB para `/mcp`;
+  - `contentTypeGuard`: `/mcp` exige `Content-Type: application/json` e `Accept` com `application/json`.
+- Um teste prova que cada exceção vale só para `/mcp` e não vaza para `/api/v1`.
 - Falha de autenticação: `401` com `WWW-Authenticate: Bearer`, sem dizer se o token existe.
 
 ### 5.2 Rotas do app (`/api/v1`, mesmas regras de sessão, CSRF, `Origin` e cota)
@@ -182,7 +209,8 @@ Edição de conteúdo existente além de acrescentar fica fora: reescrever uma n
 - `GET /ai/approvals?status=`, `POST /ai/approvals/:id/approve`, `POST /ai/approvals/:id/reject`.
 - `GET /ai/activity?clientId=&kind=&cursor=`.
 - `GET/PATCH /settings` ganha `ai`.
-- Criar cliente e ligar escopo `write` pedem a senha mestra na mesma requisição, como trocar a pasta de backup.
+- Pedem a senha mestra na mesma requisição, como trocar a pasta de backup: criar cliente, ligar escopo `write`, ligar o interruptor geral e ligar os módulos Finanças, Pessoas e Diário/Revisão. Desligar qualquer coisa e revogar não pedem.
+- Aprovar e recusar pedido é sessão e CSRF, sem senha: a aprovação é o clique humano, e quem tem a sessão aberta já tem os dados na tela.
 
 ### 5.3 Códigos de erro
 
@@ -203,7 +231,7 @@ JSON-RPC: `-32001` fechada, `-32002` bloqueada, `-32003` desligada, `-32004` mó
 
 ### 6.2 Testes de segurança obrigatórios
 
-Token errado, revogado, em query string e ausente; `Origin` estranho; `Host` estranho; cofre selado; todas as sessões bloqueadas; interruptor geral e de módulo desligados; cliente `read` tentando escrever; papel leitor em cúpula; não-membro; pedido aprovado depois de o papel cair; pedido expirado; limite por minuto; resposta sem campo proibido (telefone, e-mail, foto, token, caminho).
+Token errado, revogado, em query string e ausente; mais de 20 falhas por minuto; `Origin` estranho; `Host` estranho (`localhost`, `[::1]`, outra porta); exceções de middleware sem vazar para `/api/v1`; diário, revisão e nota de pessoa por id com o módulo desligado; menção a pessoa com Pessoas desligado; aprovação em clique duplo; aprovação de pedido vencido antes do job; item editado entre pedido e aprovação; cofre selado; todas as sessões bloqueadas; interruptor geral e de módulo desligados; cliente `read` tentando escrever; papel leitor em cúpula; não-membro; pedido aprovado depois de o papel cair; pedido expirado; limite por minuto; resposta sem campo proibido (telefone, e-mail, foto, token, caminho).
 
 ## 7. Front
 
@@ -234,11 +262,11 @@ Schemas em `packages/contracts`, migração `0018_mcp.sql`, `settings.ai`, expor
 
 ### 9.3 Pista B: domínio (depende de A)
 
-`mcp/tools.ts`, `mcp/render.ts` e os quatro serviços, com TDD pela costura de domínio.
+`mcp/tools.ts`, `mcp/render.ts`, os quatro serviços e o `Vault.hasUsableSession`, com TDD pela costura de domínio.
 
 ### 9.4 Pista C: servidor (depende de B)
 
-Rota `/mcp` com o SDK, rotas `/ai/*`, ajustes de `Host`/`Origin`/CSRF só para `/mcp`, jobs.
+Rota `/mcp` com o SDK, rotas `/ai/*`, ajustes de `hostAllowlist`, `csrfGuard`, `sessionGuard`, `bodyLimits` e `contentTypeGuard` só para `/mcp` (5.1), rotas de descoberta OAuth com 404, jobs.
 
 ### 9.5 Pista D: ponte stdio (depende só do contrato da rota)
 
@@ -272,6 +300,8 @@ Segurança, revisão (`/code-review high` com Opus 5.5 e segunda opinião), QA n
 
 ### 11.1 Decididas na entrevista
 
+Q1, Q2, Q7, Q8, Q9 e Q11 tratavam do chat próprio e caíram com a Q12.
+
 1. (Q12) Fase 11 só com camada de ferramentas e servidor MCP; sem chat nem IA própria; substitui a decisão 3 (decisão 22).
 2. (Q3) Conexão local com token por cliente, só com o cofre aberto.
 3. (Q4) Ler, buscar, criar e editar livres e registrados; apagar e mandar para fora só com aprovação na tela; senha, cofre, backup, exportação, restauração e segurança nunca; cliente novo só lê.
@@ -294,8 +324,13 @@ Segurança, revisão (`/code-review high` com Opus 5.5 e segunda opinião), QA n
 2. Evento em calendário ligado ao Google conta como "mandar para fora" e vira pedido (2.5).
 3. Criar cliente e ligar escopo de escrita pedem a senha mestra (5.2).
 4. Até 10 clientes, 20 pedidos pendentes por cliente e registro de leitura guardado por 90 dias (1, 2.6, 3.1).
-5. Pessoas expõe só nome, empresa, cargo, círculos, tags, notas e aniversário (dia e mês); telefone, e-mail, endereço e foto nunca (2.4, 2.8).
+5. Pessoas expõe só nome, empresa, cargo, círculos, tags, notas e aniversário (dia e mês); telefone, e-mail, foto e interações nunca (2.4, 2.8).
 6. Clientes MCP fora da exportação em claro, como o token do Google (3.3).
 7. Texto de nota cortado em 8.000 caracteres por item e corpo de requisição até 256 KiB (1).
 8. MCP sem estado de sessão: `GET`/`DELETE /mcp` respondem 405 (2.1).
 9. ADR 0019 registra o MCP como a única porta de IA do app (9.7).
+10. O interruptor de módulo vale por id: diário, revisão e notas ligadas a pessoa, viagem ou sonho recusadas com o módulo desligado; menções a pessoa viram "[pessoa]" com Pessoas desligado (2.8).
+11. `apagar_tarefa` leva as subtarefas; `apagar_evento` só evento simples ou uma ocorrência; `editar_evento` em série só na ocorrência (2.5).
+12. Clientes, pedidos e registro ficam todos fora da exportação em claro e dentro do backup cifrado; pedidos finais apagados com 90 dias (2.6, 3.3).
+13. Senha mestra também para ligar o interruptor geral e os módulos Finanças, Pessoas e Diário/Revisão (5.2).
+14. Mais de 20 falhas de autenticação por minuto respondem 429; descoberta OAuth responde 404; a ponte aceita o token por arquivo (2.2).
