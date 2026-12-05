@@ -1,0 +1,217 @@
+import { and, eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MCP_LIMITS } from '@cupula/contracts';
+import { activityLog, mcpAccessLog, mcpApprovals, newId } from '@cupula/db';
+import type { Ctx } from '../ctx.ts';
+import { openMcpFixture } from '../test-support/mcp-fixture.ts';
+import type { McpFixture } from '../test-support/mcp-fixture.ts';
+import { createMcpAccessService } from './mcp-access.ts';
+import type { McpAccessService } from './mcp-access.ts';
+import { createMcpApprovalsService } from './mcp-approvals.ts';
+import { createMcpClientsService } from './mcp-clients.ts';
+
+const DAY = 86_400_000;
+
+let fixture: McpFixture;
+let service: McpAccessService;
+let clientId: string;
+
+beforeEach(async () => {
+  fixture = await openMcpFixture();
+  service = createMcpAccessService(fixture.core);
+  clientId = createMcpClientsService(fixture.core).create(fixture.ctx, {
+    name: 'Claude Code',
+    scope: 'write',
+  }).client.id;
+});
+
+afterEach(() => {
+  fixture.close();
+});
+
+function insertWrite(createdAt: number, actorType: 'mcp' | 'user' = 'mcp'): string {
+  const id = newId();
+  fixture.handle.db
+    .insert(activityLog)
+    .values({
+      id,
+      userId: fixture.ctx.userId,
+      createdAt,
+      updatedAt: createdAt,
+      actorType,
+      actorId: actorType === 'mcp' ? clientId : fixture.ctx.userId,
+      action: 'create',
+      entityType: 'page',
+      entityId: 'pagina-1',
+      summary: 'Nota criada pela IA',
+      undoable: true,
+    })
+    .run();
+  return id;
+}
+
+describe('mcp-access (3.1)', () => {
+  it('corta entityIds no teto de itens por resposta e não guarda conteúdo', () => {
+    const ids = Array.from({ length: 60 }, (_, index) => `item-${String(index)}`);
+    service.record(fixture.ctx, {
+      clientId,
+      tool: 'ler_nota',
+      entityType: 'page',
+      entityIds: ids,
+      outcome: 'ok',
+    });
+    const rows = fixture.handle.db.select().from(mcpAccessLog).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.entityIdsJson).toHaveLength(MCP_LIMITS.maxItemsPerResponse);
+    expect(rows[0]?.entityIdsJson?.[0]).toBe('item-0');
+    expect(JSON.stringify(rows[0])).not.toContain('conteúdo');
+  });
+
+  it('lista leituras, pedidos e escritas misturados com nome do cliente', () => {
+    const now = fixture.env.clock.now();
+    service.record(fixture.ctx, {
+      clientId,
+      tool: 'ler_nota',
+      entityType: 'page',
+      entityIds: ['pagina-1'],
+      outcome: 'ok',
+    });
+    fixture.env.clock.advance(1000);
+    const approval = createMcpApprovalsService(fixture.core).create(fixture.ctx, {
+      clientId,
+      tool: 'apagar_nota',
+      args: { id: 'pagina-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: now,
+    });
+    fixture.env.clock.advance(1000);
+    const writeId = insertWrite(fixture.env.clock.now());
+
+    const page = service.list(fixture.ctx, { limit: 10 });
+    expect(page.items.map((item) => item.kind)).toEqual(['write', 'approval', 'read']);
+    expect(page.items.every((item) => item.clientName === 'Claude Code')).toBe(true);
+    expect(page.items[0]).toMatchObject({
+      kind: 'write',
+      tool: 'page',
+      summary: 'Nota criada pela IA',
+      entityType: 'page',
+      entityId: 'pagina-1',
+      undoable: true,
+    });
+    expect(page.items[1]).toMatchObject({
+      id: approval.id,
+      kind: 'approval',
+      tool: 'apagar_nota',
+      summary: 'Apagar a nota "Lista"',
+      outcome: null,
+      undoable: false,
+    });
+    expect(page.items[2]).toMatchObject({
+      kind: 'read',
+      tool: 'ler_nota',
+      entityType: 'page',
+      outcome: 'ok',
+      undoable: false,
+    });
+    expect(writeId).toBe(page.items[0]?.id);
+  });
+
+  it('filtra por cliente e por tipo', () => {
+    const other = createMcpClientsService(fixture.core).create(fixture.ctx, {
+      name: 'Outro cliente',
+      scope: 'read',
+    });
+    service.record(fixture.ctx, {
+      clientId,
+      tool: 'ler_nota',
+      entityType: 'page',
+      entityIds: ['a'],
+      outcome: 'ok',
+    });
+    service.record(fixture.ctx, {
+      clientId: other.client.id,
+      tool: 'ler_tarefa',
+      entityType: 'task',
+      entityIds: ['b'],
+      outcome: 'denied',
+    });
+    insertWrite(fixture.env.clock.now());
+    expect(service.list(fixture.ctx, { kind: 'read', limit: 10 }).items).toHaveLength(2);
+    expect(service.list(fixture.ctx, { clientId: other.client.id, limit: 10 }).items).toHaveLength(
+      1,
+    );
+    expect(service.list(fixture.ctx, { kind: 'write', limit: 10 }).items).toHaveLength(1);
+  });
+
+  it('ignora escrita de ator que não é mcp', () => {
+    insertWrite(fixture.env.clock.now(), 'user');
+    expect(service.list(fixture.ctx, { limit: 10 }).items).toEqual([]);
+  });
+
+  it('pagina com cursor', () => {
+    for (let index = 0; index < 3; index += 1) {
+      service.record(fixture.ctx, {
+        clientId,
+        tool: `ler_${String(index)}`,
+        entityType: 'page',
+        entityIds: [`p${String(index)}`],
+        outcome: 'ok',
+      });
+      fixture.env.clock.advance(1000);
+    }
+    const first = service.list(fixture.ctx, { limit: 2 });
+    expect(first.items).toHaveLength(2);
+    expect(first.nextCursor).not.toBeNull();
+    const cursor = first.nextCursor;
+    if (cursor === null) {
+      throw new Error('A primeira página não teve cursor.');
+    }
+    const second = service.list(fixture.ctx, { limit: 2, cursor });
+    expect(second.items).toHaveLength(1);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('purga leitura e pedidos finais com mais de 90 dias e mantém pendentes', () => {
+    const now = fixture.env.clock.now();
+    const old = now - (MCP_LIMITS.retentionDays + 1) * DAY;
+    const oldCtx: Ctx = { ...fixture.ctx, now: () => old };
+    service.record(oldCtx, {
+      clientId,
+      tool: 'ler_nota',
+      entityType: 'page',
+      entityIds: ['a'],
+      outcome: 'ok',
+    });
+    service.record(fixture.ctx, {
+      clientId,
+      tool: 'ler_nota',
+      entityType: 'page',
+      entityIds: ['b'],
+      outcome: 'ok',
+    });
+    const approvals = createMcpApprovalsService(fixture.core);
+    const final = approvals.create(oldCtx, {
+      clientId,
+      tool: 'apagar_nota',
+      args: { id: 'a' },
+      summary: 'Final',
+      itemUpdatedAt: old,
+    });
+    approvals.create(oldCtx, {
+      clientId,
+      tool: 'apagar_nota',
+      args: { id: 'b' },
+      summary: 'Pendente',
+      itemUpdatedAt: old,
+    });
+    fixture.handle.db
+      .update(mcpApprovals)
+      .set({ status: 'failed' })
+      .where(and(eq(mcpApprovals.id, final.id), eq(mcpApprovals.userId, fixture.ctx.userId)))
+      .run();
+
+    expect(service.purge(now)).toEqual({ accessLogs: 1, approvals: 1 });
+    expect(fixture.handle.db.select().from(mcpAccessLog).all()).toHaveLength(1);
+    expect(fixture.handle.db.select().from(mcpApprovals).all()).toHaveLength(1);
+  });
+});

@@ -1,0 +1,172 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MCP_LIMITS } from '@cupula/contracts';
+import { newId, users } from '@cupula/db';
+import type { Ctx } from '../ctx.ts';
+import { NotFoundError, ValidationError } from '../errors.ts';
+import { openMcpFixture } from '../test-support/mcp-fixture.ts';
+import type { McpFixture } from '../test-support/mcp-fixture.ts';
+import { createMcpApprovalsService } from './mcp-approvals.ts';
+import type { McpApprovalOrder, McpApprovalsService } from './mcp-approvals.ts';
+import { createMcpClientsService } from './mcp-clients.ts';
+
+let fixture: McpFixture;
+let service: McpApprovalsService;
+let clientId: string;
+
+beforeEach(async () => {
+  fixture = await openMcpFixture();
+  service = createMcpApprovalsService(fixture.core);
+  clientId = createMcpClientsService(fixture.core).create(fixture.ctx, {
+    name: 'Claude Code',
+    scope: 'write',
+  }).client.id;
+});
+
+afterEach(() => {
+  fixture.close();
+});
+
+function createApproval(summary = 'Apagar a tarefa "Pagar IPTU" e 2 subtarefas'): string {
+  return service.create(fixture.ctx, {
+    clientId,
+    tool: 'apagar_tarefa',
+    args: { id: 'tarefa-1' },
+    summary,
+    itemUpdatedAt: fixture.env.clock.now(),
+    subtaskCount: 2,
+  }).id;
+}
+
+function otherUserCtx(): Ctx {
+  const now = fixture.env.clock.now();
+  const id = newId();
+  fixture.handle.db
+    .insert(users)
+    .values({ id, createdAt: now, updatedAt: now, displayName: 'Outra pessoa' })
+    .run();
+  return { ...fixture.ctx, userId: id };
+}
+
+describe('mcp-approvals (2.6)', () => {
+  it('cria pendente com prazo de 24 h e nome do cliente', () => {
+    const now = fixture.env.clock.now();
+    const approval = service.create(fixture.ctx, {
+      clientId,
+      tool: 'apagar_nota',
+      args: { id: 'nota-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: now,
+    });
+    expect(approval).toMatchObject({
+      clientId,
+      clientName: 'Claude Code',
+      tool: 'apagar_nota',
+      summary: 'Apagar a nota "Lista"',
+      status: 'pending',
+      createdAt: now,
+      expiresAt: now + MCP_LIMITS.approvalTtlMs,
+      decidedAt: null,
+    });
+    expect(service.get(fixture.ctx, approval.id)).toEqual(approval);
+    expect(service.list(fixture.ctx, {}).items).toEqual([approval]);
+  });
+
+  it('clique duplo executa uma vez só', () => {
+    const id = createApproval();
+    const orders: McpApprovalOrder[] = [];
+    const execute = (order: McpApprovalOrder) => {
+      orders.push(order);
+      return { ok: true as const, result: { apagadas: 1 } };
+    };
+    const first = service.approve(fixture.ctx, id, execute);
+    const second = service.approve(fixture.ctx, id, execute);
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({
+      id,
+      clientId,
+      userId: fixture.ctx.userId,
+      tool: 'apagar_tarefa',
+      args: { id: 'tarefa-1' },
+      itemUpdatedAt: fixture.env.clock.now(),
+      subtaskCount: 2,
+    });
+    expect(first.status).toBe('executed');
+    expect(second.status).toBe('executed');
+    expect(first.result).toEqual({ apagadas: 1 });
+    expect(first.decidedAt).toBe(fixture.env.clock.now());
+  });
+
+  it('pedido vencido não executa mesmo antes do expire', () => {
+    const id = createApproval();
+    fixture.env.clock.advance(MCP_LIMITS.approvalTtlMs + 1);
+    let calls = 0;
+    const result = service.approve(fixture.ctx, id, () => {
+      calls += 1;
+      return { ok: true as const, result: { feito: true } };
+    });
+    expect(calls).toBe(0);
+    expect(result.status).toBe('pending');
+  });
+
+  it('execute com ok: false grava failed e o motivo', () => {
+    const id = createApproval();
+    const approval = service.approve(fixture.ctx, id, () => ({
+      ok: false as const,
+      reason: 'O item mudou depois do pedido',
+    }));
+    expect(approval.status).toBe('failed');
+    expect(approval.result).toEqual({ reason: 'O item mudou depois do pedido' });
+  });
+
+  it('execute que lança grava failed e a mensagem', () => {
+    const id = createApproval();
+    const approval = service.approve(fixture.ctx, id, () => {
+      throw new Error('O item desapareceu');
+    });
+    expect(approval.status).toBe('failed');
+    expect(approval.result).toEqual({ reason: 'O item desapareceu' });
+  });
+
+  it('recusar e expirar saem só de pending', () => {
+    const rejected = createApproval('Recusar');
+    const expired = createApproval('Expirar');
+    const done = createApproval('Concluir');
+    service.reject(fixture.ctx, rejected);
+    expect(service.get(fixture.ctx, rejected).status).toBe('rejected');
+    expect(service.reject(fixture.ctx, rejected).status).toBe('rejected');
+    service.approve(fixture.ctx, done, () => ({ ok: true as const, result: { ok: true } }));
+    expect(service.reject(fixture.ctx, done).status).toBe('executed');
+
+    fixture.env.clock.advance(MCP_LIMITS.approvalTtlMs + 1);
+    expect(service.expire(fixture.env.clock.now())).toBe(1);
+    expect(service.get(fixture.ctx, expired).status).toBe('expired');
+    expect(service.get(fixture.ctx, rejected).status).toBe('rejected');
+    expect(service.get(fixture.ctx, done).status).toBe('executed');
+    expect(service.expire(fixture.env.clock.now())).toBe(0);
+  });
+
+  it('limita a 20 pendentes por cliente', () => {
+    for (let index = 0; index < MCP_LIMITS.maxPendingApprovalsPerClient; index += 1) {
+      createApproval(`Pedido ${String(index)}`);
+    }
+    expect(() => createApproval('Pedido 21')).toThrow(
+      new ValidationError('Há pedidos demais esperando aprovação'),
+    );
+    const first = service.list(fixture.ctx, {}).items[0];
+    if (first === undefined) {
+      throw new Error('Nenhum pedido pendente.');
+    }
+    service.reject(fixture.ctx, first.id);
+    expect(() => createApproval('Depois da recusa')).not.toThrow();
+  });
+
+  it('pedido de outro usuário dá NotFoundError', () => {
+    const id = createApproval();
+    const other = otherUserCtx();
+    expect(() => service.get(other, id)).toThrow(NotFoundError);
+    expect(() => service.reject(other, id)).toThrow(NotFoundError);
+    expect(() => service.approve(other, id, () => ({ ok: true as const, result: {} }))).toThrow(
+      NotFoundError,
+    );
+  });
+});

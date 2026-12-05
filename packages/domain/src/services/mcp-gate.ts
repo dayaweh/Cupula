@@ -1,0 +1,140 @@
+import { and, eq } from 'drizzle-orm';
+import { MCP_LIMITS } from '@cupula/contracts';
+import type { AiSettings, ErrorCode, McpClient, McpModule, ServerState } from '@cupula/contracts';
+import { dreams, people, scoped, travelTrips } from '@cupula/db';
+import type { Core } from '../core.ts';
+import { DomainError } from '../errors.ts';
+import { cachedSettings } from './settings.ts';
+import type { DeepReadonly } from './settings.ts';
+import { specialPageKindOf } from './special-page-guard.ts';
+
+export const MCP_RPC_ERRORS = Object.freeze({
+  VAULT_SEALED: -32001,
+  VAULT_LOCKED: -32002,
+  AI_DISABLED: -32003,
+  MODULE_DISABLED: -32004,
+  RATE_LIMITED: -32005,
+  FORBIDDEN: -32006,
+  NOT_FOUND: -32007,
+  INVALID_ARGUMENTS: -32602,
+} as const);
+
+export type McpGateRpcCode = -32001 | -32002 | -32003 | -32004 | -32005;
+
+const DOMAIN_CODE: Readonly<Record<McpGateRpcCode, ErrorCode>> = Object.freeze({
+  [-32001]: 'sealed',
+  [-32002]: 'locked',
+  [-32003]: 'forbidden',
+  [-32004]: 'forbidden',
+  [-32005]: 'rate_limited',
+});
+
+export const MCP_VAULT_SEALED_MESSAGE = 'A Cúpula está fechada. Abra o app e entre com a senha.';
+export const MCP_VAULT_LOCKED_MESSAGE =
+  'A Cúpula está bloqueada. Desbloqueie o app para a IA continuar.';
+export const MCP_AI_DISABLED_MESSAGE = 'A IA conectada está desligada nas Configurações.';
+export const MCP_MODULE_DISABLED_MESSAGE = 'Este módulo está desligado nas Configurações.';
+export const MCP_RATE_LIMITED_MESSAGE =
+  'Muitas chamadas em um minuto. Aguarde antes de tentar de novo.';
+
+export class McpGateError extends DomainError {
+  readonly rpcCode: McpGateRpcCode;
+  readonly code: ErrorCode;
+
+  constructor(rpcCode: McpGateRpcCode, message: string) {
+    super(message);
+    this.rpcCode = rpcCode;
+    this.code = DOMAIN_CODE[rpcCode];
+  }
+}
+
+export interface McpGateVault {
+  readonly state: ServerState;
+  hasUsableSession(userId: string, now: number): boolean;
+}
+
+export interface McpGateOptions {
+  readonly vault: McpGateVault;
+}
+
+export interface McpGateCheckOptions {
+  readonly module?: McpModule;
+  readonly now: number;
+}
+
+export interface McpGateService {
+  check(userId: string, client: McpClient, options: McpGateCheckOptions): void;
+  assertPageAllowed(userId: string, pageId: string): void;
+}
+
+export function createMcpGateService(core: Core, options: McpGateOptions): McpGateService {
+  const calls = new Map<string, number[]>();
+
+  function readAi(userId: string): DeepReadonly<AiSettings> {
+    return cachedSettings(core, userId).ai;
+  }
+
+  function enforceRate(clientId: string, now: number): void {
+    const current = (calls.get(clientId) ?? []).filter((at) => now - at < 60_000);
+    if (current.length >= MCP_LIMITS.callsPerMinute) {
+      calls.set(clientId, current);
+      throw new McpGateError(MCP_RPC_ERRORS.RATE_LIMITED, MCP_RATE_LIMITED_MESSAGE);
+    }
+    current.push(now);
+    calls.set(clientId, current);
+  }
+
+  function moduleDisabled(): never {
+    throw new McpGateError(MCP_RPC_ERRORS.MODULE_DISABLED, MCP_MODULE_DISABLED_MESSAGE);
+  }
+
+  return {
+    check(userId, client, checkOptions) {
+      if (options.vault.state !== 'open') {
+        throw new McpGateError(MCP_RPC_ERRORS.VAULT_SEALED, MCP_VAULT_SEALED_MESSAGE);
+      }
+      if (!options.vault.hasUsableSession(userId, checkOptions.now)) {
+        throw new McpGateError(MCP_RPC_ERRORS.VAULT_LOCKED, MCP_VAULT_LOCKED_MESSAGE);
+      }
+      const ai = readAi(userId);
+      if (!ai.enabled) {
+        throw new McpGateError(MCP_RPC_ERRORS.AI_DISABLED, MCP_AI_DISABLED_MESSAGE);
+      }
+      if (checkOptions.module !== undefined && !ai.modules[checkOptions.module]) {
+        moduleDisabled();
+      }
+      enforceRate(client.id, checkOptions.now);
+    },
+
+    assertPageAllowed(userId, pageId) {
+      const ai = readAi(userId);
+      if (specialPageKindOf(core.db, userId, pageId) !== null && !ai.modules.journal) {
+        moduleDisabled();
+      }
+      const person = core.db
+        .select({ id: people.id })
+        .from(people)
+        .where(and(scoped(people, userId), eq(people.pageId, pageId)))
+        .get();
+      if (person !== undefined && !ai.modules.people) {
+        moduleDisabled();
+      }
+      const trip = core.db
+        .select({ id: travelTrips.id })
+        .from(travelTrips)
+        .where(and(scoped(travelTrips, userId), eq(travelTrips.pageId, pageId)))
+        .get();
+      if (trip !== undefined && !ai.modules.travel) {
+        moduleDisabled();
+      }
+      const dream = core.db
+        .select({ id: dreams.id })
+        .from(dreams)
+        .where(and(scoped(dreams, userId), eq(dreams.pageId, pageId)))
+        .get();
+      if (dream !== undefined && !ai.modules.dreams) {
+        moduleDisabled();
+      }
+    },
+  };
+}

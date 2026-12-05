@@ -20,6 +20,7 @@ const ALLOWED = [
   'services/google-jobs.ts',
   'services/index.ts',
   'services/journal.ts',
+  'services/mcp-approvals.ts',
   'services/note-databases.ts',
   'services/page-versions.ts',
   'services/pages-content.ts',
