@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cupolas, newId, pages, users } from '@cupula/db';
+import { LIMITS } from '@cupula/contracts';
 import type { McpModule } from '@cupula/contracts';
 import { addDays, formatDay, weekdayOfDay } from '../calendar-time.ts';
+import { userCtx } from '../ctx.ts';
 import { MCP_RPC_ERRORS } from '../services/mcp-gate.ts';
-import { assertNoForbiddenFields, openToolsHarness } from '../test-support/mcp-tools-harness.ts';
+import {
+  SEED_LITERALS,
+  assertNoForbiddenFields,
+  openToolsHarness,
+} from '../test-support/mcp-tools-harness.ts';
 import type { ToolsHarness } from '../test-support/mcp-tools-harness.ts';
 
 const TIME_ZONE = 'America/Sao_Paulo';
@@ -36,8 +42,8 @@ function seed(harness: ToolsHarness): Seed {
     role: 'Fotógrafa',
     metWhere: 'Na feira de arte',
     birthday: { month: 4, day: 12, year: 1988 },
-    phones: [{ label: 'Celular', number: '+55 11 99999-0000' }],
-    emails: [{ label: 'Casa', address: 'marina@example.com' }],
+    phones: [{ label: 'Celular', number: SEED_LITERALS.phone }],
+    emails: [{ label: 'Casa', address: SEED_LITERALS.email }],
     pageId: personPage.id,
   });
 
@@ -472,5 +478,214 @@ describe('ferramentas de leitura (2.4)', () => {
       const resposta = h.call(nome, args);
       assertNoForbiddenFields(resposta);
     }
+  });
+});
+
+describe('correções da revisão do PR #35 (fase 11)', () => {
+  it('ver_agenda não expõe idade nem ano de nascimento de Pessoas', async () => {
+    const h = await open();
+    const s = seed(h);
+    const [, mesTexto, diaTexto] = s.today.split('-');
+    const mes = Number(mesTexto);
+    const dia = Number(diaTexto);
+    const pessoa = h.services.people.create(h.ctx, {
+      name: 'Clara Nunes',
+      birthday: { month: mes, day: dia, year: 1990 },
+    });
+    const agenda = h.call('ver_agenda', { de: s.today, ate: addDays(s.today, 1) });
+    const itens = agenda['itens'] as { tipo: string; id: string; titulo: string }[];
+    const aniversario = itens.find((item) => item.tipo === 'person' && item.id === pessoa.id);
+    expect(aniversario?.titulo).toBe('Clara Nunes');
+    expect(aniversario?.titulo).not.toMatch(/\d/);
+    expect(JSON.stringify(agenda)).not.toContain('anos');
+    expect(JSON.stringify(agenda)).not.toContain('1990');
+  });
+
+  it('buscar com Pessoas desligado não devolve trecho de página', async () => {
+    const h = await open({ people: false });
+    const s = seed(h);
+    const nota = h.services.pages.create(h.ctx, {
+      title: 'Conversa',
+      doc: h.newDoc(
+        h.paragraph([
+          h.text('Falei com '),
+          h.personMention(s.personId, 'Marina Lopes'),
+          h.text(' sobre bolo'),
+        ]),
+      ),
+    });
+    const resposta = h.call('buscar', { texto: 'bolo' });
+    expect(JSON.stringify(resposta)).not.toContain('Marina');
+    const itens = resposta['itens'] as { id: string; trecho: unknown }[];
+    const item = itens.find((hit) => hit.id === nota.id);
+    expect(item?.trecho).toBeNull();
+  });
+
+  it('buscar com Sonhos desligado também esconde o trecho de página', async () => {
+    const h = await open({ dreams: false });
+    const s = seed(h);
+    const nota = h.services.pages.create(h.ctx, {
+      title: 'Sonho anotado',
+      doc: h.newDoc(
+        h.paragraph([
+          h.text('Planejei '),
+          h.dreamMention(s.dreamId, 'Ver o mar de perto'),
+          h.text(' com bolo'),
+        ]),
+      ),
+    });
+    const resposta = h.call('buscar', { texto: 'bolo' });
+    expect(JSON.stringify(resposta)).not.toContain('Ver o mar de perto');
+    const itens = resposta['itens'] as { id: string; trecho: unknown }[];
+    const item = itens.find((hit) => hit.id === nota.id);
+    expect(item?.trecho).toBeNull();
+  });
+
+  it('ver_agenda aceita exatamente 62 dias e recusa um dia a mais', async () => {
+    const h = await open();
+    const s = seed(h);
+    expect(() => h.call('ver_agenda', { de: s.today, ate: addDays(s.today, 61) })).not.toThrow();
+    try {
+      h.call('ver_agenda', { de: s.today, ate: addDays(s.today, 62) });
+      throw new Error('Esperava erro.');
+    } catch (error) {
+      const rpc = error as { rpcCode?: number; message: string };
+      expect(rpc.rpcCode).toBe(MCP_RPC_ERRORS.INVALID_ARGUMENTS);
+      expect(rpc.message).toBe('O intervalo da agenda vai até 62 dias.');
+    }
+  });
+
+  it('ler_nota com Sonhos desligado troca a menção de sonho por "[sonho]"', async () => {
+    const h = await open({ dreams: false });
+    const s = seed(h);
+    const nota = h.services.pages.create(h.ctx, {
+      title: 'Sonho anotado',
+      doc: h.newDoc(
+        h.paragraph([
+          h.text('Planejei '),
+          h.dreamMention(s.dreamId, 'Ver o mar de perto'),
+          h.text('.'),
+        ]),
+      ),
+    });
+    const resposta = h.call('ler_nota', { id: nota.id });
+    expect(resposta['texto']).toContain('[sonho]');
+    expect(resposta['texto']).not.toContain('Ver o mar de perto');
+  });
+
+  it('ler_projeto devolve nota nula com Notas desligado', async () => {
+    const h = await open({ notes: false });
+    const nota = h.services.pages.create(h.ctx, { title: 'Nota do projeto' });
+    const projeto = h.services.projects.create(h.ctx, {
+      name: 'Projeto com nota',
+      pageId: nota.id,
+    });
+    const detalhe = h.call('ler_projeto', { id: projeto.id });
+    expect(detalhe['nota']).toBeNull();
+  });
+
+  it('ler_sonho esconde vínculo cujo módulo de destino está desligado', async () => {
+    const h = await open({ projects: false });
+    const s = seed(h);
+    const meta = h.services.goals.create(h.ctx, { title: 'Meta do sonho', kind: 'boolean' });
+    const sonho = h.services.dreams.create(h.ctx, { title: 'Casa na praia' });
+    h.services.dreamLinks.link(h.ctx, sonho.id, {
+      targetType: 'project',
+      targetId: s.projectId,
+    });
+    h.services.dreamLinks.link(h.ctx, sonho.id, { targetType: 'goal', targetId: meta.id });
+    const detalhe = h.call('ler_sonho', { id: sonho.id });
+    const progresso = detalhe['progresso'] as { titulo: string }[];
+    expect(progresso.map((link) => link.titulo)).not.toContain('Casa nova');
+    expect(progresso.map((link) => link.titulo)).toContain('Meta do sonho');
+  });
+
+  it('meta de Finanças fica oculta com Finanças desligado', async () => {
+    const h = await open({ finance: false });
+    const s = seed(h);
+    const conta = h.services.financeAccounts.create(h.ctx, {
+      name: 'Poupança da meta',
+      kind: 'savings',
+      openingBalanceCents: 0,
+      openingDay: s.today,
+    });
+    const meta = h.services.goals.create(h.ctx, {
+      title: 'Guardar para a reforma',
+      kind: 'numeric',
+      startValue: 0,
+      targetValue: 1_000_000,
+      unit: 'R$',
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [conta.id],
+      startDay: s.today,
+    });
+    const resposta = h.call('listar_metas', {});
+    const itens = resposta['itens'] as Record<string, unknown>[];
+    const item = itens.find((row) => row['id'] === meta.id);
+    expect(item).toMatchObject({ atual: null, percentual: null, fonteOculta: true });
+  });
+
+  it('meta de Projeto fica oculta com Projetos desligado', async () => {
+    const h = await open({ projects: false });
+    const s = seed(h);
+    const meta = h.services.goals.create(h.ctx, {
+      title: 'Concluir as tarefas da casa',
+      kind: 'numeric',
+      startValue: 0,
+      targetValue: 10,
+      unit: 'tarefas',
+      source: 'project',
+      projectId: s.projectId,
+      startDay: s.today,
+    });
+    const resposta = h.call('ler_meta', { id: meta.id });
+    expect(resposta).toMatchObject({ atual: null, percentual: null, fonteOculta: true });
+  });
+
+  it('buscar recusa texto acima do limite da busca', async () => {
+    const h = await open();
+    seed(h);
+    expectRpc(
+      () => h.call('buscar', { texto: 'a'.repeat(LIMITS.searchQuery + 1) }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+  });
+
+  it('busca não gasta o limite com itens de módulo desligado', async () => {
+    const h = await open({ people: false });
+    for (let index = 0; index < 60; index += 1) {
+      h.services.people.create(h.ctx, { name: `Pessoa do bolo ${String(index)}` });
+    }
+    const nota = h.services.pages.create(h.ctx, {
+      title: 'Receita',
+      doc: h.newDoc(h.paragraph([h.text('Receita de bolo de cenoura')])),
+    });
+    const resposta = h.call('buscar', { texto: 'bolo', limite: 10 });
+    const itens = resposta['itens'] as { tipo: string; id: string }[];
+    expect(itens.some((item) => item.id === nota.id)).toBe(true);
+    expect(itens.every((item) => item.tipo !== 'person')).toBe(true);
+  });
+
+  it('tarefa e projeto de cúpula sem ser membro respondem -32007', async () => {
+    const h = await open();
+    const now = h.fixture.env.clock.now();
+    const otherUser = newId();
+    h.fixture.handle.db
+      .insert(users)
+      .values({ id: otherUser, createdAt: now, updatedAt: now, displayName: 'Outra pessoa' })
+      .run();
+    const otherCtx = userCtx(otherUser, 'req-outro', h.fixture.env.clock.now);
+    const cupola = h.services.cupolas.create(otherCtx, { name: 'Cúpula alheia' });
+    const projeto = h.services.projects.create(otherCtx, {
+      name: 'Projeto alheio',
+      cupolaId: cupola.id,
+    });
+    const tarefa = h.services.tasks.create(otherCtx, {
+      title: 'Tarefa alheia',
+      projectId: projeto.id,
+    });
+    expectRpc(() => h.call('ler_projeto', { id: projeto.id }), MCP_RPC_ERRORS.NOT_FOUND);
+    expectRpc(() => h.call('ler_tarefa', { id: tarefa.id }), MCP_RPC_ERRORS.NOT_FOUND);
   });
 });

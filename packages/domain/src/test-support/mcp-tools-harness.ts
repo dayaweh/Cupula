@@ -31,6 +31,7 @@ export interface ToolsHarness {
   newDoc(...blocks: readonly EditorBlock[]): EditorDoc;
   paragraph(content?: readonly EditorInlineNode[]): EditorBlock;
   personMention(personId: string, name: string): EditorInlineNode;
+  dreamMention(dreamId: string, title: string): EditorInlineNode;
   text(value: string): EditorInlineNode;
 }
 
@@ -66,12 +67,28 @@ const FORBIDDEN_KEYS = new Set([
   'segredo',
 ]);
 
+export const SEED_LITERALS = Object.freeze({
+  email: 'marina@example.com',
+  phone: '+55 11 99999-0000',
+  phoneDigits: '99999-0000',
+});
+
+const FORBIDDEN_LITERALS: readonly string[] = Object.freeze([
+  'cmcp_',
+  '/home/',
+  SEED_LITERALS.email,
+  SEED_LITERALS.phone,
+  SEED_LITERALS.phoneDigits,
+]);
+
 export function assertNoForbiddenFields(value: unknown, trail = 'resposta'): void {
   if (typeof value === 'string') {
-    if (value.includes('cmcp_')) {
-      throw new Error(`Token do MCP vazou em ${trail}`);
+    for (const literal of FORBIDDEN_LITERALS) {
+      if (value.includes(literal)) {
+        throw new Error(`Dado proibido "${literal}" vazou em ${trail}`);
+      }
     }
-    if (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\/.test(value)) {
+    if (/(^|[^A-Za-z])[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\')) {
       throw new Error(`Caminho de disco vazou em ${trail}`);
     }
     return;
@@ -141,6 +158,9 @@ export async function openToolsHarness(options: HarnessOptions = {}): Promise<To
     },
     personMention(personId, name) {
       return { type: 'personMention', attrs: { personId, name } };
+    },
+    dreamMention(dreamId, title) {
+      return { type: 'dreamMention', attrs: { dreamId, title } };
     },
     text(value) {
       return { type: 'text', text: value };

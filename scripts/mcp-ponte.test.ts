@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runBridge } from './mcp-ponte.ts';
+import { runBridge, resolveTimeout } from './mcp-ponte.ts';
 
 const TOKEN = `cmcp_${'A'.repeat(43)}`;
 const OUTRO_TOKEN = `cmcp_${'B'.repeat(43)}`;
@@ -542,6 +542,164 @@ describe('ponte stdio do MCP', () => {
       expect(respostas[0]?.result.serverInfo.name).toBe('cupula');
       expect(stdout).not.toContain(TOKEN);
       expect(stderr).not.toContain(TOKEN);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('recusa redirecionamento sem reenviar o corpo', async () => {
+    const server = await servidorFalso((_request, response) => {
+      response.statusCode = 307;
+      response.setHeader('location', '/mcp');
+      response.end();
+    });
+    try {
+      const execucao = await executarPonte([{ jsonrpc: '2.0', id: 11, method: 'tools/list' }], {
+        CUPULA_MCP_URL: server.url,
+        CUPULA_MCP_TOKEN: TOKEN,
+      });
+      expect(execucao.codigo).toBe(0);
+      const respostas = linhasJson(execucao.stdout) as {
+        id: number;
+        error: { code: number; message: string };
+      }[];
+      expect(respostas).toHaveLength(1);
+      expect(respostas[0]?.id).toBe(11);
+      expect(respostas[0]?.error.code).toBe(-32000);
+      expect(respostas[0]?.error.message).toMatch(/redirecion/i);
+      expect(server.requests).toHaveLength(1);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('limita CUPULA_MCP_TIMEOUT_MS a um valor válido', () => {
+    expect(resolveTimeout({})).toBe(60_000);
+    expect(resolveTimeout({ CUPULA_MCP_TIMEOUT_MS: '20000' })).toBe(20_000);
+    expect(resolveTimeout({ CUPULA_MCP_TIMEOUT_MS: '0' })).toBe(60_000);
+    expect(resolveTimeout({ CUPULA_MCP_TIMEOUT_MS: '-5' })).toBe(60_000);
+    expect(resolveTimeout({ CUPULA_MCP_TIMEOUT_MS: 'abc' })).toBe(60_000);
+    expect(resolveTimeout({ CUPULA_MCP_TIMEOUT_MS: '999999999' })).toBe(60_000);
+  });
+
+  it('resposta acima de 8 MiB vira erro e a ponte continua viva', async () => {
+    const grande = 'a'.repeat(8 * 1024 * 1024 + 1);
+    const server = await servidorFalso((request, response) => {
+      const mensagem = lerRpc(request.body);
+      if (mensagem.id === 1) {
+        enviarJson(response, { jsonrpc: '2.0', id: 1, result: { texto: grande } });
+        return;
+      }
+      enviarJson(response, { jsonrpc: '2.0', id: mensagem.id ?? null, result: { tools: [] } });
+    });
+    try {
+      const execucao = await executarPonte(
+        [
+          { jsonrpc: '2.0', id: 1, method: 'tools/call' },
+          { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        ],
+        { CUPULA_MCP_URL: server.url, CUPULA_MCP_TOKEN: TOKEN },
+      );
+      expect(execucao.codigo).toBe(0);
+      const respostas = linhasJson(execucao.stdout) as {
+        id: number;
+        result?: { tools: unknown[] };
+        error?: { code: number; message: string };
+      }[];
+      expect(respostas).toHaveLength(2);
+      expect(respostas[0]?.error?.code).toBe(-32000);
+      expect(respostas[0]?.error?.message).toMatch(/8 MiB|limite/i);
+      expect(respostas[1]?.result?.tools).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('SSE acima de 8 MiB vira erro e a ponte continua viva', async () => {
+    const grande = 'a'.repeat(8 * 1024 * 1024 + 1);
+    const server = await servidorFalso((request, response) => {
+      const mensagem = lerRpc(request.body);
+      if (mensagem.id === 1) {
+        response.statusCode = 200;
+        response.setHeader('content-type', 'text/event-stream');
+        response.end(
+          `data: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { texto: grande } })}\n\n`,
+        );
+        return;
+      }
+      enviarJson(response, { jsonrpc: '2.0', id: mensagem.id ?? null, result: { tools: [] } });
+    });
+    try {
+      const execucao = await executarPonte(
+        [
+          { jsonrpc: '2.0', id: 1, method: 'tools/call' },
+          { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        ],
+        { CUPULA_MCP_URL: server.url, CUPULA_MCP_TOKEN: TOKEN },
+      );
+      expect(execucao.codigo).toBe(0);
+      const respostas = linhasJson(execucao.stdout) as {
+        id: number;
+        result?: { tools: unknown[] };
+        error?: { code: number; message: string };
+      }[];
+      expect(respostas).toHaveLength(2);
+      expect(respostas[0]?.error?.code).toBe(-32000);
+      expect(respostas[0]?.error?.message).toMatch(/8 MiB|limite/i);
+      expect(respostas[1]?.result?.tools).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('pedido com id sem resposta no SSE ganha erro em vez de silêncio', async () => {
+    const server = await servidorFalso((_request, response) => {
+      response.statusCode = 200;
+      response.setHeader('content-type', 'text/event-stream');
+      response.end(': ping\n\n');
+    });
+    try {
+      const execucao = await executarPonte([{ jsonrpc: '2.0', id: 13, method: 'tools/list' }], {
+        CUPULA_MCP_URL: server.url,
+        CUPULA_MCP_TOKEN: TOKEN,
+      });
+      expect(execucao.codigo).toBe(0);
+      const respostas = linhasJson(execucao.stdout) as {
+        id: number;
+        error: { code: number; message: string };
+      }[];
+      expect(respostas).toHaveLength(1);
+      expect(respostas[0]?.id).toBe(13);
+      expect(respostas[0]?.error.code).toBe(-32000);
+      expect(respostas[0]?.error.message.length).toBeGreaterThan(0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('buffer do stdin acima de 8 MiB vira erro e a ponte continua viva', async () => {
+    const server = await servidorFalso(responderPadrao(TOKEN));
+    try {
+      const saida = memoria();
+      const erro = memoria();
+      const grande = 'x'.repeat(8 * 1024 * 1024 + 1);
+      const valida = JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+      const codigo = await runBridge({
+        stdin: Readable.from([grande, `\n${valida}\n`]),
+        stdout: saida.destino,
+        stderr: erro.destino,
+        env: { CUPULA_MCP_URL: server.url, CUPULA_MCP_TOKEN: TOKEN },
+        fetch: globalThis.fetch,
+      });
+      expect(codigo).toBe(0);
+      const respostas = linhasJson(saida.texto()) as {
+        id: number | null;
+        result?: { tools: unknown[] };
+        error?: { code: number; message: string };
+      }[];
+      expect(respostas[0]?.error?.code).toBe(-32000);
+      expect(respostas[0]?.error?.message).toMatch(/8 MiB|limite/i);
+      expect(respostas.some((resposta) => resposta.id === 3)).toBe(true);
     } finally {
       await server.close();
     }

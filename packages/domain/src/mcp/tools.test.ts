@@ -60,7 +60,7 @@ describe('listMcpTools (2.8)', () => {
     expect(names).toContain('ver_agenda');
     expect(names).toContain('consultar_pedido');
     expect(names).not.toContain('listar_pessoas');
-    expect(names).not.toContain('lista_financas');
+    expect(names).not.toContain('listar_lancamentos');
     expect(names).not.toContain('resumo_financas');
     expect(names).not.toContain('ler_diario');
     expect(names).not.toContain('ler_revisao');

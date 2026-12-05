@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { MCP_LIMITS } from '@cupula/contracts';
 import type { AiSettings, ErrorCode, McpClient, McpModule, ServerState } from '@cupula/contracts';
-import { dreams, people, scoped, travelTrips } from '@cupula/db';
+import { dreams, people, travelTrips } from '@cupula/db';
 import type { Core } from '../core.ts';
 import { DomainError } from '../errors.ts';
 import { cachedSettings } from './settings.ts';
@@ -114,7 +114,7 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
       const person = core.db
         .select({ id: people.id })
         .from(people)
-        .where(and(scoped(people, userId), eq(people.pageId, pageId)))
+        .where(and(eq(people.pageId, pageId), isNull(people.deletedAt)))
         .get();
       if (person !== undefined && !ai.modules.people) {
         moduleDisabled();
@@ -122,7 +122,7 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
       const trip = core.db
         .select({ id: travelTrips.id })
         .from(travelTrips)
-        .where(and(scoped(travelTrips, userId), eq(travelTrips.pageId, pageId)))
+        .where(and(eq(travelTrips.pageId, pageId), isNull(travelTrips.deletedAt)))
         .get();
       if (trip !== undefined && !ai.modules.travel) {
         moduleDisabled();
@@ -130,7 +130,7 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
       const dream = core.db
         .select({ id: dreams.id })
         .from(dreams)
-        .where(and(scoped(dreams, userId), eq(dreams.pageId, pageId)))
+        .where(and(eq(dreams.pageId, pageId), isNull(dreams.deletedAt)))
         .get();
       if (dream !== undefined && !ai.modules.dreams) {
         moduleDisabled();

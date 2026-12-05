@@ -140,6 +140,7 @@ export function aiModulesOf(deps: McpToolDeps, userId: string): McpModuleState {
 export type McpModuleState = Readonly<Record<McpModule, boolean>>;
 
 export const PERSON_PLACEHOLDER = '[pessoa]';
+export const DREAM_PLACEHOLDER = '[sonho]';
 
 export interface PersonNameSource {
   readonly name: string;
@@ -156,19 +157,27 @@ export function personLabels(
 }
 
 export function maskPersonMentions(value: unknown): unknown {
+  return maskMentions(value, 'personMention', PERSON_PLACEHOLDER);
+}
+
+export function maskDreamMentions(value: unknown): unknown {
+  return maskMentions(value, 'dreamMention', DREAM_PLACEHOLDER);
+}
+
+function maskMentions(value: unknown, nodeType: string, placeholder: string): unknown {
   if (Array.isArray(value)) {
-    return value.map(maskPersonMentions);
+    return value.map((item) => maskMentions(item, nodeType, placeholder));
   }
   if (value === null || typeof value !== 'object') {
     return value;
   }
   const record = value as Record<string, unknown>;
-  if (record['type'] === 'personMention') {
-    return { type: 'text', text: PERSON_PLACEHOLDER };
+  if (record['type'] === nodeType) {
+    return { type: 'text', text: placeholder };
   }
   const masked: Record<string, unknown> = {};
   for (const [key, inner] of Object.entries(record)) {
-    masked[key] = maskPersonMentions(inner);
+    masked[key] = maskMentions(inner, nodeType, placeholder);
   }
   return masked;
 }

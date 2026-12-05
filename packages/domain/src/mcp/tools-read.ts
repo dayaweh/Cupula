@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   AGENDA_SOURCE_IDS,
+  agendaRangeBounds,
   agendaSourceIdSchema,
   daySchema,
   dreamStatusSchema,
@@ -8,6 +9,7 @@ import {
   financeTransactionKindSchema,
   goalStatusSchema,
   idSchema,
+  LIMITS,
   MCP_LIMITS,
   monthSchema,
   projectStatusKindSchema,
@@ -18,6 +20,7 @@ import type {
   AgendaSourceId,
   Dream,
   DreamDetail,
+  DreamLinkTarget,
   Goal,
   GoalDetail,
   Habit,
@@ -39,7 +42,7 @@ import type {
   EditorDoc,
 } from '@cupula/contracts';
 import type { JsonObject } from '@cupula/db';
-import { addDays, dayStartMs, daysBetween, formatDay } from '../calendar-time.ts';
+import { addDays, dayStartMs, formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
 import { McpGateError } from '../services/mcp-gate.ts';
@@ -51,11 +54,12 @@ import {
   aiModulesOf,
   defineTool,
   limited,
+  maskDreamMentions,
   maskPersonMentions,
   personLabels,
   sanitizeJson,
 } from './tools-base.ts';
-import type { McpTool, McpToolDeps, McpToolOutput } from './tools-base.ts';
+import type { McpModuleState, McpTool, McpToolDeps, McpToolOutput } from './tools-base.ts';
 
 const limitSchema = z.coerce
   .number()
@@ -125,6 +129,16 @@ const TASK_VIEWS = {
   sem_data: 'no_date',
 } as const;
 
+function searchableTypesOf(modules: McpModuleState): string[] {
+  const types = Object.entries(MODULE_BY_ENTITY)
+    .filter(([, module]) => modules[module])
+    .map(([type]) => type);
+  if (modules.journal && !types.includes('page')) {
+    types.push('page');
+  }
+  return types;
+}
+
 function pageAllowed(deps: McpToolDeps, userId: string, pageId: string): boolean {
   try {
     deps.gate.assertPageAllowed(userId, pageId);
@@ -143,7 +157,13 @@ function markdownOf(
   doc: unknown,
 ): { texto: string; truncado: boolean } {
   const modules = aiModulesOf(deps, ctx.userId);
-  const source = modules.people ? doc : maskPersonMentions(doc);
+  let source = doc;
+  if (!modules.people) {
+    source = maskPersonMentions(source);
+  }
+  if (!modules.dreams) {
+    source = maskDreamMentions(source);
+  }
   const rendered = docToMarkdown(source as EditorDoc, { maxChars: MCP_LIMITS.maxNoteChars });
   return { texto: rendered.markdown, truncado: rendered.truncated };
 }
@@ -192,23 +212,34 @@ function projectData(card: ProjectCard, cupolaName: string): JsonObject {
   };
 }
 
-function projectDetailData(detail: ProjectDetail, cupolaName: string): JsonObject {
+function projectDetailData(
+  detail: ProjectDetail,
+  cupolaName: string,
+  notesEnabled: boolean,
+): JsonObject {
   return {
     ...projectData(detail, cupolaName),
     marcos: detail.milestones.map((milestone) => ({
       titulo: milestone.title,
       dia: milestone.day,
     })),
-    nota: detail.note?.title ?? null,
+    nota: notesEnabled ? (detail.note?.title ?? null) : null,
     concluidoEm: detail.closedAt,
   };
+}
+
+function agendaTitle(item: AgendaOccurrence): string {
+  if (item.kind !== 'person') {
+    return item.title;
+  }
+  return item.meta.personName ?? item.title.replace(/ · .*$/u, '');
 }
 
 function agendaData(item: AgendaOccurrence): JsonObject {
   return {
     tipo: item.kind,
     id: item.id,
-    titulo: item.title,
+    titulo: agendaTitle(item),
     inicio: item.start,
     fim: item.end,
     diaInteiro: item.allDay,
@@ -229,7 +260,18 @@ function habitData(habit: Habit, streak: JsonObject, period: JsonObject): JsonOb
   };
 }
 
-function goalData(goal: Goal): JsonObject {
+function goalHidden(goal: Goal, modules: McpModuleState): boolean {
+  if (goal.source === 'finance') {
+    return !modules.finance;
+  }
+  if (goal.source === 'project') {
+    return !modules.projects;
+  }
+  return false;
+}
+
+function goalData(goal: Goal, modules: McpModuleState): JsonObject {
+  const hidden = goalHidden(goal, modules);
   return {
     id: goal.id,
     titulo: goal.title,
@@ -237,17 +279,18 @@ function goalData(goal: Goal): JsonObject {
     unidade: goal.unit,
     inicial: goal.startValue,
     alvo: goal.targetValue,
-    atual: goal.progress.currentValue,
-    percentual: goal.progress.percent,
+    atual: hidden ? null : goal.progress.currentValue,
+    percentual: hidden ? null : goal.progress.percent,
     status: goal.progress.status,
     inicio: goal.startDay,
     prazo: goal.dueDay,
+    ...(hidden ? { fonteOculta: true } : {}),
   };
 }
 
-function goalDetailData(detail: GoalDetail): JsonObject {
+function goalDetailData(detail: GoalDetail, modules: McpModuleState): JsonObject {
   return {
-    ...goalData(detail),
+    ...goalData(detail, modules),
     descricao: detail.description,
     marcos: detail.milestones.map((milestone) => ({
       titulo: milestone.title,
@@ -338,7 +381,14 @@ function tripDetailData(
   };
 }
 
-function dreamData(dream: Dream): JsonObject {
+const DREAM_LINK_MODULE: Readonly<Record<DreamLinkTarget, McpModule>> = Object.freeze({
+  goal: 'goals',
+  project: 'projects',
+  travel_trip: 'travel',
+  travel_place: 'travel',
+});
+
+function dreamData(dream: Dream, modules: McpModuleState): JsonObject {
   return {
     id: dream.id,
     titulo: dream.title,
@@ -349,18 +399,20 @@ function dreamData(dream: Dream): JsonObject {
       ano: dream.horizon.year,
       dia: dream.horizon.day,
     },
-    progresso: dream.progress.map((link) => ({
-      titulo: link.title,
-      rotulo: link.label,
-      percentual: link.percent,
-      realizado: link.fulfilled,
-    })),
+    progresso: dream.progress
+      .filter((link) => modules[DREAM_LINK_MODULE[link.targetType]])
+      .map((link) => ({
+        titulo: link.title,
+        rotulo: link.label,
+        percentual: link.percent,
+        realizado: link.fulfilled,
+      })),
   };
 }
 
-function dreamDetailData(detail: DreamDetail): JsonObject {
+function dreamDetailData(detail: DreamDetail, modules: McpModuleState): JsonObject {
   return {
-    ...dreamData(detail),
+    ...dreamData(detail, modules),
     quadros: detail.boards.map((board) => board.name),
   };
 }
@@ -388,7 +440,11 @@ export const READ_TOOLS: readonly McpTool[] = [
     scope: 'read',
     requiresApproval: false,
     inputSchema: z.strictObject({
-      texto: z.string().trim().min(1, 'Digite o que procurar.'),
+      texto: z
+        .string()
+        .trim()
+        .min(1, 'Digite o que procurar.')
+        .max(LIMITS.searchQuery, `Use no máximo ${String(LIMITS.searchQuery)} caracteres.`),
       tipos: z.array(entityTypeSchema).min(1).max(20).optional(),
       areaId: idSchema.optional(),
       de: daySchema.optional(),
@@ -397,10 +453,17 @@ export const READ_TOOLS: readonly McpTool[] = [
     }),
     run(deps, ctx, args): McpToolOutput {
       const modules = aiModulesOf(deps, ctx.userId);
+      const allowed = searchableTypesOf(modules);
+      const allowedSet = new Set(allowed);
+      const types =
+        args.tipos === undefined ? allowed : args.tipos.filter((type) => allowedSet.has(type));
+      if (types.length === 0) {
+        return { entityType: 'search', entityIds: [], data: { itens: [], truncado: false } };
+      }
       const result = deps.services.search.query(ctx, {
         q: args.texto,
         limit: args.limite,
-        ...(args.tipos === undefined ? {} : { entityTypes: args.tipos }),
+        entityTypes: types,
         ...(args.areaId === undefined ? {} : { lifeAreaId: args.areaId }),
         ...(args.de === undefined ? {} : { from: args.de }),
         ...(args.ate === undefined ? {} : { to: args.ate }),
@@ -417,16 +480,22 @@ export const READ_TOOLS: readonly McpTool[] = [
         }
         return hit.entityType !== 'page' || pageAllowed(deps, ctx.userId, hit.entityId);
       });
-      const page = limited(kept, args.limite);
+      const hidePageSnippet = !modules.people || !modules.dreams;
+      const page = limited(kept, args.limite, result.items.length >= args.limite);
       return {
         entityType: 'search',
-        entityIds: kept.map((hit) => hit.entityId),
+        entityIds: page.itens.map((hit) => hit.entityId),
         data: {
           itens: page.itens.map((hit) => ({
             tipo: hit.entityType,
             id: hit.entityId,
             titulo: hit.title,
-            trecho: hit.snippet,
+            trecho:
+              hidePageSnippet && hit.entityType === 'page'
+                ? null
+                : hit.entityType === 'person'
+                  ? null
+                  : hit.snippet,
             dia: hit.day,
             especial: hit.special ?? null,
           })),
@@ -614,10 +683,11 @@ export const READ_TOOLS: readonly McpTool[] = [
     run(deps, ctx, args): McpToolOutput {
       const detail = deps.services.projects.get(ctx, args.id);
       const cupola = deps.services.cupolas.get(ctx, detail.cupolaId);
+      const modules = aiModulesOf(deps, ctx.userId);
       return {
         entityType: 'project',
         entityIds: [args.id],
-        data: projectDetailData(detail, cupola.name),
+        data: projectDetailData(detail, cupola.name, modules.notes),
       };
     },
   }),
@@ -638,8 +708,17 @@ export const READ_TOOLS: readonly McpTool[] = [
       if (args.ate < args.de) {
         throw new ValidationError('A data final precisa vir depois da inicial.');
       }
-      if (daysBetween(args.de, args.ate) > 62) {
-        throw new ValidationError('O intervalo da agenda vai até 62 dias.');
+      const timeZone = userTimeZone(deps.core.db, ctx.userId);
+      const bounds = agendaRangeBounds(
+        dayStartMs(args.de, timeZone),
+        dayStartMs(addDays(args.ate, 1), timeZone),
+      );
+      if (!bounds.ok) {
+        throw new ValidationError(
+          bounds.reason === 'window'
+            ? 'O intervalo da agenda vai até 62 dias.'
+            : 'A data final passa do limite aceito.',
+        );
       }
       const modules = aiModulesOf(deps, ctx.userId);
       const requested = args.fontes ?? AGENDA_SOURCE_IDS;
@@ -647,10 +726,9 @@ export const READ_TOOLS: readonly McpTool[] = [
       if (sources.length === 0) {
         return { entityType: 'agenda', entityIds: [], data: { itens: [], truncado: false } };
       }
-      const timeZone = userTimeZone(deps.core.db, ctx.userId);
       const feed = deps.services.agenda.feed(ctx, {
-        from: dayStartMs(args.de, timeZone),
-        to: dayStartMs(addDays(args.ate, 1), timeZone),
+        from: bounds.from,
+        to: bounds.to,
         sources,
         limit: args.limite,
       });
@@ -728,10 +806,14 @@ export const READ_TOOLS: readonly McpTool[] = [
         ...(args.status === undefined ? {} : { status: args.status }),
       });
       const page = limited(list.items, args.limite);
+      const modules = aiModulesOf(deps, ctx.userId);
       return {
         entityType: 'goal',
         entityIds: page.itens.map((goal) => goal.id),
-        data: { itens: page.itens.map(goalData), truncado: page.truncado },
+        data: {
+          itens: page.itens.map((goal) => goalData(goal, modules)),
+          truncado: page.truncado,
+        },
       };
     },
   }),
@@ -748,7 +830,7 @@ export const READ_TOOLS: readonly McpTool[] = [
       return {
         entityType: 'goal',
         entityIds: [args.id],
-        data: goalDetailData(detail),
+        data: goalDetailData(detail, aiModulesOf(deps, ctx.userId)),
       };
     },
   }),
@@ -968,12 +1050,14 @@ export const READ_TOOLS: readonly McpTool[] = [
         ...(args.status === undefined ? {} : { status: args.status }),
         ...(args.texto === undefined ? {} : { q: args.texto }),
       });
+      const page = limited(list.items, args.limite, list.nextCursor !== null);
+      const modules = aiModulesOf(deps, ctx.userId);
       return {
         entityType: 'dream',
-        entityIds: list.items.map((dream) => dream.id),
+        entityIds: page.itens.map((dream) => dream.id),
         data: {
-          itens: list.items.map(dreamData),
-          truncado: list.nextCursor !== null,
+          itens: page.itens.map((dream) => dreamData(dream, modules)),
+          truncado: page.truncado,
         },
       };
     },
@@ -991,7 +1075,7 @@ export const READ_TOOLS: readonly McpTool[] = [
       return {
         entityType: 'dream',
         entityIds: [args.id],
-        data: dreamDetailData(detail),
+        data: dreamDetailData(detail, aiModulesOf(deps, ctx.userId)),
       };
     },
   }),
