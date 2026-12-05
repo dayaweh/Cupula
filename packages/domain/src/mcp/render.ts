@@ -3,6 +3,7 @@ import {
   EDITOR_CODE_LANGUAGES,
   editorDocSchema,
   MCP_LIMITS,
+  NOTE_LIMITS,
   safeHref,
 } from '@cupula/contracts';
 import type {
@@ -489,6 +490,7 @@ function parseBlockquote(
   start: number,
   blocks: EditorBlock[],
   nextId: () => string,
+  depth: number,
 ): number {
   const inner: string[] = [];
   let i = start;
@@ -499,7 +501,7 @@ function parseBlockquote(
     i += 1;
   }
 
-  const content = parseBlocks(inner, nextId);
+  const content = parseBlocks(inner, nextId, depth + 1);
   const node: BlockquoteNode = {
     type: 'blockquote',
     attrs: { blockId: nextId() },
@@ -535,7 +537,9 @@ function parseList(
   kind: ListMarker['kind'],
   blocks: EditorBlock[],
   nextId: () => string,
+  depth: number,
 ): number {
+  assertDepth(depth);
   const items: EditorBlock[] = [];
   let firstOrderedStart = 1;
   let i = start;
@@ -568,7 +572,15 @@ function parseList(
       const childMarker = readListMarker(nextLine);
       if (childMarker !== null && childMarker.indent > indent) {
         const childBlocks: EditorBlock[] = [];
-        i = parseList(lines, i, childMarker.indent, childMarker.kind, childBlocks, nextId);
+        i = parseList(
+          lines,
+          i,
+          childMarker.indent,
+          childMarker.kind,
+          childBlocks,
+          nextId,
+          depth + 1,
+        );
         extras.push(...childBlocks);
         continue;
       }
@@ -624,7 +636,14 @@ function parseList(
   return i;
 }
 
-function parseBlocks(lines: readonly string[], nextId: () => string): EditorBlock[] {
+function assertDepth(depth: number): void {
+  if (depth > NOTE_LIMITS.depth) {
+    throw new ValidationError('O texto tem níveis de citação ou de lista demais.');
+  }
+}
+
+function parseBlocks(lines: readonly string[], nextId: () => string, depth = 0): EditorBlock[] {
+  assertDepth(depth);
   const blocks: EditorBlock[] = [];
   let i = 0;
 
@@ -655,13 +674,13 @@ function parseBlocks(lines: readonly string[], nextId: () => string): EditorBloc
     }
 
     if (isQuoteLine(line)) {
-      i = parseBlockquote(lines, i, blocks, nextId);
+      i = parseBlockquote(lines, i, blocks, nextId, depth);
       continue;
     }
 
     const marker = readListMarker(line);
     if (marker !== null) {
-      i = parseList(lines, i, marker.indent, marker.kind, blocks, nextId);
+      i = parseList(lines, i, marker.indent, marker.kind, blocks, nextId, depth);
       continue;
     }
 

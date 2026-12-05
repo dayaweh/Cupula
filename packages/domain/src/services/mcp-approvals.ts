@@ -5,7 +5,7 @@ import { mcpApprovals, mcpClients, newId, scoped, touch } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { NotFoundError, ValidationError } from '../errors.ts';
+import { DomainError, NotFoundError, ValidationError } from '../errors.ts';
 
 export const MCP_APPROVAL_PENDING_LIMIT_MESSAGE = 'Há pedidos demais esperando aprovação';
 const MISSING_MESSAGE = 'Pedido da IA não encontrado.';
@@ -121,6 +121,8 @@ function orderOf(row: ApprovalRow): McpApprovalOrder {
   };
 }
 
+class ExecutionRefused extends Error {}
+
 export function createMcpApprovalsService(core: Core): McpApprovalsService {
   const { db } = core;
 
@@ -150,6 +152,20 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
       throw new NotFoundError(MISSING_MESSAGE);
     }
     return row;
+  }
+
+  function expireIfDue(ctx: Ctx, id: string, now: number): void {
+    db.update(mcpApprovals)
+      .set({ status: 'expired', decidedAt: now, ...touch(now) })
+      .where(
+        and(
+          scoped(mcpApprovals, ctx.userId),
+          eq(mcpApprovals.id, id),
+          eq(mcpApprovals.status, 'pending'),
+          lte(mcpApprovals.expiresAt, now),
+        ),
+      )
+      .run();
   }
 
   function finish(
@@ -245,18 +261,24 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
           )
           .run();
         if (transition.changes === 0) {
+          expireIfDue(ctx, id, now);
           return toApproval(ownRow(ctx, id));
         }
         const row = ownRow(ctx, id);
         try {
-          const outcome = execute(orderOf(row));
-          if (outcome.ok) {
-            finish(id, now, 'executed', outcome.result);
-          } else {
-            finish(id, now, 'failed', { reason: outcome.reason });
-          }
+          const outcome = core.transaction(() => {
+            const result = execute(orderOf(row));
+            if (!result.ok) {
+              throw new ExecutionRefused(result.reason);
+            }
+            return result;
+          });
+          finish(id, now, 'executed', outcome.result);
         } catch (error) {
-          const reason = error instanceof Error ? error.message : 'Falha ao executar o pedido.';
+          const reason =
+            error instanceof ExecutionRefused || error instanceof DomainError
+              ? error.message
+              : 'Falha ao executar o pedido.';
           finish(id, now, 'failed', { reason });
         }
         return toApproval(ownRow(ctx, id));
@@ -266,6 +288,7 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
     reject(ctx, id) {
       ownRow(ctx, id);
       const now = ctx.now();
+      expireIfDue(ctx, id, now);
       db.update(mcpApprovals)
         .set({ status: 'rejected', decidedAt: now, ...touch(now) })
         .where(

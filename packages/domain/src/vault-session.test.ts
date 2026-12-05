@@ -116,3 +116,39 @@ describe('Vault.hasUsableSession (2.3)', () => {
     expect(vault.hasUsableSession(grant.userId, clock.now())).toBe(false);
   });
 });
+
+describe('Vault.hasUsableSession nas bordas (2.3)', () => {
+  it('conta o uso recente guardado em memória, mesmo com last_seen_at velho no banco', async () => {
+    const { vault, grant, clock } = await openVault();
+    clock.advance(30_000);
+    vault.authenticate(grant.token);
+    clock.advance(15 * MINUTE - 20_000);
+    expect(vault.hasUsableSession(grant.userId, clock.now())).toBe(true);
+  });
+
+  it('no instante exato do bloqueio por inatividade já não vale', async () => {
+    const { vault, grant, clock } = await openVault();
+    clock.advance(15 * MINUTE - 1);
+    expect(vault.hasUsableSession(grant.userId, clock.now())).toBe(true);
+    clock.advance(1);
+    expect(vault.hasUsableSession(grant.userId, clock.now())).toBe(false);
+  });
+
+  it('no instante exato da expiração absoluta já não vale', async () => {
+    const { vault, dataDir, grant, clock } = await openVault();
+    const handle = await rawHandle(dataDir);
+    try {
+      handle.db
+        .update(sessions)
+        .set({ expiresAt: clock.now() + MINUTE })
+        .where(eq(sessions.id, grant.sessionId))
+        .run();
+      clock.advance(MINUTE - 1);
+      expect(vault.hasUsableSession(grant.userId, clock.now())).toBe(true);
+      clock.advance(1);
+      expect(vault.hasUsableSession(grant.userId, clock.now())).toBe(false);
+    } finally {
+      handle.close();
+    }
+  });
+});

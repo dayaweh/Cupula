@@ -487,3 +487,21 @@ describe('markdownToDoc', () => {
     expect(docToMarkdown(back).markdown).toBe(markdown);
   });
 });
+
+describe('markdownToDoc com aninhamento hostil', () => {
+  it('citações aninhadas demais dão ValidationError, não estouro de pilha', () => {
+    expect(() => markdownToDoc('>'.repeat(60000))).toThrow(ValidationError);
+  });
+
+  it('lista aninhada demais dá ValidationError', () => {
+    const deep = Array.from({ length: 2000 }, (_, level) => `${'  '.repeat(level)}- item`).join(
+      '\n',
+    );
+    expect(() => markdownToDoc(deep)).toThrow(ValidationError);
+  });
+
+  it('três níveis de citação continuam aceitos', () => {
+    const doc = markdownToDoc('> > > fundo');
+    expect(doc.content[0]?.type).toBe('blockquote');
+  });
+});

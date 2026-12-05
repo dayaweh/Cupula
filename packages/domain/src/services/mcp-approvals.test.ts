@@ -105,7 +105,14 @@ describe('mcp-approvals (2.6)', () => {
       return { ok: true as const, result: { feito: true } };
     });
     expect(calls).toBe(0);
-    expect(result.status).toBe('pending');
+    expect(result.status).toBe('expired');
+    expect(service.get(fixture.ctx, id).status).toBe('expired');
+  });
+
+  it('recusar um pedido vencido marca expired, não rejected', () => {
+    const id = createApproval();
+    fixture.env.clock.advance(MCP_LIMITS.approvalTtlMs + 1);
+    expect(service.reject(fixture.ctx, id).status).toBe('expired');
   });
 
   it('execute com ok: false grava failed e o motivo', () => {
@@ -118,13 +125,74 @@ describe('mcp-approvals (2.6)', () => {
     expect(approval.result).toEqual({ reason: 'O item mudou depois do pedido' });
   });
 
-  it('execute que lança grava failed e a mensagem', () => {
+  it('execute que lança erro de domínio grava failed e a mensagem', () => {
     const id = createApproval();
     const approval = service.approve(fixture.ctx, id, () => {
-      throw new Error('O item desapareceu');
+      throw new ValidationError('O item desapareceu');
     });
     expect(approval.status).toBe('failed');
     expect(approval.result).toEqual({ reason: 'O item desapareceu' });
+  });
+
+  it('erro interno não vaza a mensagem para o pedido', () => {
+    const id = createApproval();
+    const approval = service.approve(fixture.ctx, id, () => {
+      throw new Error('SQLITE_ERROR em C:/disco/cofre.db');
+    });
+    expect(approval.status).toBe('failed');
+    expect(approval.result).toEqual({ reason: 'Falha ao executar o pedido.' });
+  });
+
+  function insertMarker(): string {
+    const now = fixture.env.clock.now();
+    const markerId = newId();
+    fixture.handle.db
+      .insert(users)
+      .values({ id: markerId, createdAt: now, updatedAt: now, displayName: 'Marca' })
+      .run();
+    return markerId;
+  }
+
+  function markerExists(markerId: string): boolean {
+    return fixture.handle.db
+      .select({ id: users.id })
+      .from(users)
+      .all()
+      .some((row) => row.id === markerId);
+  }
+
+  it('execute que grava e depois lança não deixa a escrita pela metade', () => {
+    const id = createApproval();
+    let markerId = '';
+    const approval = service.approve(fixture.ctx, id, () => {
+      markerId = insertMarker();
+      throw new ValidationError('O item mudou depois do pedido');
+    });
+    expect(approval.status).toBe('failed');
+    expect(markerExists(markerId)).toBe(false);
+  });
+
+  it('execute que grava e devolve ok: false também desfaz a escrita', () => {
+    const id = createApproval();
+    let markerId = '';
+    const approval = service.approve(fixture.ctx, id, () => {
+      markerId = insertMarker();
+      return { ok: false as const, reason: 'O item mudou depois do pedido' };
+    });
+    expect(approval.status).toBe('failed');
+    expect(approval.result).toEqual({ reason: 'O item mudou depois do pedido' });
+    expect(markerExists(markerId)).toBe(false);
+  });
+
+  it('execute que grava e devolve ok: true mantém a escrita', () => {
+    const id = createApproval();
+    let markerId = '';
+    const approval = service.approve(fixture.ctx, id, () => {
+      markerId = insertMarker();
+      return { ok: true as const, result: { feito: true } };
+    });
+    expect(approval.status).toBe('executed');
+    expect(markerExists(markerId)).toBe(true);
   });
 
   it('recusar e expirar saem só de pending', () => {
