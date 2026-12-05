@@ -381,7 +381,12 @@ function readName(row: unknown): string {
 }
 
 const DERIVED_TABLES: ReadonlySet<string> = new Set(['search_docs']);
-const NOT_EXPORTED_TABLES: ReadonlySet<string> = new Set(['weather_cache']);
+const NOT_EXPORTED_TABLES: ReadonlySet<string> = new Set([
+  'weather_cache',
+  'mcp_clients',
+  'mcp_approvals',
+  'mcp_access_log',
+]);
 
 export function listTables(handle: DatabaseHandle): string[] {
   return handle.sqlite

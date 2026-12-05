@@ -118,6 +118,9 @@ const CONTRACT_TABLES = [
   'search_recents',
   'quotes',
   'weather_cache',
+  'mcp_clients',
+  'mcp_approvals',
+  'mcp_access_log',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -222,7 +225,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 18 });
+    expect(migrate(handle)).toEqual({ applied: 19 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -261,7 +264,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 16 });
+    expect(migrate(handle)).toEqual({ applied: 17 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     expect(handle.sqlite.prepare('SELECT name FROM tags WHERE id = ?').pluck().get(tagId)).toBe(
@@ -422,7 +425,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 14 });
+    expect(migrate(handle)).toEqual({ applied: 15 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     const expectedCounts: Record<string, number> = {
@@ -5465,7 +5468,7 @@ describe('migrate', () => {
         .get(newUserId),
     ).toBe(2);
 
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 3 });
     expect(countRows(handle, 'travel_checklist_templates')).toBe(6);
     expect(countRows(handle, 'travel_checklist_template_items')).toBe(27);
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
@@ -6996,7 +6999,7 @@ describe('migrate', () => {
     const tablesBefore = tableSqlMap(handle);
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrateUpTo(handle, 18)).toEqual({ applied: 2 });
+    expect(migrateUpTo(handle, 19)).toEqual({ applied: 3 });
 
     for (const [table, rows] of rowsBefore) {
       expect(handle.sqlite.prepare(`SELECT * FROM "${table}" ORDER BY id`).all(), table).toEqual(
@@ -8475,7 +8478,7 @@ describe('migrate', () => {
     const tablesBefore = tableSqlMap(handle);
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrateUpTo(handle, 18)).toEqual({ applied: 1 });
+    expect(migrateUpTo(handle, 19)).toEqual({ applied: 2 });
 
     for (const [table, rows] of rowsBefore) {
       expect(handle.sqlite.prepare(`SELECT * FROM "${table}" ORDER BY id`).all(), table).toEqual(
@@ -8506,6 +8509,82 @@ describe('migrate', () => {
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     expect(migrate(handle)).toEqual({ applied: 0 });
     expect(countRows(handle, 'journal_days')).toBe(0);
+  });
+
+  it('aplica 0018 (MCP) sobre banco 0017 com dados sem perder linha e sem criar dado novo', () => {
+    applyMigrationsUpTo(handle, 18);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle, 'MCP');
+    const tagId = '018f0000-0000-7000-8000-000000008170';
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'mcp', 'mcp')`,
+      )
+      .run(tagId, userId, now, now);
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrateUpTo(handle, 19)).toEqual({ applied: 1 });
+
+    expect(handle.sqlite.prepare('SELECT name FROM tags WHERE id = ?').pluck().get(tagId)).toBe(
+      'mcp',
+    );
+
+    for (const [table, columns] of [
+      [
+        'mcp_clients',
+        [
+          'id',
+          'user_id',
+          'created_at',
+          'updated_at',
+          'deleted_at',
+          'name',
+          'token_hash',
+          'scope',
+          'last_used_at',
+          'revoked_at',
+        ],
+      ],
+      [
+        'mcp_approvals',
+        [
+          'id',
+          'user_id',
+          'created_at',
+          'updated_at',
+          'deleted_at',
+          'client_id',
+          'tool',
+          'args_json',
+          'summary',
+          'status',
+          'result_json',
+          'expires_at',
+          'decided_at',
+        ],
+      ],
+      [
+        'mcp_access_log',
+        [
+          'id',
+          'user_id',
+          'created_at',
+          'client_id',
+          'tool',
+          'entity_type',
+          'entity_ids_json',
+          'outcome',
+        ],
+      ],
+    ] as const) {
+      expect(columnNames(handle, table), table).toEqual(expect.arrayContaining([...columns]));
+      expect(countRows(handle, table), table).toBe(0);
+    }
+
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect(migrate(handle)).toEqual({ applied: 0 });
   });
 
   it('início: os índices únicos recusam duplicata e liberam depois da exclusão lógica', () => {
@@ -9129,8 +9208,11 @@ describe('migrate', () => {
     migrate(handle);
     for (const table of CONTRACT_TABLES) {
       const columns = columnNames(handle, table);
-      const expected = ['id', 'created_at', 'updated_at'];
-      if (table !== 'weather_cache') {
+      const expected = ['id', 'created_at'];
+      if (table !== 'mcp_access_log') {
+        expected.push('updated_at');
+      }
+      if (table !== 'weather_cache' && table !== 'mcp_access_log') {
         expected.push('deleted_at');
       }
       if (table !== 'users') {
@@ -9363,6 +9445,106 @@ describe('restrições do schema', () => {
     const values = { userId, tokenHash: 'abc', expiresAt: now, lastSeenAt: now, ...stamps };
     handle.db.insert(sessions).values(values).run();
     expect(() => handle.db.insert(sessions).values(values).run()).toThrow(/UNIQUE/);
+  });
+
+  it('mcp: CHECK recusa escopo, estado e resultado fora da lista, e token_hash é único', () => {
+    const insertClient = handle.sqlite.prepare(
+      `INSERT INTO mcp_clients (id, user_id, created_at, updated_at, name, token_hash, scope)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    expect(() =>
+      insertClient.run(
+        '018f0000-0000-7000-8000-000000008400',
+        userId,
+        now,
+        now,
+        '',
+        'hash-vazio',
+        'read',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertClient.run(
+        '018f0000-0000-7000-8000-000000008401',
+        userId,
+        now,
+        now,
+        'Claude Code',
+        'hash-1',
+        'admin',
+      ),
+    ).toThrow(/CHECK/);
+    insertClient.run(
+      '018f0000-0000-7000-8000-000000008402',
+      userId,
+      now,
+      now,
+      'Claude Code',
+      'hash-1',
+      'read',
+    );
+    expect(() =>
+      insertClient.run(
+        '018f0000-0000-7000-8000-000000008403',
+        userId,
+        now,
+        now,
+        'Outro cliente',
+        'hash-1',
+        'write',
+      ),
+    ).toThrow(/UNIQUE/);
+
+    const insertApproval = handle.sqlite.prepare(
+      `INSERT INTO mcp_approvals
+         (id, user_id, created_at, updated_at, client_id, tool, args_json, summary, status,
+          expires_at)
+       VALUES (?, ?, ?, ?, ?, 'apagar_tarefa', '{}', 'Apagar a tarefa', ?, ?)`,
+    );
+    expect(() =>
+      insertApproval.run(
+        '018f0000-0000-7000-8000-000000008410',
+        userId,
+        now,
+        now,
+        '018f0000-0000-7000-8000-000000008402',
+        'done',
+        now + 1,
+      ),
+    ).toThrow(/CHECK/);
+    insertApproval.run(
+      '018f0000-0000-7000-8000-000000008411',
+      userId,
+      now,
+      now,
+      '018f0000-0000-7000-8000-000000008402',
+      'pending',
+      now + 1,
+    );
+
+    const insertAccess = handle.sqlite.prepare(
+      `INSERT INTO mcp_access_log
+         (id, user_id, created_at, client_id, tool, entity_type, entity_ids_json, outcome)
+       VALUES (?, ?, ?, ?, 'ler_nota', 'page', '[]', ?)`,
+    );
+    expect(() =>
+      insertAccess.run(
+        '018f0000-0000-7000-8000-000000008420',
+        userId,
+        now,
+        '018f0000-0000-7000-8000-000000008402',
+        'bogus',
+      ),
+    ).toThrow(/CHECK/);
+    insertAccess.run(
+      '018f0000-0000-7000-8000-000000008421',
+      userId,
+      now,
+      '018f0000-0000-7000-8000-000000008402',
+      'ok',
+    );
+
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
   it('tags: nome único sem diferenciar maiúsculas nem acentos, liberado depois da exclusão lógica', () => {

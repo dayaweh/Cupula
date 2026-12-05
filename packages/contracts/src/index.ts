@@ -1,6 +1,7 @@
 export * from './common.ts';
 export * from './auth.ts';
 export * from './settings.ts';
+export * from './mcp.ts';
 export * from './activity.ts';
 export * from './files.ts';
 export * from './links.ts';

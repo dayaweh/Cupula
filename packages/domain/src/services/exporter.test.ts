@@ -1594,3 +1594,129 @@ describe('exportação em claro protege os arquivos', () => {
     }
   });
 });
+
+describe('exportação e importação do MCP (fase 11, 3.3)', () => {
+  function seedMcpRows(handle: Awaited<ReturnType<typeof rawHandle>>, userId: string, now: number) {
+    const clientId = newId();
+    handle.sqlite
+      .prepare(
+        `INSERT INTO mcp_clients (id, user_id, created_at, updated_at, name, token_hash, scope)
+         VALUES (?, ?, ?, ?, 'Claude Code', 'sha256-do-token', 'write')`,
+      )
+      .run(clientId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO mcp_approvals
+           (id, user_id, created_at, updated_at, client_id, tool, args_json, summary, status,
+            expires_at)
+         VALUES (?, ?, ?, ?, ?, 'apagar_tarefa', '{"taskId":"x"}', 'Apagar a tarefa', 'pending', ?)`,
+      )
+      .run(newId(), userId, now, now, clientId, now + 1);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO mcp_access_log
+           (id, user_id, created_at, client_id, tool, entity_type, entity_ids_json, outcome)
+         VALUES (?, ?, ?, ?, 'ler_nota', 'page', '["x"]', 'ok')`,
+      )
+      .run(newId(), userId, now, clientId);
+    return clientId;
+  }
+
+  it('exporta o cofre sem clientes, pedidos nem registro de acesso, mesmo com linhas', async () => {
+    env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    try {
+      seedMcpRows(handle, env.grant.userId, env.clock.now());
+    } finally {
+      handle.close();
+    }
+
+    const exported = await env.vault.services.exporter.exportAll(env.ctx);
+    const data = JSON.parse(readFileSync(path.join(exported.path, EXPORT_DATA_FILE), 'utf8')) as {
+      tables: Record<string, unknown[]>;
+    };
+    for (const table of ['mcp_clients', 'mcp_approvals', 'mcp_access_log']) {
+      expect(data.tables, table).not.toHaveProperty(table);
+    }
+  });
+
+  it('ignora clientes, pedidos e registro de acesso forjados na importação', async () => {
+    env = await openVault();
+    const original = env;
+    const exported = await original.vault.services.exporter.exportAll(original.ctx);
+    original.vault.close();
+    const dataPath = path.join(exported.path, EXPORT_DATA_FILE);
+    const data = JSON.parse(readFileSync(dataPath, 'utf8')) as {
+      tables: Record<string, unknown[]>;
+    };
+    const now = original.clock.now();
+    const userId = original.grant.userId;
+    const clientId = newId();
+    data.tables['mcp_clients'] = [
+      {
+        id: clientId,
+        user_id: userId,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+        name: 'Claude Code',
+        token_hash: 'sha256-do-token',
+        scope: 'write',
+        last_used_at: null,
+        revoked_at: null,
+      },
+    ];
+    data.tables['mcp_approvals'] = [
+      {
+        id: newId(),
+        user_id: userId,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+        client_id: clientId,
+        tool: 'apagar_tarefa',
+        args_json: '{"taskId":"x"}',
+        summary: 'Apagar a tarefa',
+        status: 'pending',
+        result_json: null,
+        expires_at: now + 1,
+        decided_at: null,
+      },
+    ];
+    data.tables['mcp_access_log'] = [
+      {
+        id: newId(),
+        user_id: userId,
+        created_at: now,
+        client_id: clientId,
+        tool: 'ler_nota',
+        entity_type: 'page',
+        entity_ids_json: '["x"]',
+        outcome: 'ok',
+      },
+    ];
+    writeFileSync(dataPath, JSON.stringify(data));
+
+    const targetDir = path.join(tempDir(), 'mcp-forjado');
+    await importExport({
+      dataDir: targetDir,
+      exportDir: exported.path,
+      password: PASSWORD,
+      now: original.clock.now,
+      testKdf: TEST_KDF,
+    });
+
+    const handle = await rawHandle(targetDir);
+    try {
+      for (const table of ['mcp_clients', 'mcp_approvals', 'mcp_access_log']) {
+        expect(
+          Number(handle.sqlite.prepare(`SELECT count(*) FROM "${table}"`).pluck().get() ?? 0),
+          table,
+        ).toBe(0);
+      }
+      expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      handle.close();
+    }
+  });
+});

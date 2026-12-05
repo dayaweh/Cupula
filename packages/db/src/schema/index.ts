@@ -18,3 +18,4 @@ export * from './people.ts';
 export * from './travel.ts';
 export * from './dreams.ts';
 export * from './today.ts';
+export * from './mcp.ts';

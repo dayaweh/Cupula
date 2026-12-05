@@ -34,6 +34,7 @@ import {
   lifeAreas,
   lifeWheelScores,
   links,
+  mcpApprovals,
   newId,
   noteDbRows,
   noteTemplates,
@@ -3344,6 +3345,13 @@ export const weeklyReviewEntity: EntityDefinition = {
   undoable: true,
 };
 
+export const mcpApprovalEntity: EntityDefinition = {
+  type: 'mcp_approval',
+  table: mcpApprovals,
+  linkable: false,
+  undoable: false,
+};
+
 export const taskFocusEntity: EntityDefinition = {
   type: 'task_focus',
   table: taskFocus,
@@ -4327,6 +4335,7 @@ export function createRegistry(): EntityRegistry {
   registry.register(journalDayEntity);
   registry.register(weeklyReviewEntity);
   registry.register(taskFocusEntity);
+  registry.register(mcpApprovalEntity);
   registry.registerUndoHandler(journalStarUndo);
   registry.registerUndoHandler(reviewSkipUndo);
   registry.registerUndoHandler(reviewCompleteUndo);

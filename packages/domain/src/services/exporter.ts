@@ -15,13 +15,22 @@ import { folderStamp } from '../time.ts';
 
 export const EXPORT_DATA_FILE = 'data.json';
 const PARTIAL_SUFFIX = '.partial';
-export const EXPORT_EXCLUDED_TABLES: readonly string[] = ['sessions', 'search_docs'];
+export const EXPORT_EXCLUDED_TABLES: readonly string[] = [
+  'sessions',
+  'search_docs',
+  'mcp_clients',
+  'mcp_approvals',
+  'mcp_access_log',
+];
 export const IMPORT_EXCLUDED_TABLES: readonly string[] = [
   'sessions',
   'backups',
   'jobs',
   'search_docs',
   'weather_cache',
+  'mcp_clients',
+  'mcp_approvals',
+  'mcp_access_log',
 ];
 
 export const exportDataSchema = z.strictObject({
