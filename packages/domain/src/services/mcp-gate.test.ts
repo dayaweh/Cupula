@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, MCP_LIMITS } from '@cupula/contracts';
 import type { McpModule } from '@cupula/contracts';
 import type { ServerState } from '@cupula/contracts';
 import { dreams, newId, pages, people, specialPages, travelTrips } from '@cupula/db';
+import { cupolaMembers, cupolas, users } from '@cupula/db';
 import { openMcpFixture, insertSetting } from '../test-support/mcp-fixture.ts';
 import type { McpFixture } from '../test-support/mcp-fixture.ts';
 import { MCP_RPC_ERRORS, McpGateError, createMcpGateService } from './mcp-gate.ts';
@@ -260,5 +261,76 @@ describe('mcp-gate (2.3, 2.8 e 5.3)', () => {
     expect(() => {
       service.assertPageAllowed(fixture.ctx.userId, loosePage);
     }).not.toThrow();
+  });
+
+  it('a nota da viagem de outro membro da cúpula fecha com Viagens desligado', () => {
+    enableAi({ travel: false });
+    const service = gate('open', true);
+    const now = fixture.env.clock.now();
+    const otherUser = newId();
+    const cupolaId = newId();
+    const tripPage = newId();
+    fixture.handle.db
+      .insert(users)
+      .values({ id: otherUser, createdAt: now, updatedAt: now, displayName: 'Outro membro' })
+      .run();
+    fixture.handle.db
+      .insert(cupolas)
+      .values({
+        id: cupolaId,
+        userId: fixture.ctx.userId,
+        name: 'Cúpula da casa',
+        isPersonal: false,
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+      })
+      .run();
+    for (const [userId, role] of [
+      [fixture.ctx.userId, 'owner'],
+      [otherUser, 'editor'],
+    ] as const) {
+      fixture.handle.db
+        .insert(cupolaMembers)
+        .values({
+          id: newId(),
+          userId,
+          cupolaId,
+          role,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+        })
+        .run();
+    }
+    fixture.handle.db
+      .insert(pages)
+      .values({
+        id: tripPage,
+        userId: otherUser,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Viagem do outro',
+        titleKey: 'viagem do outro',
+        cupolaId,
+      })
+      .run();
+    fixture.handle.db
+      .insert(travelTrips)
+      .values({
+        id: newId(),
+        userId: otherUser,
+        cupolaId,
+        createdAt: now,
+        updatedAt: now,
+        name: 'Viagem do outro',
+        pageId: tripPage,
+        status: 'planning',
+        timeZone: 'America/Sao_Paulo',
+      })
+      .run();
+    expectCode(() => {
+      service.assertPageAllowed(fixture.ctx.userId, tripPage);
+    }, -32004);
   });
 });
