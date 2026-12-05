@@ -38,6 +38,7 @@ import {
   lifeAreas,
   lifeWheelScores,
   links,
+  mcpApprovals,
   newId,
   pageContents,
   pages,
@@ -4739,5 +4740,18 @@ describe('registro de entidades da fase 10 (contrato, seção 3.4)', () => {
       expect(reminderSourceSchema.parse(source)).toBe(source);
     }
     expect(new Set(REMINDER_SOURCES).size).toBe(REMINDER_SOURCES.length);
+  });
+});
+
+describe('registro de entidades da fase 11 (contrato, seção 3.4)', () => {
+  it('declara mcp_approval sem vínculo, sem desfazer e sem busca', () => {
+    const registry = createRegistry();
+    const definition = registry.get('mcp_approval');
+    expect(definition.table).toBe(mcpApprovals);
+    expect(definition.linkable).toBe(false);
+    expect(definition.undoable).toBe(false);
+    expect(definition.searchDoc).toBeUndefined();
+    expect(registry.searchableTypes()).not.toContain('mcp_approval');
+    expect(new Set(registry.types()).size).toBe(registry.types().length);
   });
 });

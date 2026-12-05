@@ -102,6 +102,41 @@ export const weatherSettingsSchema = z.strictObject({
 });
 export type WeatherSettings = z.infer<typeof weatherSettingsSchema>;
 
+const aiModuleFields = {
+  notes: z.boolean(),
+  projects: z.boolean(),
+  agenda: z.boolean(),
+  goals: z.boolean(),
+  finance: z.boolean(),
+  people: z.boolean(),
+  travel: z.boolean(),
+  dreams: z.boolean(),
+  journal: z.boolean(),
+};
+
+export const aiModulesSchema = z.strictObject(aiModuleFields);
+export type AiModules = z.infer<typeof aiModulesSchema>;
+
+export const aiSettingsSchema = z.strictObject({
+  enabled: z.boolean(),
+  modules: aiModulesSchema,
+});
+export type AiSettings = z.infer<typeof aiSettingsSchema>;
+
+const aiModulesPatchSchema = z
+  .strictObject({
+    notes: z.boolean().optional(),
+    projects: z.boolean().optional(),
+    agenda: z.boolean().optional(),
+    goals: z.boolean().optional(),
+    finance: z.boolean().optional(),
+    people: z.boolean().optional(),
+    travel: z.boolean().optional(),
+    dreams: z.boolean().optional(),
+    journal: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, 'Informe ao menos um módulo.');
+
 const DEFAULT_JOURNAL_SETTINGS: JournalSettings = Object.freeze({
   reminder: Object.freeze({ enabled: false, time: '21:00' }),
 });
@@ -155,6 +190,21 @@ const DEFAULT_QUOTES_SETTINGS: QuotesSettings = Object.freeze({ builtIn: true })
 
 const DEFAULT_WEATHER_SETTINGS: WeatherSettings = Object.freeze({ city: null });
 
+const DEFAULT_AI_SETTINGS: AiSettings = Object.freeze({
+  enabled: false,
+  modules: Object.freeze({
+    notes: true,
+    projects: true,
+    agenda: true,
+    goals: true,
+    finance: false,
+    people: false,
+    travel: true,
+    dreams: true,
+    journal: false,
+  }),
+});
+
 const DEFAULT_HOME_SETTINGS: HomeSettings = {
   cards: [
     { id: 'capture', visible: true },
@@ -189,6 +239,7 @@ export const settingsSchema = z.strictObject({
   review: reviewSettingsSchema.default(DEFAULT_REVIEW_SETTINGS),
   quotes: quotesSettingsSchema.default(DEFAULT_QUOTES_SETTINGS),
   weather: weatherSettingsSchema.default(DEFAULT_WEATHER_SETTINGS),
+  ai: aiSettingsSchema.default(DEFAULT_AI_SETTINGS),
   year: yearSettingsSchema.default(DEFAULT_YEAR_SETTINGS),
 });
 export type Settings = z.infer<typeof settingsSchema>;
@@ -236,6 +287,16 @@ export const settingsPatchSchema = z.strictObject({
     .optional(),
   quotes: quotesSettingsSchema.optional(),
   weather: weatherSettingsSchema.optional(),
+  ai: z
+    .strictObject({
+      enabled: z.boolean().optional(),
+      modules: aiModulesPatchSchema.optional(),
+    })
+    .refine(
+      (value) => value.enabled !== undefined || value.modules !== undefined,
+      'Informe ao menos um campo.',
+    )
+    .optional(),
   year: yearSettingsPatchSchema.optional(),
   password: passwordInputSchema.optional(),
 });
@@ -261,5 +322,6 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   review: DEFAULT_REVIEW_SETTINGS,
   quotes: DEFAULT_QUOTES_SETTINGS,
   weather: DEFAULT_WEATHER_SETTINGS,
+  ai: DEFAULT_AI_SETTINGS,
   year: DEFAULT_YEAR_SETTINGS,
 });

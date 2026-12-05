@@ -1777,6 +1777,40 @@ describe('exportação genérica', () => {
     expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
+  it('deixa clientes, pedidos e registro de acesso do MCP fora da exportação mesmo com linhas', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(source, 'MCP');
+    const clientId = '018f0000-0000-7000-8000-000000000600';
+    source.sqlite
+      .prepare(
+        `INSERT INTO mcp_clients (id, user_id, created_at, updated_at, name, token_hash, scope)
+         VALUES (?, ?, ?, ?, 'Claude Code', 'sha256-do-token', 'write')`,
+      )
+      .run(clientId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO mcp_approvals
+           (id, user_id, created_at, updated_at, client_id, tool, args_json, summary, status,
+            expires_at)
+         VALUES (?, ?, ?, ?, ?, 'apagar_tarefa', '{"taskId":"x"}', 'Apagar a tarefa', 'pending', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000601', userId, now, now, clientId, now + 1);
+    source.sqlite
+      .prepare(
+        `INSERT INTO mcp_access_log
+           (id, user_id, created_at, client_id, tool, entity_type, entity_ids_json, outcome)
+         VALUES (?, ?, ?, ?, 'ler_nota', 'page', '["x"]', 'ok')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000602', userId, now, clientId);
+
+    const tables = listTables(source);
+    for (const table of ['mcp_clients', 'mcp_approvals', 'mcp_access_log']) {
+      expect(tables, table).not.toContain(table);
+      expect(() => dumpTable(source, table), table).toThrow(UnknownTableError);
+      expect(source.sqlite.prepare(`SELECT count(*) FROM "${table}"`).pluck().get(), table).toBe(1);
+    }
+  });
+
   it('recusa nome de tabela que não existe ou não é de dados', () => {
     const hostile = [
       'nao_existe',
@@ -1788,6 +1822,10 @@ describe('exportação genérica', () => {
       'search_fts',
       'search_fts_data',
       '__drizzle_migrations',
+      'weather_cache',
+      'mcp_clients',
+      'mcp_approvals',
+      'mcp_access_log',
       '',
     ];
     for (const name of hostile) {
