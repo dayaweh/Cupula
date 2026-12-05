@@ -9,9 +9,9 @@ A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda ano
 - **Google Calendar**, **opcional e desligado por padrão**: nada vai para o Google até você conectar a sua conta. O passo a passo está em [Google Calendar (opcional)](#google-calendar-opcional).
 - **Recursos online**, ligados por padrão e desligáveis em **Configurações** com um interruptor: mapa e busca de lugares das viagens (OpenFreeMap e Nominatim), cotação de moedas (AwesomeAPI e Frankfurter), busca de imagens livres para o Quadro dos Sonhos (Openverse) e clima da Início (Open-Meteo). Quem fala com esses serviços é o servidor local, com endereços fixos, e só sai o mínimo para a resposta (o termo buscado, o par de moedas, a coordenada arredondada da cidade). Com o interruptor desligado, nenhum pedido sai e o app continua funcionando com o que já está guardado. Os detalhes estão em [SECURITY.md](SECURITY.md).
 
-A integração de IA vem na fase 11, também opcional.
+A integração de IA vem na fase 11, também opcional: a Cúpula não terá IA própria, e sim um servidor MCP para você conectar a IA que já usa (como o Claude Desktop ou o Claude Code) às suas notas, tarefas e agenda.
 
-**Estado:** fases 0 a 10 e 10.5 concluídas. A próxima de produto é a 11 (MCP e chat). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
+**Estado:** fases 0 a 10 e 10.5 concluídas. A próxima de produto é a 11 (servidor MCP). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
 
 ## Telas
 
@@ -151,7 +151,7 @@ Valem só naquela janela do terminal. Abra a Cúpula no endereço com a porta es
 | `CUPULA_PORT`     | `4317`         | Porta do servidor e do endereço canônico. Precisa ser um número entre 1 e 65535.                               |
 | `CUPULA_DATA_DIR` | `data` na raiz | Pasta de dados. Caminho relativo vale a partir da raiz do projeto, não da pasta de onde você chamou o comando. |
 
-O `.env.example` lista também `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. As duas do Google alimentam a integração opcional de [Google Calendar](#google-calendar-opcional) e só fazem falta se você quiser usá-la; sem elas, o app funciona igual. `ANTHROPIC_API_KEY` ainda não é lida pelo código: fica reservada para a fase 11 (MCP e chat).
+O `.env.example` lista também `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. As duas alimentam a integração opcional de [Google Calendar](#google-calendar-opcional) e só fazem falta se você quiser usá-la; sem elas, o app funciona igual.
 
 Os comandos `npm run restore` e `npm run import` rodam em outro processo e leem só as variáveis do terminal, não o `.env`. Se você usa uma pasta de dados diferente da padrão, defina `CUPULA_DATA_DIR` na mesma janela antes de restaurar ou importar; o [guia de backup](docs/guia-backup.md) mostra o passo a passo. No modo de desenvolvimento (`npm run dev`), o Vite e o `scripts/dev.mjs` também leem a porta só do terminal: se você definir `CUPULA_PORT` no `.env`, exporte a mesma variável antes de rodar `npm run dev`.
 
