@@ -129,8 +129,8 @@ O CI (`.github/workflows/ci.yml`) roda em `windows-latest` e tem três jobs:
 
 Fora do CI de PR, desde 05/12/2026:
 
-- **Auditoria diária** (`.github/workflows/auditoria.yml`): o mesmo `npm audit --omit=dev --audit-level=high` todo dia às 9h UTC na `main`. Nasceu do PR #29, que caiu por um alerta do DOMPurify publicado duas horas depois do último merge verde: com a auditoria diária, um alerta novo aparece no mesmo dia, sem derrubar o PR de ninguém por surpresa.
-- **Prettier no commit** (`scripts/check-staged-format.mjs`, chamado pelo `.githooks/pre-commit`): três PRs da fase 10.5 caíram por formatação esquecida; o hook barra antes do push.
+- **Auditoria diária** (`.github/workflows/auditoria.yml`): o mesmo `npm audit --omit=dev --audit-level=high` todo dia às 9h UTC na `main`. Nasceu do PR #29, que caiu por um alerta do DOMPurify publicado duas horas depois do último merge verde: com a auditoria diária, um alerta novo aparece no mesmo dia, por e-mail, antes de alguém abrir PR. O portão do PR não muda: enquanto o alerta existir, o `verificar` continua vermelho. Num repositório público, o GitHub desliga workflow agendado depois de 60 dias sem atividade no repositório; se o projeto parar tanto tempo, é preciso religar na aba Actions.
+- **Prettier no commit** (`scripts/check-staged-format.mjs`, chamado pelo `.githooks/pre-commit`): três PRs da fase 10.5 caíram por formatação esquecida; o hook barra antes do push. Ele confere em lotes de 100 arquivos (limite de linha de comando do Windows) e confere a versão da pasta de trabalho, não a do stage, então um `git add -p` pode ser julgado pelo arquivo inteiro.
 
 O que **não** está no CI:
 
