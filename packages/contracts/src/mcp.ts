@@ -68,6 +68,9 @@ export const mcpClientPatchInputSchema = z
     password: passwordInputSchema.optional(),
   })
   .superRefine((value, ctx) => {
+    if (value.name === undefined && value.scope === undefined) {
+      ctx.addIssue({ code: 'custom', message: 'Informe ao menos um campo.' });
+    }
     if (value.scope === 'write' && value.password === undefined) {
       ctx.addIssue({
         code: 'custom',

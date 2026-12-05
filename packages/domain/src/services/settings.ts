@@ -218,8 +218,12 @@ export function createSettingsService(core: Core): SettingsService {
       quotes: quotesPatch,
       weather: weatherPatch,
       year: yearPatch,
+      ai: aiPatch,
       ...simple
     } = input;
+    if (aiPatch !== undefined) {
+      throw new ValidationError('A IA conectada se configura na tela própria, com a senha mestra.');
+    }
     const next: Settings = { ...current };
     if (simple.theme !== undefined) next.theme = simple.theme;
     if (simple.density !== undefined) next.density = simple.density;

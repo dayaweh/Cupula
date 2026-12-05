@@ -101,6 +101,8 @@ describe('MCP — contratos (fase 11, 1 e 2.6)', () => {
   it('o patch pede a senha mestra quando liga o escopo write', () => {
     expect(mcpClientPatchInputSchema.safeParse({ name: 'Outro nome' }).success).toBe(true);
     expect(mcpClientPatchInputSchema.safeParse({ scope: 'read' }).success).toBe(true);
+    expect(mcpClientPatchInputSchema.safeParse({}).success).toBe(false);
+    expect(mcpClientPatchInputSchema.safeParse({ password: 'senha-mestra' }).success).toBe(false);
     expect(mcpClientPatchInputSchema.safeParse({ scope: 'write' }).success).toBe(false);
     expect(
       mcpClientPatchInputSchema.safeParse({ scope: 'write', password: 'senha mestra' }).success,
