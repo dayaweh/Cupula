@@ -1700,4 +1700,4 @@ Onde os dois divergem, vale o código (e o registro; a lista também está na 11
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.
 - `.npmrc` tem `ignore-scripts=true`: nenhum pacote roda script na instalação. Os nativos (`better-sqlite3-multiple-ciphers`, `@node-rs/argon2`, `esbuild`) vêm pré-compilados.
-- Depois de clonar, rode uma vez `npm run prepare` para ativar o hook de varredura de segredos (`.githooks/pre-commit`).
+- Depois de clonar, rode uma vez `npm run prepare` para ativar o hook de commit (`.githooks/pre-commit`): varredura de segredos e Prettier nos arquivos em stage.

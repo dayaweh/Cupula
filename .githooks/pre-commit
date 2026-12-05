@@ -1,3 +1,4 @@
 #!/bin/sh
-# Varredura de segredos no que está em stage. Ative com: npm run prepare
-exec node scripts/scan-secrets.mjs
+# Varredura de segredos e formatação do que está em stage. Ative com: npm run prepare
+node scripts/scan-secrets.mjs || exit 1
+exec node scripts/check-staged-format.mjs
