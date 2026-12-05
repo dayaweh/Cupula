@@ -6,6 +6,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from '../errors.ts';
 import { MCP_RPC_ERRORS, McpGateError } from '../services/mcp-gate.ts';
 import { readSettings } from '../services/settings.ts';
 import { READ_TOOLS } from './tools-read.ts';
+import { WRITE_TOOLS } from './tools-write.ts';
 import {
   clientScopeAllows,
   capLists,
@@ -19,7 +20,7 @@ import {
 import type { McpAccessOutcome } from '@cupula/contracts';
 import type { McpTool, McpToolDeps, McpToolListing, McpToolOutput } from './tools-base.ts';
 
-export const MCP_TOOLS: readonly McpTool[] = [...READ_TOOLS];
+export const MCP_TOOLS: readonly McpTool[] = [...READ_TOOLS, ...WRITE_TOOLS];
 
 export { McpToolError } from './tools-base.ts';
 export type {
