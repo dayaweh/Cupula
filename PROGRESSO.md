@@ -275,7 +275,7 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 
 ## Como rodar
 
-- Depois de clonar: `npm ci` e, uma vez, `npm run prepare` (ativa o hook de varredura de segredos).
+- Depois de clonar: `npm ci` e, uma vez, `npm run prepare` (ativa o hook de commit: varredura de segredos e Prettier nos arquivos em stage).
 - `npm start` sobe tudo. O app abre em `http://cupula.localhost:4317`.
 - Verificações: `npm run typecheck`, `npm run lint`, `npm test`, `npm run e2e` (Chrome instalado, pasta de dados temporária).
 

@@ -127,6 +127,11 @@ O CI (`.github/workflows/ci.yml`) roda em `windows-latest` e tem três jobs:
 - **`telas`:** layout e acessibilidade em todas as telas, com timeout de 40 min e sem `continue-on-error` desde o PR #22. Roda o spec 12 nos projetos `telas-desktop` e `telas-360`; na primeira execução, o runner não resolvia `cupula.localhost` e o passo que registra o nome no `hosts` foi acrescentado (PR #11). Os dois projetos prendem navegador e servidor no mesmo instante e falham se algum sair do dia (PR #22).
 - **`segredos`:** gitleaks, com `contents: read` e `pull-requests: read` (o segundo foi acrescentado no PR #3 para o gitleaks não receber 403).
 
+Fora do CI de PR, desde 05/12/2026:
+
+- **Auditoria diária** (`.github/workflows/auditoria.yml`): o mesmo `npm audit --omit=dev --audit-level=high` todo dia às 9h UTC na `main`. Nasceu do PR #29, que caiu por um alerta do DOMPurify publicado duas horas depois do último merge verde: com a auditoria diária, um alerta novo aparece no mesmo dia, sem derrubar o PR de ninguém por surpresa.
+- **Prettier no commit** (`scripts/check-staged-format.mjs`, chamado pelo `.githooks/pre-commit`): três PRs da fase 10.5 caíram por formatação esquecida; o hook barra antes do push.
+
 O que **não** está no CI:
 
 - **e2e completo:** é local. O `PROGRESSO.md` registra a decisão; a consequência é que "CI verde" não quer dizer e2e verde.

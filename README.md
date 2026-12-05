@@ -130,7 +130,7 @@ Por padrão, a sessão bloqueia depois de 15 minutos sem uso e pede a senha de n
 | `npm run db:generate`  | Gera uma migração SQL a partir do schema do banco (Drizzle).                                                                |
 | `npm run format`       | Escreve a formatação do Prettier nos arquivos.                                                                              |
 | `npm run check`        | Roda `typecheck`, `lint` e `test` em sequência.                                                                             |
-| `npm run scan-secrets` | Roda a varredura de segredos à mão (o hook de commit usa o mesmo script).                                                   |
+| `npm run scan-secrets` | Roda a varredura de segredos à mão (o hook de commit usa o mesmo script e também confere o Prettier nos arquivos em stage). |
 | `npm run restore`      | Restaura um backup. Servidor parado. Veja o [guia de backup](docs/guia-backup.md).                                          |
 | `npm run import`       | Importa uma exportação em uma pasta de dados vazia. Veja o [guia de backup](docs/guia-backup.md).                           |
 
