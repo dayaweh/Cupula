@@ -45,6 +45,7 @@ const KEYS = [
   'quotes',
   'weather',
   'year',
+  'ai',
 ] as const;
 type SettingKey = (typeof KEYS)[number];
 

@@ -66,6 +66,12 @@ describe('ajustes da fase 11: bloco ai (3.2)', () => {
     expect(settings.get(ctx).ai.modules.finance).toBe(false);
   });
 
+  it('um bloco ai válido gravado é lido', () => {
+    const stored = { enabled: true, modules: { ...DEFAULT_SETTINGS.ai.modules, finance: true } };
+    storeKey('ai', stored);
+    expect(settings.get(ctx).ai).toEqual(stored);
+  });
+
   it('um bloco ai gravado com valor inválido cai no padrão', () => {
     storeKey('ai', { enabled: 'sim' });
     expect(settings.get(ctx).ai).toEqual(DEFAULT_SETTINGS.ai);

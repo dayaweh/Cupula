@@ -2231,6 +2231,29 @@ export class Vault {
     return { userId: row.userId, sessionId: row.id, locked, expiresAt: row.expiresAt };
   }
 
+  hasUsableSession(userId: string, now: number): boolean {
+    const open = this.#open;
+    if (open === undefined) {
+      return false;
+    }
+    const rows = open.core.db
+      .select()
+      .from(sessions)
+      .where(and(eq(sessions.userId, userId), notDeleted(sessions)))
+      .all();
+    const autoLockMs = cachedSettings(open.core, userId).autoLockMinutes * 60_000;
+    for (const row of rows) {
+      if (row.lockedAt !== null || now >= row.expiresAt) {
+        continue;
+      }
+      const lastSeen = Math.max(row.lastSeenAt, this.#lastSeen.get(row.id) ?? 0);
+      if (now - lastSeen < autoLockMs) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   lock(sessionId: string): void {
     const open = this.#requireOpen();
     const session = this.#findSession(open, sessionId);
