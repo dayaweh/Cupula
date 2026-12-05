@@ -1,0 +1,476 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { cupolas, newId, pages, users } from '@cupula/db';
+import type { McpModule } from '@cupula/contracts';
+import { addDays, formatDay, weekdayOfDay } from '../calendar-time.ts';
+import { MCP_RPC_ERRORS } from '../services/mcp-gate.ts';
+import { assertNoForbiddenFields, openToolsHarness } from '../test-support/mcp-tools-harness.ts';
+import type { ToolsHarness } from '../test-support/mcp-tools-harness.ts';
+
+const TIME_ZONE = 'America/Sao_Paulo';
+
+interface Seed {
+  readonly today: string;
+  readonly noteId: string;
+  readonly taskId: string;
+  readonly projectId: string;
+  readonly personId: string;
+  readonly personPageId: string;
+  readonly habitId: string;
+  readonly goalId: string;
+  readonly tripId: string;
+  readonly dreamId: string;
+  readonly journalPageId: string;
+  readonly reviewWeek: string;
+}
+
+function seed(harness: ToolsHarness): Seed {
+  const ctx = harness.ctx;
+  const today = formatDay(harness.fixture.env.clock.now(), TIME_ZONE);
+  const services = harness.services;
+
+  const personPage = services.pages.create(ctx, { title: 'Ficha de Marina' });
+  const person = services.people.create(ctx, {
+    name: 'Marina Lopes',
+    nickname: 'Mari',
+    company: 'Ateliê Norte',
+    role: 'Fotógrafa',
+    metWhere: 'Na feira de arte',
+    birthday: { month: 4, day: 12, year: 1988 },
+    phones: [{ label: 'Celular', number: '+55 11 99999-0000' }],
+    emails: [{ label: 'Casa', address: 'marina@example.com' }],
+    pageId: personPage.id,
+  });
+
+  const note = services.pages.create(ctx, {
+    title: 'Planejamento',
+    doc: harness.newDoc(
+      harness.paragraph([
+        harness.text('Rever o portfólio com '),
+        harness.personMention(person.id, person.name),
+        harness.text('.'),
+      ]),
+    ),
+  });
+
+  const task = services.tasks.create(ctx, {
+    title: 'Ligar sobre o ensaio',
+    notes: 'Falar do portfólio.',
+    dueDate: today,
+    priority: 'high',
+    personIds: [person.id],
+  });
+
+  const project = services.projects.create(ctx, {
+    name: 'Casa nova',
+    description: 'Mudança no fim do ano.',
+  });
+
+  const calendar = services.calendars.ensureDefault(ctx);
+  services.events.create(ctx, {
+    calendarId: calendar.id,
+    title: 'Dentista',
+    allDay: false,
+    startAt: harness.fixture.env.clock.now() + 3_600_000,
+    endAt: harness.fixture.env.clock.now() + 7_200_000,
+    timeZone: TIME_ZONE,
+  });
+
+  const habit = services.habits.create(ctx, {
+    title: 'Caminhada',
+    kind: 'check',
+    frequency: 'daily',
+    startDay: today,
+  });
+  services.habits.setLog(ctx, habit.id, today, 1);
+
+  const goal = services.goals.create(ctx, {
+    title: 'Ler 12 livros',
+    kind: 'numeric',
+    startValue: 0,
+    targetValue: 12,
+    startDay: today,
+    dueDay: addDays(today, 120),
+  });
+
+  const account = services.financeAccounts.create(ctx, {
+    name: 'Conta corrente',
+    kind: 'checking',
+    openingBalanceCents: 100_000,
+    openingDay: today,
+  });
+  const category = services.financeCategories.create(ctx, {
+    name: 'Mercado',
+    kind: 'expense',
+  });
+  services.financeTransactions.create(ctx, {
+    kind: 'expense',
+    day: today,
+    amountCents: 12_500,
+    accountId: account.id,
+    categoryId: category.id,
+    description: 'Mercado',
+    note: 'Compra da semana',
+  });
+
+  const trip = services.travelTrips.create(ctx, {
+    name: 'Lisboa',
+    startDay: today,
+    endDay: addDays(today, 5),
+    timeZone: TIME_ZONE,
+    budgetTotalCents: 500_000,
+    stops: [
+      {
+        city: 'Lisboa',
+        country: 'Portugal',
+        startDay: today,
+        endDay: addDays(today, 5),
+      },
+    ],
+  });
+  services.travelItinerary.create(ctx, trip.id, {
+    day: today,
+    title: 'Passeio no Chiado',
+    time: '10:00',
+    place: 'Chiado',
+  });
+
+  const dream = services.dreams.create(ctx, {
+    title: 'Ver o mar de perto',
+    phrase: 'Casa branca com vista.',
+  });
+
+  const journal = services.journal.open(ctx, today);
+  const journalDetail = services.pages.get(ctx, journal.pageId);
+  services.pages.saveContent(ctx, journal.pageId, {
+    baseRevision: journalDetail.revision,
+    doc: harness.newDoc(harness.paragraph([harness.text('Dia de sol e café.')])),
+  });
+  services.journal.update(ctx, today, { mood: 4, highlight: 'Café da manhã' });
+
+  const offset = (weekdayOfDay(today) + 6) % 7;
+  const reviewWeek = addDays(today, -offset);
+  services.weeklyReviews.complete(ctx, reviewWeek, {
+    answers: { good: 'Semana calma', highlight: 'Passeio' },
+    keepFocus: [],
+    newFocus: [],
+  });
+
+  return {
+    today,
+    noteId: note.id,
+    taskId: task.id,
+    projectId: project.id,
+    personId: person.id,
+    personPageId: personPage.id,
+    habitId: habit.id,
+    goalId: goal.id,
+    tripId: trip.id,
+    dreamId: dream.id,
+    journalPageId: journal.pageId,
+    reviewWeek,
+  };
+}
+
+function expectRpc(action: () => unknown, code: number): void {
+  try {
+    action();
+  } catch (error) {
+    expect((error as { rpcCode?: number }).rpcCode).toBe(code);
+    return;
+  }
+  throw new Error('Esperava um erro JSON-RPC.');
+}
+
+let harness: ToolsHarness | undefined;
+
+afterEach(() => {
+  harness?.fixture.close();
+  harness = undefined;
+});
+
+async function open(modules: Partial<Record<McpModule, boolean>> = {}): Promise<ToolsHarness> {
+  harness?.fixture.close();
+  harness = undefined;
+  harness = await openToolsHarness({
+    modules: { finance: true, people: true, journal: true, ...modules },
+  });
+  return harness;
+}
+
+describe('ferramentas de leitura (2.4)', () => {
+  it('buscar devolve notas e tarefas e filtra módulos desligados', async () => {
+    const h = await open();
+    seed(h);
+    const resposta = h.call('buscar', { texto: 'ensaio' });
+    assertNoForbiddenFields(resposta);
+    const itens = resposta['itens'] as { tipo: string; id: string }[];
+    expect(itens.some((item) => item.tipo === 'task')).toBe(true);
+
+    const h2 = await open({ people: false });
+    const s2 = seed(h2);
+    expect(s2.noteId.length).toBeGreaterThan(0);
+    const resposta2 = h2.call('buscar', { texto: 'Marina' });
+    const itens2 = resposta2['itens'] as { tipo: string; id: string }[];
+    expect(itens2.some((item) => item.tipo === 'person')).toBe(false);
+    expect(itens2.every((item) => item.id !== s2.personPageId)).toBe(true);
+  });
+
+  it('listar_notas e ler_nota devolvem árvore e markdown', async () => {
+    const h = await open();
+    const s = seed(h);
+    const lista = h.call('listar_notas', {});
+    const itens = lista['itens'] as { id: string; titulo: string }[];
+    expect(itens.some((item) => item.id === s.noteId)).toBe(true);
+    const nota = h.call('ler_nota', { id: s.noteId });
+    expect(nota['texto']).toContain('Rever o portfólio com Marina Lopes');
+    assertNoForbiddenFields(nota);
+  });
+
+  it('com Pessoas desligado a nota e a tarefa saem com "[pessoa]"', async () => {
+    const h = await open({ people: false });
+    const s = seed(h);
+    const nota = h.call('ler_nota', { id: s.noteId });
+    expect(nota['texto']).toContain('[pessoa]');
+    expect(nota['texto']).not.toContain('Marina Lopes');
+    const tarefa = h.call('ler_tarefa', { id: s.taskId });
+    expect(tarefa['pessoas']).toEqual(['[pessoa]']);
+    expect(JSON.stringify(tarefa)).not.toContain('Marina');
+  });
+
+  it('listar_tarefas e ler_tarefa devolvem os dados da tarefa', async () => {
+    const h = await open();
+    const s = seed(h);
+    const lista = h.call('listar_tarefas', { visao: 'todas' });
+    const itens = lista['itens'] as { id: string; titulo: string }[];
+    expect(itens.some((item) => item.id === s.taskId)).toBe(true);
+    const tarefa = h.call('ler_tarefa', { id: s.taskId });
+    expect(tarefa).toMatchObject({ titulo: 'Ligar sobre o ensaio', prioridade: 'high' });
+    expect(tarefa['pessoas']).toEqual(['Marina Lopes']);
+    assertNoForbiddenFields(tarefa);
+  });
+
+  it('listar_projetos e ler_projeto mostram o quadro', async () => {
+    const h = await open();
+    const s = seed(h);
+    const lista = h.call('listar_projetos', {});
+    const itens = lista['itens'] as { id: string; nome: string }[];
+    expect(itens.some((item) => item.id === s.projectId)).toBe(true);
+    const projeto = h.call('ler_projeto', { id: s.projectId });
+    expect(projeto).toMatchObject({ nome: 'Casa nova', descricao: 'Mudança no fim do ano.' });
+    assertNoForbiddenFields(projeto);
+  });
+
+  it('ver_agenda devolve o evento e recusa intervalo acima de 62 dias', async () => {
+    const h = await open();
+    const s = seed(h);
+    const agenda = h.call('ver_agenda', { de: s.today, ate: addDays(s.today, 7) });
+    const itens = agenda['itens'] as { tipo: string; titulo: string }[];
+    expect(itens.some((item) => item.tipo === 'event' && item.titulo === 'Dentista')).toBe(true);
+    assertNoForbiddenFields(agenda);
+    expectRpc(
+      () => h.call('ver_agenda', { de: s.today, ate: addDays(s.today, 63) }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+  });
+
+  it('listar_habitos, listar_metas e ler_meta trazem progresso e sequência', async () => {
+    const h = await open();
+    const s = seed(h);
+    const habitos = h.call('listar_habitos', {});
+    const habitosItens = habitos['itens'] as { id: string; sequencia: { atual: number } }[];
+    expect(habitosItens.some((item) => item.id === s.habitId)).toBe(true);
+    const metas = h.call('listar_metas', {});
+    const metasItens = metas['itens'] as { id: string }[];
+    expect(metasItens.some((item) => item.id === s.goalId)).toBe(true);
+    const meta = h.call('ler_meta', { id: s.goalId });
+    expect(meta).toMatchObject({ titulo: 'Ler 12 livros', alvo: 12 });
+    assertNoForbiddenFields(meta);
+  });
+
+  it('resumo_financas e listar_lancamentos devolvem o mês', async () => {
+    const h = await open();
+    const s = seed(h);
+    const resumo = h.call('resumo_financas', {});
+    expect(typeof resumo['patrimonioCents']).toBe('number');
+    assertNoForbiddenFields(resumo);
+    const lancamentos = h.call('listar_lancamentos', {
+      de: s.today,
+      ate: s.today,
+    });
+    const itens = lancamentos['itens'] as { descricao: string }[];
+    expect(itens.some((item) => item.descricao === 'Mercado')).toBe(true);
+    assertNoForbiddenFields(lancamentos);
+  });
+
+  it('listar_pessoas e ler_pessoa não expõem telefone, e-mail, foto nem aniversário com ano', async () => {
+    const h = await open();
+    const s = seed(h);
+    const pessoas = h.call('listar_pessoas', {});
+    const itens = pessoas['itens'] as { id: string; aniversario: unknown }[];
+    const pessoa = itens.find((item) => item.id === s.personId);
+    expect(pessoa?.aniversario).toEqual({ mes: 4, dia: 12 });
+    assertNoForbiddenFields(pessoas);
+    const detalhe = h.call('ler_pessoa', { id: s.personId });
+    expect(JSON.stringify(detalhe)).not.toContain('marina@example.com');
+    expect(JSON.stringify(detalhe)).not.toContain('99999');
+    expect(detalhe['aniversario']).toEqual({ mes: 4, dia: 12 });
+    assertNoForbiddenFields(detalhe);
+  });
+
+  it('listar_viagens e ler_viagem mostram paradas e roteiro', async () => {
+    const h = await open();
+    const s = seed(h);
+    const viagens = h.call('listar_viagens', {});
+    const itens = viagens['itens'] as { id: string }[];
+    expect(itens.some((item) => item.id === s.tripId)).toBe(true);
+    const viagem = h.call('ler_viagem', { id: s.tripId });
+    const paradas = viagem['paradas'] as { cidade: string }[];
+    expect(paradas[0]?.cidade).toBe('Lisboa');
+    const roteiro = viagem['roteiro'] as { titulo: string }[];
+    expect(roteiro.some((item) => item.titulo === 'Passeio no Chiado')).toBe(true);
+    assertNoForbiddenFields(viagem);
+  });
+
+  it('listar_sonhos e ler_sonho mostram o quadro', async () => {
+    const h = await open();
+    const s = seed(h);
+    const sonhos = h.call('listar_sonhos', {});
+    const itens = sonhos['itens'] as { id: string }[];
+    expect(itens.some((item) => item.id === s.dreamId)).toBe(true);
+    const sonho = h.call('ler_sonho', { id: s.dreamId });
+    expect(sonho).toMatchObject({ titulo: 'Ver o mar de perto' });
+    assertNoForbiddenFields(sonho);
+  });
+
+  it('ler_diario e ler_revisao só devolvem o que é do dono', async () => {
+    const h = await open();
+    const s = seed(h);
+    const diario = h.call('ler_diario', { dia: s.today });
+    expect(diario['texto']).toContain('Dia de sol e café.');
+    assertNoForbiddenFields(diario);
+    const revisao = h.call('ler_revisao', { semana: s.reviewWeek });
+    expect((revisao['respostas'] as Record<string, string>)['good']).toBe('Semana calma');
+    assertNoForbiddenFields(revisao);
+  });
+
+  it('consultar_pedido devolve o estado do pedido', async () => {
+    const h = await open();
+    const now = h.fixture.env.clock.now();
+    const pedido = h.deps.approvals.create(h.ctx, {
+      clientId: h.client.id,
+      tool: 'apagar_tarefa',
+      args: { id: 'x' },
+      summary: 'Apagar a tarefa',
+      itemUpdatedAt: now,
+    });
+    const resposta = h.call('consultar_pedido', { id: pedido.id });
+    expect(resposta).toMatchObject({ status: 'pending', ferramenta: 'apagar_tarefa' });
+    assertNoForbiddenFields(resposta);
+  });
+
+  it('diário, revisão e nota de pessoa por id respondem -32004 com o módulo desligado', async () => {
+    const h = await open({ journal: false, people: false });
+    const s = seed(h);
+    const personPage = h.services.pages.create(h.ctx, { title: 'Ficha da pessoa' });
+    h.services.people.create(h.ctx, { name: 'Pessoa com nota', pageId: personPage.id });
+    const reviewPageId = h.services.weeklyReviews.get(h.ctx, s.reviewWeek).pageId;
+    if (reviewPageId === null) {
+      throw new Error('A revisão de teste não ganhou nota.');
+    }
+    expectRpc(() => h.call('ler_nota', { id: s.journalPageId }), MCP_RPC_ERRORS.MODULE_DISABLED);
+    expectRpc(() => h.call('ler_nota', { id: reviewPageId }), MCP_RPC_ERRORS.MODULE_DISABLED);
+    expectRpc(() => h.call('ler_nota', { id: personPage.id }), MCP_RPC_ERRORS.MODULE_DISABLED);
+  });
+
+  it('nota de cúpula em que o dono não é membro responde -32007', async () => {
+    const h = await open();
+    const otherUser = 'usuario-de-outra-cupula';
+    const now = h.fixture.env.clock.now();
+    const cupolaId = newId();
+    const pageId = newId();
+    h.fixture.handle.db
+      .insert(users)
+      .values({
+        id: otherUser,
+        createdAt: now,
+        updatedAt: now,
+        displayName: 'Outra pessoa',
+      })
+      .run();
+    h.fixture.handle.db
+      .insert(cupolas)
+      .values({
+        id: cupolaId,
+        userId: otherUser,
+        createdAt: now,
+        updatedAt: now,
+        name: 'Cúpula alheia',
+        isPersonal: false,
+      })
+      .run();
+    h.fixture.handle.db
+      .insert(pages)
+      .values({
+        id: pageId,
+        userId: otherUser,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Nota alheia',
+        titleKey: 'nota alheia',
+        cupolaId,
+      })
+      .run();
+    expectRpc(() => h.call('ler_nota', { id: pageId }), MCP_RPC_ERRORS.NOT_FOUND);
+  });
+
+  it('corta listas em 50 itens e diz truncado', async () => {
+    const h = await open();
+    for (let index = 0; index < 55; index += 1) {
+      h.services.pages.create(h.ctx, { title: `Nota ${String(index)}` });
+    }
+    const lista = h.call('listar_notas', {});
+    expect((lista['itens'] as unknown[]).length).toBe(50);
+    expect(lista['truncado']).toBe(true);
+  });
+
+  it('nenhuma resposta de leitura traz campo proibido', async () => {
+    const h = await open();
+    const s = seed(h);
+    const now = h.fixture.env.clock.now();
+    const pedido = h.deps.approvals.create(h.ctx, {
+      clientId: h.client.id,
+      tool: 'apagar_tarefa',
+      args: { id: 'x' },
+      summary: 'Apagar a tarefa',
+      itemUpdatedAt: now,
+    });
+    const chamadas: [string, unknown][] = [
+      ['buscar', { texto: 'Marina' }],
+      ['listar_notas', {}],
+      ['ler_nota', { id: s.noteId }],
+      ['listar_tarefas', { visao: 'todas' }],
+      ['ler_tarefa', { id: s.taskId }],
+      ['listar_projetos', {}],
+      ['ler_projeto', { id: s.projectId }],
+      ['ver_agenda', { de: s.today, ate: addDays(s.today, 7) }],
+      ['listar_habitos', {}],
+      ['listar_metas', {}],
+      ['ler_meta', { id: s.goalId }],
+      ['resumo_financas', {}],
+      ['listar_lancamentos', { de: s.today, ate: s.today }],
+      ['listar_pessoas', {}],
+      ['ler_pessoa', { id: s.personId }],
+      ['listar_viagens', {}],
+      ['ler_viagem', { id: s.tripId }],
+      ['listar_sonhos', {}],
+      ['ler_sonho', { id: s.dreamId }],
+      ['ler_diario', { dia: s.today }],
+      ['ler_revisao', { semana: s.reviewWeek }],
+      ['consultar_pedido', { id: pedido.id }],
+    ];
+    for (const [nome, args] of chamadas) {
+      const resposta = h.call(nome, args);
+      assertNoForbiddenFields(resposta);
+    }
+  });
+});

@@ -26,6 +26,7 @@
     "e2e": "npm run test -w @cupula/e2e",
     "restore": "node scripts/restore.ts",
     "import": "node scripts/import.ts",
+    "mcp": "node scripts/mcp-ponte.ts",
     "bench:finance": "node scripts/bench-finance.ts",
     "bench:projects": "node scripts/bench-projects.ts",
     "bench:people": "node scripts/bench-people.ts",
