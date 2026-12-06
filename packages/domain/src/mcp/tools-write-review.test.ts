@@ -186,7 +186,7 @@ describe('revisão do PR #36: argumentos e resumo antes do pedido', () => {
     });
     const pedido = pedidoOf(resposta);
     expect(pedido.resumo).toBe(
-      'Editar o evento "Reunião nova": título, horário, calendário Pessoal → Trabalho (Google)',
+      'Editar o evento "Reunião nova": título, horário para 15/01/2027 06:30, calendário Pessoal → Trabalho (Google)',
     );
     expect(pedido.status).toBe('pending');
   });
@@ -461,5 +461,83 @@ describe('revisão do PR #36: todas as respostas de escrita', () => {
       const resposta = h.call(item.name, item.args);
       assertNoForbiddenFields(resposta);
     }
+  });
+});
+
+describe('reavaliação do PR #36: o resumo mostra quando e limpa invisíveis', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+
+  it('criar_evento no Google mostra data, hora no fuso do dono e a repetição', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo: 'Aula',
+        calendarioId: calendarId,
+        inicio: START,
+        fim: END,
+        fuso: TIME_ZONE,
+        recorrencia: 'FREQ=WEEKLY;COUNT=4',
+      }),
+    );
+    expect(pedido.resumo).toBe(
+      'Criar o evento "Aula" no calendário Trabalho (Google) em 10/03/2031 10:30 (repete)',
+    );
+  });
+
+  it('criar_evento de dia inteiro no Google mostra só a data', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo: 'Feriado',
+        calendarioId: calendarId,
+        diaInteiro: true,
+        diaInicio: '2031-03-10',
+        diaFim: '2031-03-10',
+      }),
+    );
+    expect(pedido.resumo).toBe(
+      'Criar o evento "Feriado" no calendário Trabalho (Google) em 10/03/2031',
+    );
+  });
+
+  it('apagar_evento de uma ocorrência mostra a data dela', async () => {
+    const h = await open();
+    const calendar = h.services.calendars.ensureDefault(h.fixture.ctx);
+    const event = h.services.events.create(h.fixture.ctx, {
+      calendarId: calendar.id,
+      title: 'Aula',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=DAILY;COUNT=5',
+    });
+    const pedido = pedidoOf(
+      h.call('apagar_evento', { id: event.id, ocorrencia: START + 86_400_000 }),
+    );
+    expect(pedido.resumo).toBe('Apagar a ocorrência de 11/03/2031 10:30 do evento "Aula"');
+  });
+
+  it('editar_evento que vira pedido mostra o novo horário', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Reunião');
+    const googleId = googleCalendar(h, 'Trabalho');
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, inicio: START, fim: END, calendarioId: googleId }),
+    );
+    expect(pedido.resumo).toBe(
+      'Editar o evento "Reunião": horário para 10/03/2031 10:30, calendário Pessoal → Trabalho (Google)',
+    );
+  });
+
+  it('o resumo tira caracteres invisíveis e de inversão de texto', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Base' });
+    h.call('renomear_nota', { id: page.id, titulo: 'Con‮trato​\u0007 novo' });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    expect(pedido.resumo).toBe('Apagar a nota "Contrato novo"');
   });
 });

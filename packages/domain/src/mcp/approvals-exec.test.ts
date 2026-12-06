@@ -518,7 +518,9 @@ describe('revisão do PR #36: conteúdo, subpáginas e calendário (I1, I2, I3)'
       fim: now + 7_200_000,
     });
     const pedido = pedidoOf(resposta);
-    expect(pedido.resumo).toBe('Criar o evento "Time" no calendário Agenda A (Google)');
+    expect(pedido.resumo).toBe(
+      'Criar o evento "Time" no calendário Agenda A (Google) em 15/01/2027 06:00',
+    );
     setDefaultCalendar(h, second);
     expect(approve(h, pedido.id).status).toBe('executed');
     const created = h.fixture.handle.db
@@ -527,5 +529,18 @@ describe('revisão do PR #36: conteúdo, subpáginas e calendário (I1, I2, I3)'
       .all()
       .find((row) => row.title === 'Time');
     expect(created?.calendarId).toBe(first);
+  });
+});
+
+describe('reavaliação do PR #36: apagar_nota exige a contagem de subpáginas', () => {
+  it('apagar_nota com subtaskCount nulo adulterado falha e a nota fica fora da lixeira', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Pasta' });
+    h.services.pages.create(h.fixture.ctx, { title: 'Filha', parentId: page.id });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    tamperArgs(h, pedido.id, { id: page.id }, null);
+    const failed = approve(h, pedido.id);
+    expect(failed.status).toBe('failed');
+    expect(trashedIds(h)).not.toContain(page.id);
   });
 });

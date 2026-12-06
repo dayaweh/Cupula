@@ -126,7 +126,49 @@ const textoDaNotaSchema = z
   .default('');
 
 const compactText = (value: string): string =>
-  value.replace(/\s+/gu, ' ').replace(/"/gu, "'").trim();
+  value
+    .replace(/\s+/gu, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/"/gu, "'")
+    .trim();
+
+function dateTimeLabel(at: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('pt-BR', {
+    timeZone,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((candidate) => candidate.type === type)?.value ?? '';
+  return `${part('day')}/${part('month')}/${part('year')} ${part('hour')}:${part('minute')}`;
+}
+
+function dayLabel(day: string): string {
+  const [year, month, date] = day.split('-');
+  return `${date ?? ''}/${month ?? ''}/${year ?? ''}`;
+}
+
+function whenLabel(
+  input: {
+    startAt?: number | undefined;
+    startDate?: string | undefined;
+    rrule?: string | null | undefined;
+  },
+  timeZone: string,
+): string {
+  const when =
+    input.startAt !== undefined
+      ? ` em ${dateTimeLabel(input.startAt, timeZone)}`
+      : input.startDate !== undefined
+        ? ` em ${dayLabel(input.startDate)}`
+        : '';
+  const repeats = input.rrule === undefined || input.rrule === null ? '' : ' (repete)';
+  return `${when}${repeats}`;
+}
 
 const cutPoints = (value: string, max: number): string => {
   const points = Array.from(value);
@@ -379,12 +421,22 @@ function editEventSummary(
   source: CalendarSummary,
   target: CalendarSummary,
   title: string,
+  timeZone: string,
 ): string {
   const labels: string[] = [];
   for (const field of EVENT_FIELD_LABELS) {
     if (args[field.key] !== undefined && !labels.includes(field.label)) {
       labels.push(field.label);
     }
+  }
+  const newStart =
+    args.inicio !== undefined
+      ? dateTimeLabel(args.inicio, timeZone)
+      : args.diaInicio !== undefined
+        ? dayLabel(args.diaInicio)
+        : undefined;
+  if (newStart !== undefined) {
+    labels[labels.indexOf('horário')] = `horário para ${newStart}`;
   }
   const calendarPart =
     source.id === target.id
@@ -779,7 +831,7 @@ export const WRITE_TOOLS: readonly McpTool[] = [
         return approvalOutput(deps, ctx, {
           tool: 'criar_evento',
           args: { ...args, calendarioId: plan.calendar.id },
-          summary: `Criar o evento ${quoted(args.titulo)} no calendário ${calendarLabel(plan.calendar.name)} (Google)`,
+          summary: `Criar o evento ${quoted(args.titulo)} no calendário ${calendarLabel(plan.calendar.name)} (Google)${whenLabel(plan.input, plan.input.timeZone)}`,
           itemUpdatedAt: 0,
         });
       }
@@ -842,6 +894,7 @@ export const WRITE_TOOLS: readonly McpTool[] = [
             currentCalendar,
             targetCalendar,
             args.titulo ?? current.title,
+            args.fuso ?? userTimeZone(deps.core.db, ctx.userId),
           ),
           itemUpdatedAt: current.updatedAt,
         });
@@ -968,7 +1021,7 @@ export const WRITE_TOOLS: readonly McpTool[] = [
       const summary =
         event.rrule === null
           ? `Apagar o evento ${quoted(event.title)}`
-          : `Apagar a ocorrência do evento ${quoted(event.title)}`;
+          : `Apagar a ocorrência${args.ocorrencia === undefined ? '' : ` de ${dateTimeLabel(args.ocorrencia, userTimeZone(deps.core.db, ctx.userId))}`} do evento ${quoted(event.title)}`;
       return approvalOutput(deps, ctx, {
         tool: 'apagar_evento',
         args,

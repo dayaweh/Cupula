@@ -409,7 +409,9 @@ describe('ferramentas de escrita: eventos (2.5)', () => {
     assertNoForbiddenFields(resposta);
     const pedido = resposta['pedido'] as { id: string; status: string; resumo: string };
     expect(pedido.status).toBe('pending');
-    expect(pedido.resumo).toBe('Criar o evento "Reunião" no calendário Trabalho (Google)');
+    expect(pedido.resumo).toBe(
+      'Criar o evento "Reunião" no calendário Trabalho (Google) em 15/01/2027 06:00',
+    );
     expect(h.fixture.handle.db.select().from(events).all()).toHaveLength(0);
 
     const approved = h.deps.approvals.approve(h.ctx, pedido.id, (order) =>

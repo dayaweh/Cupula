@@ -46,8 +46,11 @@ export function executeMcpApproval(
   if (!parsed.success) {
     return { ok: false, reason: 'Os argumentos do pedido não conferem.' };
   }
-  if (tool.name === 'apagar_tarefa' && order.subtaskCount === null) {
-    return { ok: false, reason: 'O pedido não registra quantas subtarefas apagar.' };
+  if (
+    (tool.name === 'apagar_tarefa' || tool.name === 'apagar_nota') &&
+    order.subtaskCount === null
+  ) {
+    return { ok: false, reason: 'O pedido não registra quantos itens filhos apagar.' };
   }
   const blocked = clientReason(deps, tool, order);
   if (blocked !== null) {
