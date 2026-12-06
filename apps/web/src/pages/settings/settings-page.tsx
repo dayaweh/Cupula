@@ -5,6 +5,7 @@ import { PageHeader } from '@cupula/ui';
 import {
   BookHeart,
   CalendarCheck,
+  Bot,
   CalendarClock,
   Cloud,
   CloudSun,
@@ -36,6 +37,7 @@ import { LifeAreasSection } from './areas.tsx';
 import { BackupSection, ExportSection } from './backup.tsx';
 import { CalendarSettingsSection } from './calendar.tsx';
 import { DreamsSection } from './dreams.tsx';
+import { AiSection } from './ai-section.tsx';
 import { AppearanceSection, SecuritySection } from './general.tsx';
 import { HomeSection } from './home-section.tsx';
 import { IntegrationsSection } from './integrations.tsx';
@@ -63,6 +65,7 @@ export const SETTINGS_SECTIONS = [
   { slug: 'frases', icon: Quote, labelKey: 'settings.sections.quotes' },
   { slug: 'integracoes', icon: Cloud, labelKey: 'settings.sections.integrations' },
   { slug: 'online', icon: Globe, labelKey: 'settings.online.title' },
+  { slug: 'ia', icon: Bot, labelKey: 'ai.settings.title' },
   { slug: 'sonhos', icon: Sparkles, labelKey: 'settings.dreams.title' },
   { slug: 'seguranca', icon: ShieldCheck, labelKey: 'settings.sections.security' },
   { slug: 'backup', icon: DatabaseBackup, labelKey: 'settings.sections.backup' },
@@ -127,6 +130,8 @@ function SectionBody({ slug }: { slug: SectionSlug }) {
       return <IntegrationsSection />;
     case 'online':
       return <WithSettings>{(settings) => <OnlineSection settings={settings} />}</WithSettings>;
+    case 'ia':
+      return <WithSettings>{(settings) => <AiSection settings={settings} />}</WithSettings>;
     case 'sonhos':
       return <WithSettings>{(settings) => <DreamsSection settings={settings} />}</WithSettings>;
     case 'seguranca':

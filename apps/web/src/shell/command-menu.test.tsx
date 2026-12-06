@@ -704,3 +704,39 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     );
   });
 });
+
+describe('paleta: pedidos e atividade da IA (2.10)', () => {
+  it('"Pedidos da IA" abre /ia/pedidos', async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp('/', { api: new FakeApi() });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.click(await screen.findByRole('option', { name: /^Pedidos da IA$/ }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/ia/pedidos');
+    });
+  });
+
+  it('"Atividade da IA" abre /ia/atividade', async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp('/', { api: new FakeApi() });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.click(await screen.findByRole('option', { name: /^Atividade da IA$/ }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/ia/atividade');
+    });
+  });
+
+  it('achar pelo apelido "aprovar" leva aos pedidos', async () => {
+    const user = userEvent.setup();
+    renderApp('/', { api: new FakeApi() });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('aprovar');
+
+    expect(await screen.findByRole('option', { name: /^Pedidos da IA$/ })).toBeInTheDocument();
+  });
+});

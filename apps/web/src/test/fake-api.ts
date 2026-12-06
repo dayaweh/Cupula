@@ -3,6 +3,7 @@ import {
   GOOGLE_LIMITS,
   HABIT_HEATMAP_DAYS,
   LIMITS,
+  MCP_LIMITS,
   PAGE_ATTACHED_LIMIT,
   PERSON_PHOTO_MAX_BYTES,
   TASK_VIEWS,
@@ -121,6 +122,8 @@ import {
   projectStatusUpdateInputSchema,
   projectTasksQuerySchema,
   projectUpdateInputSchema,
+  mcpClientCreateInputSchema,
+  mcpClientPatchInputSchema,
   quoteCreateInputSchema,
   quoteOrderInputSchema,
   quoteUpdateInputSchema,
@@ -265,6 +268,11 @@ import {
   type NoteDbField,
   type NoteDbRow,
   type NoteTemplateDetail,
+  type McpActivityItem,
+  type McpApproval,
+  type McpApprovalStatus,
+  type McpClient,
+  type McpClientScope,
   type Notification,
   type PageAncestor,
   type PageDetail,
@@ -2487,6 +2495,11 @@ export class FakeApi {
   lifeAreas: LifeArea[] = [];
   reminders: Reminder[] = [];
   notifications: Notification[] = [];
+  aiClients: McpClient[] = [];
+  aiApprovals: McpApproval[] = [];
+  aiActivityItems: McpActivityItem[] = [];
+  aiApprovalEffects = new Map<string, () => { ok: true } | { ok: false; reason: string }>();
+  aiActivityPageSize = 50;
   activity: ActivityEntry[] = [];
   backups: Backup[] = [];
   jobs: Job[] = [];
@@ -2649,6 +2662,7 @@ export class FakeApi {
   #recentTick = 0;
   #nextGoogleState = 1;
   #googleSyncGate: { promise: Promise<void>; release: () => void } | null = null;
+  #aiReadsGate: { promise: Promise<void>; release: () => void } | null = null;
 
   constructor() {
     const seeds: readonly [string, CalendarPalette][] = [
@@ -2746,6 +2760,120 @@ export class FakeApi {
     };
     this.notifications.push(notification);
     return notification;
+  }
+
+  addAiClient(name: string, scope: McpClientScope = 'read'): McpClient {
+    const client: McpClient = {
+      id: this.id(),
+      name,
+      scope,
+      createdAt: this.now,
+      lastUsedAt: null,
+      revokedAt: null,
+    };
+    this.aiClients.push(client);
+    return client;
+  }
+
+  addAiApproval(init: {
+    clientId: string;
+    tool: string;
+    summary: string;
+    status?: McpApprovalStatus;
+    createdAt?: number;
+    result?: unknown;
+    decidedAt?: number | null;
+  }): McpApproval {
+    const client = this.aiClients.find((item) => item.id === init.clientId);
+    const createdAt = init.createdAt ?? this.now;
+    const status = init.status ?? 'pending';
+    const approval: McpApproval = {
+      id: this.id(),
+      clientId: init.clientId,
+      clientName: client?.name ?? '',
+      tool: init.tool,
+      summary: init.summary,
+      status,
+      result: init.result ?? null,
+      createdAt,
+      expiresAt: createdAt + MCP_LIMITS.approvalTtlMs,
+      decidedAt: init.decidedAt ?? (status === 'pending' ? null : this.now),
+    };
+    this.aiApprovals.push(approval);
+    this.notifications.push({
+      id: this.id(),
+      reminderId: null,
+      title: `A IA pediu: ${init.summary}`.slice(0, LIMITS.title),
+      body: approval.clientName,
+      link: '/ia/pedidos',
+      readAt: null,
+      createdAt,
+    });
+    return approval;
+  }
+
+  addAiRead(init: {
+    clientId: string;
+    tool: string;
+    entityType: string | null;
+    entityId?: string | null;
+    outcome?: McpActivityItem['outcome'];
+    createdAt?: number;
+  }): McpActivityItem {
+    const client = this.aiClients.find((item) => item.id === init.clientId);
+    const item: McpActivityItem = {
+      id: this.id(),
+      kind: 'read',
+      clientId: init.clientId,
+      clientName: client?.name ?? '',
+      tool: init.tool,
+      summary: init.entityType === null ? 'Leitura' : `Leitura em ${init.entityType}`,
+      entityType: init.entityType,
+      entityId: init.entityId ?? null,
+      outcome: init.outcome ?? 'ok',
+      undoable: false,
+      createdAt: init.createdAt ?? this.now,
+    };
+    this.aiActivityItems.push(item);
+    return item;
+  }
+
+  addAiWrite(init: {
+    clientId: string;
+    summary: string;
+    entityType: string;
+    entityId?: string;
+    undoable?: boolean;
+    createdAt?: number;
+  }): McpActivityItem {
+    const client = this.aiClients.find((item) => item.id === init.clientId);
+    const entityId = init.entityId ?? this.id();
+    const createdAt = init.createdAt ?? this.now;
+    const entry = this.log(
+      'create',
+      init.entityType,
+      entityId,
+      init.summary,
+      init.undoable ?? true,
+    );
+    entry.actorType = 'mcp';
+    entry.actorId = init.clientId;
+    entry.createdAt = createdAt;
+    const item: McpActivityItem = {
+      id: entry.id,
+      kind: 'write',
+      clientId: init.clientId,
+      clientName: client?.name ?? '',
+      tool: init.entityType,
+      summary: init.summary,
+      entityType: init.entityType,
+      entityId,
+      outcome: null,
+      undoable: init.undoable ?? true,
+      createdAt,
+    };
+    this.aiActivityItems.push(item);
+    return item;
   }
 
   addBackup(kind: Backup['kind'] = 'auto'): Backup {
@@ -5476,6 +5604,18 @@ export class FakeApi {
     };
     this.google.conflicts.unshift(conflict);
     return conflict;
+  }
+
+  holdAiReads(): () => void {
+    let release: () => void = () => undefined;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.#aiReadsGate = { promise, release };
+    return () => {
+      if (this.#aiReadsGate?.promise === promise) this.#aiReadsGate = null;
+      release();
+    };
   }
 
   holdGoogleSync(): () => void {
@@ -10427,6 +10567,13 @@ export class FakeApi {
     this.calls.push(call);
     if (this.offline) return Promise.reject(new TypeError('Failed to fetch'));
 
+    const aiGate = this.#aiReadsGate;
+    if (method === 'GET' && path.startsWith('/ai/') && aiGate !== null) {
+      return aiGate.promise.then(() =>
+        this.#reply(method, path, url, body, headers, init.body, call),
+      );
+    }
+
     const gate = this.#googleSyncGate;
     if (method === 'POST' && path === '/integrations/google/sync' && gate !== null) {
       return gate.promise.then(() =>
@@ -10475,6 +10622,132 @@ export class FakeApi {
     }
     if (textOf(body, 'password') !== FAKE_PASSWORD) {
       return fail(401, 'unauthorized', 'Não foi possível autenticar.');
+    }
+    return null;
+  }
+
+  #aiToken(): string {
+    const serial = String(this.aiClients.length + 1).padStart(6, '0');
+    return `cmcp_${`FakeToken${serial}`.padEnd(43, 'x')}`;
+  }
+
+  #aiApprovalExpire(approval: McpApproval): boolean {
+    if (approval.status === 'pending' && this.now >= approval.expiresAt) {
+      approval.status = 'expired';
+      approval.decidedAt = this.now;
+      return true;
+    }
+    return false;
+  }
+
+  #ai(method: string, path: string, query: URLSearchParams, body: unknown): Reply | null {
+    const route = `${method} ${path}`;
+    if (route === 'GET /ai/clients') {
+      return ok({
+        items: [...this.aiClients].sort((a, b) => b.createdAt - a.createdAt),
+      });
+    }
+    if (route === 'POST /ai/clients') {
+      const parsed = mcpClientCreateInputSchema.safeParse(body);
+      if (!parsed.success) {
+        return fail(400, 'validation_error', parsed.error.issues[0]?.message ?? 'Pedido inválido.');
+      }
+      const denied = this.#password(body);
+      if (denied) return denied;
+      if (
+        this.aiClients.filter((item) => item.revokedAt === null).length >= MCP_LIMITS.maxClients
+      ) {
+        return fail(
+          400,
+          'validation_error',
+          `Você já tem ${String(MCP_LIMITS.maxClients)} clientes da IA. Revogue um para criar outro.`,
+        );
+      }
+      const client = this.addAiClient(parsed.data.name, parsed.data.scope);
+      return ok({ ...client, token: this.#aiToken() }, 201);
+    }
+    const clientMatch = /^\/ai\/clients\/([^/]+)(\/revoke)?$/.exec(path);
+    if (clientMatch !== null && method !== 'GET') {
+      const client = this.aiClients.find((item) => item.id === clientMatch[1]);
+      if (clientMatch[2] === '/revoke' && method === 'POST') {
+        if (!client) return fail(404, 'not_found', 'Cliente da IA não encontrado.');
+        if (client.revokedAt === null) client.revokedAt = this.now;
+        return ok(client);
+      }
+      if (clientMatch[2] === undefined && method === 'PATCH') {
+        const parsed = mcpClientPatchInputSchema.safeParse(body);
+        if (!parsed.success) {
+          return fail(
+            400,
+            'validation_error',
+            parsed.error.issues[0]?.message ?? 'Pedido inválido.',
+          );
+        }
+        if (parsed.data.password !== undefined) {
+          const denied = this.#password(body);
+          if (denied) return denied;
+        }
+        if (!client) return fail(404, 'not_found', 'Cliente da IA não encontrado.');
+        if (parsed.data.name !== undefined) client.name = parsed.data.name;
+        if (parsed.data.scope !== undefined) client.scope = parsed.data.scope;
+        return ok(client);
+      }
+    }
+    if (route === 'GET /ai/approvals') {
+      for (const approval of this.aiApprovals) this.#aiApprovalExpire(approval);
+      const status = query.get('status');
+      const items = this.aiApprovals
+        .filter((item) => status === null || item.status === status)
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return ok({ items });
+    }
+    const approvalMatch = /^\/ai\/approvals\/([^/]+)\/(approve|reject)$/.exec(path);
+    if (approvalMatch !== null && method === 'POST') {
+      const approval = this.aiApprovals.find((item) => item.id === approvalMatch[1]);
+      if (!approval) return fail(404, 'not_found', 'Pedido da IA não encontrado.');
+      if (this.#aiApprovalExpire(approval) || approval.status !== 'pending') return ok(approval);
+      approval.decidedAt = this.now;
+      if (approvalMatch[2] === 'reject') {
+        approval.status = 'rejected';
+        return ok(approval);
+      }
+      const outcome = this.aiApprovalEffects.get(approval.id)?.() ?? { ok: true as const };
+      if (outcome.ok) {
+        approval.status = 'executed';
+        approval.result = {};
+      } else {
+        approval.status = 'failed';
+        approval.result = { reason: outcome.reason };
+      }
+      return ok(approval);
+    }
+    if (route === 'GET /ai/activity') {
+      for (const approval of this.aiApprovals) this.#aiApprovalExpire(approval);
+      const clientId = query.get('clientId');
+      const kind = query.get('kind');
+      const approvalItems: McpActivityItem[] = this.aiApprovals.map((approval) => ({
+        id: approval.id,
+        kind: 'approval',
+        clientId: approval.clientId,
+        clientName: approval.clientName,
+        tool: approval.tool,
+        summary: approval.summary,
+        entityType: null,
+        entityId: null,
+        outcome: null,
+        undoable: false,
+        createdAt: approval.createdAt,
+      }));
+      const items = [...this.aiActivityItems, ...approvalItems]
+        .filter((item) => clientId === null || item.clientId === clientId)
+        .filter((item) => kind === null || item.kind === kind)
+        .sort((a, b) => b.createdAt - a.createdAt);
+      const start = Math.max(0, Number(query.get('cursor') ?? '0'));
+      const end = start + this.aiActivityPageSize;
+      return ok({
+        items: items.slice(start, end),
+        nextCursor: end < items.length ? String(end) : null,
+      });
     }
     return null;
   }
@@ -10577,6 +10850,20 @@ export class FakeApi {
         const denied = this.#password(body);
         if (denied) return denied;
       }
+      const aiPatch = isRecord(patch.ai) ? patch.ai : {};
+      const aiModulesPatch = isRecord(aiPatch.modules) ? aiPatch.modules : {};
+      const aiNeedsPassword =
+        (aiPatch.enabled === true && !this.settings.ai.enabled) ||
+        (['finance', 'people', 'journal'] as const).some(
+          (key) => aiModulesPatch[key] === true && !this.settings.ai.modules[key],
+        );
+      if (aiNeedsPassword) {
+        if (!isRecord(body) || body.password === undefined) {
+          return fail(403, 'forbidden', 'Confirme a senha mestra para esta mudança.');
+        }
+        const denied = this.#password(body);
+        if (denied) return denied;
+      }
       this.settings = settingsSchema.parse({
         ...this.settings,
         ...patch,
@@ -10587,6 +10874,11 @@ export class FakeApi {
         review: { ...this.settings.review, ...reviewPatch },
         quotes: { ...this.settings.quotes, ...quotesPatch },
         weather: { ...this.settings.weather, ...weatherPatch },
+        ai: {
+          ...this.settings.ai,
+          ...aiPatch,
+          modules: { ...this.settings.ai.modules, ...aiModulesPatch },
+        },
         home: homePatch ?? this.settings.home,
         year: { titles: yearTitles },
       });
@@ -12916,6 +13208,9 @@ export class FakeApi {
       return ok(notification);
     }
 
+    const aiReply = this.#ai(method, path, query, body);
+    if (aiReply !== null) return aiReply;
+
     if (route === 'GET /activity') {
       const limit = Number(query.get('limit') ?? '50');
       const start = Number(query.get('cursor') ?? '0');
@@ -12929,6 +13224,8 @@ export class FakeApi {
       if (!entry) return fail(404, 'not_found', 'Registro não encontrado.');
       if (entry.undoneAt !== null) return fail(409, 'conflict', 'Esta ação já foi desfeita.');
       entry.undoneAt = this.now;
+      const aiWrite = this.aiActivityItems.find((item) => item.id === entry.id);
+      if (aiWrite !== undefined) aiWrite.undoable = false;
       const personRestore = this.#personUndo.get(entry.id);
       if (personRestore !== undefined) personRestore();
       if (entry.action === 'create' && entry.entityType === 'reminder') {
