@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>IA conectada · protótipo da fase 11 · Cúpula</title>
+    <meta
+      name="description"
+      content="Índice do protótipo estático das três telas da fase 11: Configurações › IA conectada, Pedidos da IA e Atividade da IA, com a amostra do sino."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <symbol id="i-cupula" viewBox="0 0 24 24">
+        <path d="M4 17.5a8 8 0 0 1 16 0z" />
+        <path d="M2.5 20.5h19" />
+        <path d="M12 9.5V5.5" />
+      </symbol>
+      <symbol id="i-config" viewBox="0 0 24 24">
+        <path d="M4 7h9" />
+        <path d="M17 7h3" />
+        <circle cx="15" cy="7" r="2" />
+        <path d="M4 17h3" />
+        <path d="M11 17h9" />
+        <circle cx="9" cy="17" r="2" />
+      </symbol>
+      <symbol id="i-sino" viewBox="0 0 24 24">
+        <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+        <path d="M10 20.5a2 2 0 0 0 4 0" />
+      </symbol>
+      <symbol id="i-atividade" viewBox="0 0 24 24">
+        <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
+        <path d="M4.5 4.5v4.2h4.2" />
+        <path d="M12 8v4.2l3 1.8" />
+      </symbol>
+      <symbol id="i-sol" viewBox="0 0 24 24">
+        <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+        <path d="M12 3v2" />
+        <path d="M12 19v2" />
+        <path d="M3 12h2" />
+        <path d="M19 12h2" />
+        <path d="M5.6 5.6 7 7" />
+        <path d="M17 17l1.4 1.4" />
+        <path d="M5.6 18.4 7 17" />
+        <path d="M17 7l1.4-1.4" />
+      </symbol>
+      <symbol id="i-lua" viewBox="0 0 24 24">
+        <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
+      </symbol>
+      <symbol id="i-sistema" viewBox="0 0 24 24">
+        <path
+          d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5z"
+        />
+        <path d="M9 20h6" />
+        <path d="M12 16v4" />
+      </symbol>
+      <symbol id="i-seta" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="M13 6l6 6-6 6" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5.5 12.5 4.2 4.2L18.5 7.5" />
+      </symbol>
+    </svg>
+
+    <div class="prancha">
+      <header class="prancha-topo">
+        <a class="marca" href="configuracoes.html">
+          <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-cupula" /></svg>
+          <span>Cúpula</span>
+        </a>
+        <span class="prancha-topo__rotulo">Pista P · fase 11</span>
+        <div class="prancha-topo__dir">
+          <div class="tema" role="group" aria-label="Tema de cor">
+            <button
+              type="button"
+              data-tema-escolha="claro"
+              aria-pressed="false"
+              aria-label="Claro"
+              title="Claro"
+            >
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-sol" /></svg>
+            </button>
+            <button
+              type="button"
+              data-tema-escolha="sistema"
+              aria-pressed="true"
+              aria-label="Seguir o sistema"
+              title="Seguir o sistema"
+            >
+              <svg class="icone" aria-hidden="true" focusable="false">
+                <use href="#i-sistema" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              data-tema-escolha="escuro"
+              aria-pressed="false"
+              aria-label="Escuro"
+              title="Escuro"
+            >
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-lua" /></svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <header class="abertura-prancha">
+        <h1>IA conectada, pedidos e atividade</h1>
+        <p class="abertura-prancha__linha">
+          A prancha de aprovação das três telas da fase 11. A IA que você já usa lê e escreve na
+          Cúpula com o cofre aberto; apagar e mandar para fora esperam o seu sim.
+        </p>
+        <p class="abertura-prancha__dados num">
+          Pista P · 05/12/2026 · 3 telas · claro, escuro, 1280 e 360 px
+        </p>
+        <nav class="indice" aria-label="Telas desta prancha">
+          <a href="configuracoes.html">Configurações › IA conectada</a>
+          <a href="pedidos.html">Pedidos da IA</a>
+          <a href="atividade.html">Atividade da IA</a>
+        </nav>
+      </header>
+
+      <main id="principal">
+        <section class="bloco-prancha" aria-labelledby="sino-titulo">
+          <div class="bloco-prancha__topo">
+            <h2 id="sino-titulo">No sino</h2>
+            <span>Pedido pendente com a ação “Ver pedido”</span>
+          </div>
+          <div class="sino-palco">
+            <div class="sino-demo">
+              <div class="sino-demo__barra">
+                <span class="marca">
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-cupula" />
+                  </svg>
+                  Cúpula
+                </span>
+                <div class="sino-demo__acoes">
+                  <button
+                    class="btn-icone sino-botao"
+                    type="button"
+                    aria-label="Notificações, 1 não lida"
+                    aria-expanded="true"
+                    aria-controls="sino-amostra"
+                  >
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-sino" />
+                    </svg>
+                    <span class="sino-selo" aria-hidden="true">1</span>
+                  </button>
+                </div>
+              </div>
+              <div
+                class="sino-popover"
+                id="sino-amostra"
+                role="region"
+                aria-labelledby="sino-lista"
+              >
+                <h2 id="sino-lista">Notificações</h2>
+                <ul>
+                  <li class="aviso-sino">
+                    <span class="aviso-sino__ponto" aria-hidden="true"></span>
+                    <div class="aviso-sino__texto">
+                      <p>
+                        <span class="so-leitor">Não lida: </span>
+                        A IA pediu para apagar uma tarefa
+                      </p>
+                      <p class="aviso-sino__meta">Claude Code do notebook · expira em 23&nbsp;h</p>
+                      <a class="link aviso-sino__acao" href="pedidos.html">
+                        Ver pedido
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-seta" />
+                        </svg>
+                      </a>
+                    </div>
+                    <div class="aviso-sino__hora">
+                      <time datetime="2026-12-05T13:32">há 1&nbsp;h</time>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="bloco-prancha" aria-labelledby="telas-titulo">
+          <div class="bloco-prancha__topo">
+            <h2 id="telas-titulo">As três telas</h2>
+            <span>Cada uma abre no próprio arquivo</span>
+          </div>
+          <div class="telas-grade">
+            <a class="tela-card" href="configuracoes.html">
+              <div class="tela-card__topo">
+                <span class="selo-area" data-area="metas" aria-hidden="true">
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-config" />
+                  </svg>
+                </span>
+                <h2>Configurações › IA conectada</h2>
+              </div>
+              <span class="tela-card__rota">/configuracoes/ia</span>
+              <p>
+                O interruptor geral, os nove módulos e os clientes. O passo a passo mostra o token
+                uma vez e as receitas do Claude Code e do Claude Desktop.
+              </p>
+              <ul>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Finanças, Pessoas e Diário/Revisão desligados com aviso de senha
+                </li>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Dois clientes com escopo, criado em, último uso e Revogar
+                </li>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Estado vazio sem nenhum cliente conectado
+                </li>
+              </ul>
+              <span class="tela-card__ir">
+                Abrir tela
+                <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-seta" /></svg>
+              </span>
+            </a>
+
+            <a class="tela-card" href="pedidos.html">
+              <div class="tela-card__topo">
+                <span class="selo-area" data-area="notas" aria-hidden="true">
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-sino" />
+                  </svg>
+                </span>
+                <h2>Pedidos da IA</h2>
+              </div>
+              <span class="tela-card__rota">/ia/pedidos</span>
+              <p>
+                O que a IA quer apagar ou mandar para fora espera aqui. Aprovar executa na hora;
+                recusar não muda nada. O pedido expira em 24 horas.
+              </p>
+              <ul>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Cartões com resumo, cliente e prazo
+                </li>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Histórico com executado, recusado, expirado e não executado
+                </li>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Estado vazio e a explicação do item que mudou
+                </li>
+              </ul>
+              <span class="tela-card__ir">
+                Abrir tela
+                <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-seta" /></svg>
+              </span>
+            </a>
+
+            <a class="tela-card" href="atividade.html">
+              <div class="tela-card__topo">
+                <span class="selo-area" data-area="calendario" aria-hidden="true">
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-atividade" />
+                  </svg>
+                </span>
+                <h2>Atividade da IA</h2>
+              </div>
+              <span class="tela-card__rota">/ia/atividade</span>
+              <p>
+                A linha do tempo do que cada cliente leu, escreveu e pediu. As leituras mostram só o
+                tipo e os itens; o conteúdo nunca fica no registro.
+              </p>
+              <ul>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Filtros por cliente e por tipo
+                </li>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Escritas com link para o item e Desfazer
+                </li>
+                <li>
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-check" />
+                  </svg>
+                  Pedidos com o estado e leituras sem conteúdo
+                </li>
+              </ul>
+              <span class="tela-card__ir">
+                Abrir tela
+                <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-seta" /></svg>
+              </span>
+            </a>
+          </div>
+        </section>
+
+        <section class="bloco-prancha" aria-labelledby="como-titulo">
+          <div class="bloco-prancha__topo">
+            <h2 id="como-titulo">Para conferir</h2>
+            <span>O protótipo funciona sem build e sem servidor</span>
+          </div>
+          <div class="nota-prancha">
+            <strong>O que dá para experimentar</strong>
+            <ul>
+              <li>O alternador de tema no topo troca claro, escuro e sistema em todas as telas.</li>
+              <li>
+                Em Configurações, desligue e religue o interruptor geral. Ao religar, aparece o
+                pedido de senha mestra; os módulos com cadeado também pedem.
+              </li>
+              <li>Em Pedidos, a aba Histórico abre por clique e pelas setas do teclado.</li>
+              <li>Em Atividade, os filtros escondem os registros e atualizam a contagem.</li>
+              <li>
+                A 360 px, a barra lateral vira o cabeçalho compacto e as grades ficam numa coluna.
+              </li>
+            </ul>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="prototipo.js"></script>
+  </body>
+</html>

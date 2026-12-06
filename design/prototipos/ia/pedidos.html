@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Pedidos da IA · Cúpula</title>
+    <meta
+      name="description"
+      content="Protótipo da tela Pedidos da IA da fase 11: os pedidos pendentes com aprovar e recusar, a aba de histórico e o estado vazio."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <symbol id="i-cupula" viewBox="0 0 24 24">
+        <path d="M4 17.5a8 8 0 0 1 16 0z" />
+        <path d="M2.5 20.5h19" />
+        <path d="M12 9.5V5.5" />
+      </symbol>
+      <symbol id="i-casa" viewBox="0 0 24 24">
+        <path d="M3.5 11 12 4l8.5 7" />
+        <path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5h4v5h3.5a1 1 0 0 0 1-1V9.5" />
+      </symbol>
+      <symbol id="i-calendario" viewBox="0 0 24 24">
+        <path d="M7 5.5h10a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8.5a3 3 0 0 1 3-3z" />
+        <path d="M4 10h16" />
+        <path d="M8.5 3.5v4" />
+        <path d="M15.5 3.5v4" />
+      </symbol>
+      <symbol id="i-nota" viewBox="0 0 24 24">
+        <path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" />
+        <path d="M14.5 3.5V8H19" />
+        <path d="M9 13h6" />
+        <path d="M9 16.5h4" />
+      </symbol>
+      <symbol id="i-diario" viewBox="0 0 24 24">
+        <path d="M5.5 5A2.5 2.5 0 0 1 8 2.5h11V19H8a2.5 2.5 0 0 0-2.5 2.5z" />
+        <path d="M5.5 5v16.5" />
+        <path
+          d="M12.1 9.4c-.9-1.5-3-.7-3 1 0 1.3 2.2 2.9 3 3.4.8-.5 3-2.1 3-3.4 0-1.7-2.1-2.5-3-1z"
+        />
+      </symbol>
+      <symbol id="i-meta" viewBox="0 0 24 24">
+        <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z" />
+        <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+        <path d="M12 12h.01" />
+      </symbol>
+      <symbol id="i-moeda" viewBox="0 0 24 24">
+        <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+        <path
+          d="M14.6 9.4c-.5-.8-1.5-1.3-2.6-1.3-1.5 0-2.6.8-2.6 2 0 1.2 1 1.6 2.6 2s2.6.8 2.6 2c0 1.2-1.1 2-2.6 2-1.2 0-2.2-.5-2.7-1.4"
+        />
+        <path d="M12 6.3V8" />
+        <path d="M12 16v1.7" />
+      </symbol>
+      <symbol id="i-pasta" viewBox="0 0 24 24">
+        <path
+          d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.2h8a1.5 1.5 0 0 1 1.5 1.5v7.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"
+        />
+      </symbol>
+      <symbol id="i-pessoas" viewBox="0 0 24 24">
+        <path d="M9 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+        <path d="M3.5 19c.5-3 2.7-4.5 5.5-4.5s5 1.5 5.5 4.5" />
+        <path d="M17 11.7a2.2 2.2 0 1 0 0-4.4" />
+        <path d="M16.5 14.3c2.2.1 3.7 1.4 4 3.7" />
+      </symbol>
+      <symbol id="i-aviao" viewBox="0 0 24 24">
+        <path d="M20.5 3.5 3.5 10.5l6.5 2.5 2.5 6.5z" />
+        <path d="M10 13 20.5 3.5" />
+      </symbol>
+      <symbol id="i-sonhos" viewBox="0 0 24 24">
+        <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />
+        <path d="M17 3.5v3.5" />
+        <path d="M15.25 5.25h3.5" />
+      </symbol>
+      <symbol id="i-busca" viewBox="0 0 24 24">
+        <path d="M11 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z" />
+        <path d="M16 16l4 4" />
+      </symbol>
+      <symbol id="i-painel" viewBox="0 0 24 24">
+        <path d="M6.5 4.5h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z" />
+        <path d="M9.5 4.5v15" />
+      </symbol>
+      <symbol id="i-config" viewBox="0 0 24 24">
+        <path d="M4 7h9" />
+        <path d="M17 7h3" />
+        <circle cx="15" cy="7" r="2" />
+        <path d="M4 17h3" />
+        <path d="M11 17h9" />
+        <circle cx="9" cy="17" r="2" />
+      </symbol>
+      <symbol id="i-sino" viewBox="0 0 24 24">
+        <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+        <path d="M10 20.5a2 2 0 0 0 4 0" />
+      </symbol>
+      <symbol id="i-sol" viewBox="0 0 24 24">
+        <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+        <path d="M12 3v2" />
+        <path d="M12 19v2" />
+        <path d="M3 12h2" />
+        <path d="M19 12h2" />
+        <path d="M5.6 5.6 7 7" />
+        <path d="M17 17l1.4 1.4" />
+        <path d="M5.6 18.4 7 17" />
+        <path d="M17 7l1.4-1.4" />
+      </symbol>
+      <symbol id="i-lua" viewBox="0 0 24 24">
+        <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
+      </symbol>
+      <symbol id="i-sistema" viewBox="0 0 24 24">
+        <path
+          d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5z"
+        />
+        <path d="M9 20h6" />
+        <path d="M12 16v4" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 7h16" />
+        <path d="M4 12h16" />
+        <path d="M4 17h10" />
+      </symbol>
+      <symbol id="i-seta" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="M13 6l6 6-6 6" />
+      </symbol>
+      <symbol id="i-faisca" viewBox="0 0 24 24">
+        <path d="M12 3.5l1.7 4.8 4.8 1.7-4.8 1.7L12 16.5l-1.7-4.8L5.5 10l4.8-1.7z" />
+        <path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+      </symbol>
+      <symbol id="i-lixeira" viewBox="0 0 24 24">
+        <path d="M4.5 7h15" />
+        <path d="M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7" />
+        <path d="M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7" />
+        <path d="M10 11v5" />
+        <path d="M14 11v5" />
+      </symbol>
+      <symbol id="i-relogio" viewBox="0 0 24 24">
+        <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+        <path d="M12 7.5V12l3 2" />
+      </symbol>
+      <symbol id="i-externo" viewBox="0 0 24 24">
+        <path d="M14 4.5h5.5V10" />
+        <path d="M19.5 4.5 11 13" />
+        <path
+          d="M18 14.5v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6h4"
+        />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5.5 12.5 4.2 4.2L18.5 7.5" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <path d="M6 6l12 12" />
+        <path d="M18 6 6 18" />
+      </symbol>
+      <symbol id="i-aviso" viewBox="0 0 24 24">
+        <path d="M12 4.5 21 20H3z" />
+        <path d="M12 9.5v4.5" />
+        <path d="M12 17h.01" />
+      </symbol>
+    </svg>
+
+    <div class="tela">
+      <div class="app">
+        <aside class="lateral" aria-label="Barra lateral">
+          <div class="lateral__topo">
+            <a class="marca" href="index.html" aria-label="Cúpula, ir para o início do protótipo">
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-cupula" /></svg>
+              <span>Cúpula</span>
+            </a>
+            <button
+              class="btn-icone so-mesa"
+              type="button"
+              aria-label="Recolher barra lateral"
+              title="Recolher barra lateral"
+            >
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-painel" /></svg>
+            </button>
+          </div>
+
+          <button
+            class="busca-atalho"
+            type="button"
+            aria-label="Buscar e abrir a paleta de comandos"
+          >
+            <svg class="icone icone--p" aria-hidden="true" focusable="false">
+              <use href="#i-busca" />
+            </svg>
+            <span>Buscar ou comandar</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+
+          <nav aria-label="Áreas">
+            <ul class="areas">
+              <li>
+                <a class="area" data-area="neutro" href="index.html">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-casa" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Início</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="calendario" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-calendario" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Calendário</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="notas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-nota" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Anotações</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="notas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-diario" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Diário</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="metas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-meta" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Metas e Hábitos</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="financas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-moeda" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Finanças</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="neutro" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-pasta" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Projetos</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="pessoas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-pessoas" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Pessoas</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="viagens" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-aviao" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Viagens</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="sonhos" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-sonhos" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Quadro dos Sonhos</span>
+                </a>
+              </li>
+            </ul>
+          </nav>
+
+          <nav class="lateral__grupo" aria-label="Configurações">
+            <ul class="areas">
+              <li>
+                <a class="area" data-area="neutro" href="configuracoes.html">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-config" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Configurações</span>
+                </a>
+              </li>
+            </ul>
+          </nav>
+
+          <div class="lateral__pe">
+            <span class="avatar" data-area="metas" aria-hidden="true">A</span>
+            <div class="lateral__quem">
+              <strong>Ana</strong>
+              <span>
+                <svg class="icone" aria-hidden="true" focusable="false">
+                  <use href="#i-cupula" />
+                </svg>
+                Tudo salvo neste aparelho
+              </span>
+            </div>
+          </div>
+        </aside>
+
+        <div class="palco-app">
+          <header class="barra">
+            <button
+              class="btn-icone so-celular"
+              type="button"
+              aria-label="Abrir menu"
+              aria-expanded="false"
+            >
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-menu" /></svg>
+            </button>
+            <span class="barra__marca so-celular">
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-cupula" /></svg>
+              Cúpula
+            </span>
+            <p class="barra__migalha">
+              <a href="configuracoes.html">IA conectada</a>
+              <span aria-hidden="true">/</span>
+              <strong>Pedidos</strong>
+            </p>
+            <div class="barra__acoes">
+              <button class="btn-icone busca-topo" type="button" aria-label="Buscar">
+                <svg class="icone" aria-hidden="true" focusable="false">
+                  <use href="#i-busca" />
+                </svg>
+              </button>
+              <a
+                class="btn-icone sino-botao"
+                href="pedidos.html"
+                aria-label="Notificações, 2 não lidas"
+              >
+                <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-sino" /></svg>
+                <span class="sino-selo" aria-hidden="true">2</span>
+              </a>
+              <div class="tema" role="group" aria-label="Tema de cor">
+                <button
+                  type="button"
+                  data-tema-escolha="claro"
+                  aria-pressed="false"
+                  aria-label="Claro"
+                  title="Claro"
+                >
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-sol" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  data-tema-escolha="sistema"
+                  aria-pressed="true"
+                  aria-label="Seguir o sistema"
+                  title="Seguir o sistema"
+                >
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-sistema" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  data-tema-escolha="escuro"
+                  aria-pressed="false"
+                  aria-label="Escuro"
+                  title="Escuro"
+                >
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-lua" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main class="conteudo" id="principal">
+            <div class="pagina pagina--estreita">
+              <div class="abertura">
+                <div>
+                  <h1>Pedidos da IA</h1>
+                  <p class="abertura__linha">
+                    Apagar e mandar para fora passa por você. O pedido dura 24 horas e depois
+                    expira.
+                  </p>
+                </div>
+                <div class="abertura__acoes">
+                  <a class="btn btn--calmo" href="configuracoes.html">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-config" />
+                    </svg>
+                    Configurar a IA
+                  </a>
+                </div>
+              </div>
+
+              <div class="abas" role="tablist" aria-label="Pedidos da IA">
+                <button
+                  type="button"
+                  role="tab"
+                  id="aba-esperando"
+                  aria-selected="true"
+                  aria-controls="painel-esperando"
+                  tabindex="0"
+                >
+                  Esperando
+                  <span class="contagem">2</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="aba-historico"
+                  aria-selected="false"
+                  aria-controls="painel-historico"
+                  tabindex="-1"
+                >
+                  Histórico
+                  <span class="contagem">4</span>
+                </button>
+              </div>
+
+              <section
+                role="tabpanel"
+                id="painel-esperando"
+                aria-labelledby="aba-esperando"
+                tabindex="0"
+              >
+                <p class="texto-apoio">
+                  Aprovar executa na hora, com o seu papel de agora. Se o item mudar antes, o pedido
+                  não executa.
+                </p>
+
+                <div class="pedidos">
+                  <article class="pedido" data-area="notas">
+                    <div class="pedido__topo">
+                      <span class="pedido__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-lixeira" />
+                        </svg>
+                      </span>
+                      <h2 class="pedido__resumo">Apagar a tarefa “Pagar IPTU” e 2 subtarefas</h2>
+                      <span class="pedido__expira">
+                        <span class="etiqueta etiqueta--ouro">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-relogio" />
+                          </svg>
+                          expira em 23&nbsp;h
+                        </span>
+                      </span>
+                      <p class="pedido__meta">
+                        <span class="etiqueta etiqueta--perigo">Apagar tarefa</span>
+                        <span>Claude Code do notebook</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <span>Pedido há 1 h</span>
+                      </p>
+                    </div>
+                    <p class="pedido__detalhe">
+                      A tarefa e as duas subtarefas vão para o <strong>Desfazer</strong> da
+                      Atividade. O pedido confere se o item mudou desde agora.
+                    </p>
+                    <div class="pedido__acoes">
+                      <p>
+                        Aprovar apaga a tarefa e as 2 subtarefas. Dá para desfazer na Atividade.
+                      </p>
+                      <button class="btn btn--calmo" type="button">Recusar</button>
+                      <button class="btn" type="button">Aprovar</button>
+                    </div>
+                  </article>
+
+                  <article class="pedido" data-area="calendario">
+                    <div class="pedido__topo">
+                      <span class="pedido__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-calendario" />
+                        </svg>
+                      </span>
+                      <h2 class="pedido__resumo">Criar evento no calendário Trabalho (Google)</h2>
+                      <span class="pedido__expira">
+                        <span class="etiqueta etiqueta--ouro">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-relogio" />
+                          </svg>
+                          expira em 9&nbsp;h
+                        </span>
+                      </span>
+                      <p class="pedido__meta">
+                        <span class="etiqueta etiqueta--acao">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-externo" />
+                          </svg>
+                          Mandar para fora
+                        </span>
+                        <span>Claude Code do notebook</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <span>Pedido há 15 h</span>
+                      </p>
+                    </div>
+                    <p class="pedido__detalhe">
+                      <strong>08/12, 15:00–16:00</strong> · “Reunião de planejamento” no calendário
+                      Trabalho (Google). O evento só é criado no Google depois do seu sim.
+                    </p>
+                    <div class="pedido__acoes">
+                      <p>Aprovar cria o evento no Google. Recusar não envia nada para fora.</p>
+                      <button class="btn btn--calmo" type="button">Recusar</button>
+                      <button class="btn" type="button">Aprovar</button>
+                    </div>
+                  </article>
+                </div>
+
+                <div class="amostra-estado">
+                  <p class="rotulo-amostra">Estado vazio</p>
+                  <div class="vazio">
+                    <span class="vazio__selo" aria-hidden="true">
+                      <svg class="icone" aria-hidden="true" focusable="false">
+                        <use href="#i-sino" />
+                      </svg>
+                    </span>
+                    <h3>Nenhum pedido esperando</h3>
+                    <p>
+                      Quando a IA pedir para apagar algo ou mandar para fora, o pedido aparece aqui.
+                      Você pode aprovar, recusar ou deixar expirar.
+                    </p>
+                    <a class="btn btn--calmo" href="configuracoes.html">Configurar a IA</a>
+                  </div>
+                </div>
+              </section>
+
+              <section
+                role="tabpanel"
+                id="painel-historico"
+                aria-labelledby="aba-historico"
+                tabindex="0"
+                hidden
+              >
+                <p class="texto-apoio">
+                  Quatro estados finais: executado, recusado, expirado e não executado. Eles ficam
+                  aqui por 90 dias.
+                </p>
+
+                <ul class="historico">
+                  <li class="historico__linha">
+                    <span class="historico__selo" aria-hidden="true">
+                      <svg class="icone" aria-hidden="true" focusable="false">
+                        <use href="#i-check" />
+                      </svg>
+                    </span>
+                    <p class="historico__resumo">Apagar a nota “Rascunho de domingo”</p>
+                    <p class="historico__meta">
+                      Claude Code do notebook · executado há 2 dias, 14:08
+                    </p>
+                    <div class="historico__estado">
+                      <span class="etiqueta etiqueta--acao">Executado</span>
+                    </div>
+                  </li>
+
+                  <li class="historico__linha">
+                    <span class="historico__selo" aria-hidden="true">
+                      <svg class="icone" aria-hidden="true" focusable="false">
+                        <use href="#i-x" />
+                      </svg>
+                    </span>
+                    <p class="historico__resumo">Criar evento no calendário Pessoal (Google)</p>
+                    <p class="historico__meta">
+                      Claude Code do notebook · recusado por você há 3 dias, 09:20
+                    </p>
+                    <div class="historico__estado">
+                      <span class="etiqueta">Recusado</span>
+                    </div>
+                  </li>
+
+                  <li class="historico__linha">
+                    <span class="historico__selo" aria-hidden="true">
+                      <svg class="icone" aria-hidden="true" focusable="false">
+                        <use href="#i-relogio" />
+                      </svg>
+                    </span>
+                    <p class="historico__resumo">Apagar o evento “Consulta”</p>
+                    <p class="historico__meta">
+                      Claude Code do notebook · expirou sem resposta há 5 dias
+                    </p>
+                    <div class="historico__estado">
+                      <span class="etiqueta">Expirado</span>
+                    </div>
+                  </li>
+
+                  <li class="historico__linha">
+                    <span class="historico__selo" aria-hidden="true">
+                      <svg class="icone" aria-hidden="true" focusable="false">
+                        <use href="#i-aviso" />
+                      </svg>
+                    </span>
+                    <p class="historico__resumo">Apagar a tarefa “Ligar para o banco”</p>
+                    <p class="historico__meta">
+                      Claude Code do notebook · não executado há 4 dias, 09:12
+                    </p>
+                    <div class="historico__estado">
+                      <span class="etiqueta etiqueta--perigo">Não executado</span>
+                      <span class="ajuda">O item mudou depois do pedido.</span>
+                    </div>
+                  </li>
+                </ul>
+
+                <p class="rodape-nota">
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-relogio" />
+                  </svg>
+                  Pedidos finais são apagados 90 dias depois, junto com o registro de acesso.
+                </p>
+              </section>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
+
+    <script src="prototipo.js"></script>
+  </body>
+</html>

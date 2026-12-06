@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Atividade da IA · Cúpula</title>
+    <meta
+      name="description"
+      content="Protótipo da tela Atividade da IA da fase 11: linha do tempo com filtros por cliente e tipo, escritas desfazíveis, leituras sem conteúdo e o estado dos pedidos."
+    />
+    <link rel="stylesheet" href="estilos.css" />
+  </head>
+  <body>
+    <a class="pular" href="#principal">Pular para o conteúdo</a>
+
+    <svg class="estoque" aria-hidden="true" focusable="false">
+      <symbol id="i-cupula" viewBox="0 0 24 24">
+        <path d="M4 17.5a8 8 0 0 1 16 0z" />
+        <path d="M2.5 20.5h19" />
+        <path d="M12 9.5V5.5" />
+      </symbol>
+      <symbol id="i-casa" viewBox="0 0 24 24">
+        <path d="M3.5 11 12 4l8.5 7" />
+        <path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5h4v5h3.5a1 1 0 0 0 1-1V9.5" />
+      </symbol>
+      <symbol id="i-calendario" viewBox="0 0 24 24">
+        <path d="M7 5.5h10a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8.5a3 3 0 0 1 3-3z" />
+        <path d="M4 10h16" />
+        <path d="M8.5 3.5v4" />
+        <path d="M15.5 3.5v4" />
+      </symbol>
+      <symbol id="i-nota" viewBox="0 0 24 24">
+        <path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" />
+        <path d="M14.5 3.5V8H19" />
+        <path d="M9 13h6" />
+        <path d="M9 16.5h4" />
+      </symbol>
+      <symbol id="i-diario" viewBox="0 0 24 24">
+        <path d="M5.5 5A2.5 2.5 0 0 1 8 2.5h11V19H8a2.5 2.5 0 0 0-2.5 2.5z" />
+        <path d="M5.5 5v16.5" />
+        <path
+          d="M12.1 9.4c-.9-1.5-3-.7-3 1 0 1.3 2.2 2.9 3 3.4.8-.5 3-2.1 3-3.4 0-1.7-2.1-2.5-3-1z"
+        />
+      </symbol>
+      <symbol id="i-meta" viewBox="0 0 24 24">
+        <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z" />
+        <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+        <path d="M12 12h.01" />
+      </symbol>
+      <symbol id="i-moeda" viewBox="0 0 24 24">
+        <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+        <path
+          d="M14.6 9.4c-.5-.8-1.5-1.3-2.6-1.3-1.5 0-2.6.8-2.6 2 0 1.2 1 1.6 2.6 2s2.6.8 2.6 2c0 1.2-1.1 2-2.6 2-1.2 0-2.2-.5-2.7-1.4"
+        />
+        <path d="M12 6.3V8" />
+        <path d="M12 16v1.7" />
+      </symbol>
+      <symbol id="i-pasta" viewBox="0 0 24 24">
+        <path
+          d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.2h8a1.5 1.5 0 0 1 1.5 1.5v7.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"
+        />
+      </symbol>
+      <symbol id="i-pessoas" viewBox="0 0 24 24">
+        <path d="M9 11.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+        <path d="M3.5 19c.5-3 2.7-4.5 5.5-4.5s5 1.5 5.5 4.5" />
+        <path d="M17 11.7a2.2 2.2 0 1 0 0-4.4" />
+        <path d="M16.5 14.3c2.2.1 3.7 1.4 4 3.7" />
+      </symbol>
+      <symbol id="i-aviao" viewBox="0 0 24 24">
+        <path d="M20.5 3.5 3.5 10.5l6.5 2.5 2.5 6.5z" />
+        <path d="M10 13 20.5 3.5" />
+      </symbol>
+      <symbol id="i-sonhos" viewBox="0 0 24 24">
+        <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />
+        <path d="M17 3.5v3.5" />
+        <path d="M15.25 5.25h3.5" />
+      </symbol>
+      <symbol id="i-busca" viewBox="0 0 24 24">
+        <path d="M11 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z" />
+        <path d="M16 16l4 4" />
+      </symbol>
+      <symbol id="i-painel" viewBox="0 0 24 24">
+        <path d="M6.5 4.5h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z" />
+        <path d="M9.5 4.5v15" />
+      </symbol>
+      <symbol id="i-config" viewBox="0 0 24 24">
+        <path d="M4 7h9" />
+        <path d="M17 7h3" />
+        <circle cx="15" cy="7" r="2" />
+        <path d="M4 17h3" />
+        <path d="M11 17h9" />
+        <circle cx="9" cy="17" r="2" />
+      </symbol>
+      <symbol id="i-sino" viewBox="0 0 24 24">
+        <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+        <path d="M10 20.5a2 2 0 0 0 4 0" />
+      </symbol>
+      <symbol id="i-sol" viewBox="0 0 24 24">
+        <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+        <path d="M12 3v2" />
+        <path d="M12 19v2" />
+        <path d="M3 12h2" />
+        <path d="M19 12h2" />
+        <path d="M5.6 5.6 7 7" />
+        <path d="M17 17l1.4 1.4" />
+        <path d="M5.6 18.4 7 17" />
+        <path d="M17 7l1.4-1.4" />
+      </symbol>
+      <symbol id="i-lua" viewBox="0 0 24 24">
+        <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
+      </symbol>
+      <symbol id="i-sistema" viewBox="0 0 24 24">
+        <path
+          d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5z"
+        />
+        <path d="M9 20h6" />
+        <path d="M12 16v4" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 7h16" />
+        <path d="M4 12h16" />
+        <path d="M4 17h10" />
+      </symbol>
+      <symbol id="i-seta" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="M13 6l6 6-6 6" />
+      </symbol>
+      <symbol id="i-faisca" viewBox="0 0 24 24">
+        <path d="M12 3.5l1.7 4.8 4.8 1.7-4.8 1.7L12 16.5l-1.7-4.8L5.5 10l4.8-1.7z" />
+        <path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+      </symbol>
+      <symbol id="i-lapis" viewBox="0 0 24 24">
+        <path d="M4.5 19.5l.8-4 10-10a2.1 2.1 0 0 1 3 3l-10 10z" />
+        <path d="m13.5 7.5 3 3" />
+      </symbol>
+      <symbol id="i-olho" viewBox="0 0 24 24">
+        <path d="M3.5 12S6.5 6.5 12 6.5 20.5 12 20.5 12 17.5 17.5 12 17.5 3.5 12 3.5 12z" />
+        <circle cx="12" cy="12" r="2.5" />
+      </symbol>
+      <symbol id="i-olho-cortado" viewBox="0 0 24 24">
+        <path d="M4 4l16 16" />
+        <path d="M9.9 6.9A9.8 9.8 0 0 1 12 6.5c5.5 0 8.5 5.5 8.5 5.5a13 13 0 0 1-2.4 3.1" />
+        <path d="M6.2 8.2A13 13 0 0 0 3.5 12S6.5 17.5 12 17.5c1 0 2-.2 2.8-.6" />
+        <path d="M10.2 10.2a2.5 2.5 0 0 0 3.6 3.6" />
+      </symbol>
+      <symbol id="i-desfazer" viewBox="0 0 24 24">
+        <path d="M4 10h9a5 5 0 0 1 0 10h-3" />
+        <path d="M8 6 4 10l4 4" />
+      </symbol>
+      <symbol id="i-relogio" viewBox="0 0 24 24">
+        <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z" />
+        <path d="M12 7.5V12l3 2" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5.5 12.5 4.2 4.2L18.5 7.5" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <path d="M6 6l12 12" />
+        <path d="M18 6 6 18" />
+      </symbol>
+      <symbol id="i-externo" viewBox="0 0 24 24">
+        <path d="M14 4.5h5.5V10" />
+        <path d="M19.5 4.5 11 13" />
+        <path
+          d="M18 14.5v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6h4"
+        />
+      </symbol>
+      <symbol id="i-aviso" viewBox="0 0 24 24">
+        <path d="M12 4.5 21 20H3z" />
+        <path d="M12 9.5v4.5" />
+        <path d="M12 17h.01" />
+      </symbol>
+    </svg>
+
+    <div class="tela">
+      <div class="app">
+        <aside class="lateral" aria-label="Barra lateral">
+          <div class="lateral__topo">
+            <a class="marca" href="index.html" aria-label="Cúpula, ir para o início do protótipo">
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-cupula" /></svg>
+              <span>Cúpula</span>
+            </a>
+            <button
+              class="btn-icone so-mesa"
+              type="button"
+              aria-label="Recolher barra lateral"
+              title="Recolher barra lateral"
+            >
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-painel" /></svg>
+            </button>
+          </div>
+
+          <button
+            class="busca-atalho"
+            type="button"
+            aria-label="Buscar e abrir a paleta de comandos"
+          >
+            <svg class="icone icone--p" aria-hidden="true" focusable="false">
+              <use href="#i-busca" />
+            </svg>
+            <span>Buscar ou comandar</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+
+          <nav aria-label="Áreas">
+            <ul class="areas">
+              <li>
+                <a class="area" data-area="neutro" href="index.html">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-casa" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Início</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="calendario" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-calendario" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Calendário</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="notas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-nota" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Anotações</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="notas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-diario" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Diário</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="metas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-meta" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Metas e Hábitos</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="financas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-moeda" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Finanças</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="neutro" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-pasta" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Projetos</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="pessoas" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-pessoas" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Pessoas</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="viagens" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-aviao" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Viagens</span>
+                </a>
+              </li>
+              <li>
+                <a class="area" data-area="sonhos" href="#">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-sonhos" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Quadro dos Sonhos</span>
+                </a>
+              </li>
+            </ul>
+          </nav>
+
+          <nav class="lateral__grupo" aria-label="Configurações">
+            <ul class="areas">
+              <li>
+                <a class="area" data-area="neutro" href="configuracoes.html">
+                  <span class="selo">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-config" />
+                    </svg>
+                  </span>
+                  <span class="area__nome">Configurações</span>
+                </a>
+              </li>
+            </ul>
+          </nav>
+
+          <div class="lateral__pe">
+            <span class="avatar" data-area="metas" aria-hidden="true">A</span>
+            <div class="lateral__quem">
+              <strong>Ana</strong>
+              <span>
+                <svg class="icone" aria-hidden="true" focusable="false">
+                  <use href="#i-cupula" />
+                </svg>
+                Tudo salvo neste aparelho
+              </span>
+            </div>
+          </div>
+        </aside>
+
+        <div class="palco-app">
+          <header class="barra">
+            <button
+              class="btn-icone so-celular"
+              type="button"
+              aria-label="Abrir menu"
+              aria-expanded="false"
+            >
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-menu" /></svg>
+            </button>
+            <span class="barra__marca so-celular">
+              <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-cupula" /></svg>
+              Cúpula
+            </span>
+            <p class="barra__migalha">
+              <a href="configuracoes.html">IA conectada</a>
+              <span aria-hidden="true">/</span>
+              <strong>Atividade</strong>
+            </p>
+            <div class="barra__acoes">
+              <button class="btn-icone busca-topo" type="button" aria-label="Buscar">
+                <svg class="icone" aria-hidden="true" focusable="false">
+                  <use href="#i-busca" />
+                </svg>
+              </button>
+              <a
+                class="btn-icone sino-botao"
+                href="pedidos.html"
+                aria-label="Notificações, 2 não lidas"
+              >
+                <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-sino" /></svg>
+                <span class="sino-selo" aria-hidden="true">2</span>
+              </a>
+              <div class="tema" role="group" aria-label="Tema de cor">
+                <button
+                  type="button"
+                  data-tema-escolha="claro"
+                  aria-pressed="false"
+                  aria-label="Claro"
+                  title="Claro"
+                >
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-sol" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  data-tema-escolha="sistema"
+                  aria-pressed="true"
+                  aria-label="Seguir o sistema"
+                  title="Seguir o sistema"
+                >
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-sistema" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  data-tema-escolha="escuro"
+                  aria-pressed="false"
+                  aria-label="Escuro"
+                  title="Escuro"
+                >
+                  <svg class="icone" aria-hidden="true" focusable="false">
+                    <use href="#i-lua" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main class="conteudo" id="principal">
+            <div class="pagina pagina--estreita">
+              <div class="abertura">
+                <div>
+                  <h1>Atividade da IA</h1>
+                  <p class="abertura__linha">
+                    O que cada cliente leu, escreveu e pediu. As leituras guardam só o tipo e os
+                    itens, nunca o conteúdo.
+                  </p>
+                </div>
+                <div class="abertura__acoes">
+                  <a class="btn btn--calmo" href="pedidos.html">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-sino" />
+                    </svg>
+                    Pedidos da IA
+                  </a>
+                </div>
+              </div>
+
+              <div class="filtros" role="group" aria-label="Filtrar a atividade">
+                <div class="grupo-campo">
+                  <label for="filtro-cliente">Cliente</label>
+                  <select class="campo" id="filtro-cliente">
+                    <option value="todos">Todos os clientes</option>
+                    <option value="claude-code">Claude Code do notebook</option>
+                    <option value="claude-desktop">Claude Desktop da sala</option>
+                  </select>
+                </div>
+                <div class="grupo-campo">
+                  <label for="filtro-tipo">Tipo</label>
+                  <select class="campo" id="filtro-tipo">
+                    <option value="todos">Tudo</option>
+                    <option value="escrita">Escrita</option>
+                    <option value="leitura">Leitura</option>
+                    <option value="pedido">Pedido</option>
+                  </select>
+                </div>
+                <p class="filtros__contagem" id="contagem-filtro" aria-live="polite">
+                  11 registros
+                </p>
+                <button
+                  class="btn btn--fantasma btn--p filtros__limpar"
+                  id="limpar-filtros"
+                  type="button"
+                >
+                  Limpar
+                </button>
+              </div>
+
+              <div class="linha-tempo">
+                <section class="dia" aria-labelledby="dia-hoje">
+                  <h2 class="dia__titulo" id="dia-hoje">
+                    Hoje
+                    <span>05/12/2026</span>
+                  </h2>
+                  <ol class="registros">
+                    <li class="registro" data-cliente="claude-code" data-tipo="escrita">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-lapis" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--acao">Escrita</span>
+                        Criou a tarefa <strong>“Revisar o contrato”</strong> no projeto Casa
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                      </p>
+                      <div class="registro__acoes">
+                        <a class="link" href="#">
+                          Ver tarefa
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-seta" />
+                          </svg>
+                        </a>
+                        <button class="btn btn--fantasma btn--p" type="button">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-desfazer" />
+                          </svg>
+                          Desfazer
+                        </button>
+                      </div>
+                      <time class="registro__hora" datetime="2026-12-05T14:32">14:32</time>
+                    </li>
+
+                    <li class="registro" data-cliente="claude-code" data-tipo="leitura">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-olho" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--info">Leitura</span>
+                        Leu <strong>12 tarefas</strong> do projeto Casa
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-olho-cortado" />
+                        </svg>
+                        <span>sem conteúdo guardado</span>
+                      </p>
+                      <time class="registro__hora" datetime="2026-12-05T14:30">14:30</time>
+                    </li>
+
+                    <li class="registro" data-cliente="claude-code" data-tipo="pedido">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-sino" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--ouro">Pedido</span>
+                        Pediu para apagar a tarefa <strong>“Pagar IPTU”</strong> e 2 subtarefas
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <span>expira em 23&nbsp;h</span>
+                      </p>
+                      <div class="registro__acoes">
+                        <a class="link" href="pedidos.html">
+                          Ver pedido
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-seta" />
+                          </svg>
+                        </a>
+                      </div>
+                      <div class="registro__estado">
+                        <span class="etiqueta etiqueta--ouro">Esperando você</span>
+                      </div>
+                      <time class="registro__hora" datetime="2026-12-05T13:32">13:32</time>
+                    </li>
+                  </ol>
+                </section>
+
+                <section class="dia" aria-labelledby="dia-ontem">
+                  <h2 class="dia__titulo" id="dia-ontem">
+                    Ontem
+                    <span>04/12/2026</span>
+                  </h2>
+                  <ol class="registros">
+                    <li class="registro" data-cliente="claude-code" data-tipo="escrita">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-lapis" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--acao">Escrita</span>
+                        Acrescentou um parágrafo à nota <strong>“Ideias para a viagem”</strong>
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                      </p>
+                      <div class="registro__acoes">
+                        <a class="link" href="#">
+                          Ver nota
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-seta" />
+                          </svg>
+                        </a>
+                        <button class="btn btn--fantasma btn--p" type="button">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-desfazer" />
+                          </svg>
+                          Desfazer
+                        </button>
+                      </div>
+                      <time class="registro__hora" datetime="2026-12-04T21:40">21:40</time>
+                    </li>
+
+                    <li class="registro" data-cliente="claude-desktop" data-tipo="leitura">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-olho" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--info">Leitura</span>
+                        Leu <strong>3 notas</strong> da pasta Estudos
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Desktop da sala</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-olho-cortado" />
+                        </svg>
+                        <span>sem conteúdo guardado</span>
+                      </p>
+                      <time class="registro__hora" datetime="2026-12-04T21:38">21:38</time>
+                    </li>
+
+                    <li class="registro" data-cliente="claude-code" data-tipo="pedido">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-calendario" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--ouro">Pedido</span>
+                        Criou o evento <strong>“Reunião de planejamento”</strong> no calendário
+                        Trabalho (Google)
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <span>aprovado por você</span>
+                      </p>
+                      <div class="registro__acoes">
+                        <a class="link" href="#">
+                          Ver evento
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-seta" />
+                          </svg>
+                        </a>
+                      </div>
+                      <div class="registro__estado">
+                        <span class="etiqueta etiqueta--acao">Executado</span>
+                      </div>
+                      <time class="registro__hora" datetime="2026-12-04T18:05">18:05</time>
+                    </li>
+
+                    <li class="registro" data-cliente="claude-code" data-tipo="escrita">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-moeda" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--acao">Escrita</span>
+                        Lançou <strong>R$ 48,90 em Mercado</strong> na conta Corrente
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                      </p>
+                      <div class="registro__acoes">
+                        <a class="link" href="#">
+                          Ver lançamento
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-seta" />
+                          </svg>
+                        </a>
+                        <button class="btn btn--fantasma btn--p" type="button">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-desfazer" />
+                          </svg>
+                          Desfazer
+                        </button>
+                      </div>
+                      <time class="registro__hora" datetime="2026-12-04T10:20">10:20</time>
+                    </li>
+                  </ol>
+                </section>
+
+                <section class="dia" aria-labelledby="dia-27">
+                  <h2 class="dia__titulo" id="dia-27">
+                    27 de novembro
+                    <span>quinta-feira</span>
+                  </h2>
+                  <ol class="registros">
+                    <li class="registro" data-cliente="claude-code" data-tipo="leitura">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-busca" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--info">Leitura</span>
+                        Buscou <strong>“IPTU”</strong> e leu 4 tarefas e 1 nota
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-olho-cortado" />
+                        </svg>
+                        <span>sem conteúdo guardado</span>
+                      </p>
+                      <time class="registro__hora" datetime="2026-11-27T16:44">16:44</time>
+                    </li>
+
+                    <li class="registro" data-cliente="claude-code" data-tipo="pedido">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-sino" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--ouro">Pedido</span>
+                        Pediu para apagar a nota <strong>“Rascunho de domingo”</strong>
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <span>aprovado por você</span>
+                      </p>
+                      <div class="registro__acoes">
+                        <a class="link" href="pedidos.html">
+                          Ver pedido
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-seta" />
+                          </svg>
+                        </a>
+                      </div>
+                      <div class="registro__estado">
+                        <span class="etiqueta etiqueta--acao">Executado</span>
+                      </div>
+                      <time class="registro__hora" datetime="2026-11-27T16:42">16:42</time>
+                    </li>
+
+                    <li class="registro" data-cliente="claude-code" data-tipo="escrita">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-lapis" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--acao">Escrita</span>
+                        Renomeou a nota <strong>“Lista”</strong> para “Lista do mercado”
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                      </p>
+                      <div class="registro__acoes">
+                        <a class="link" href="#">
+                          Ver nota
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-seta" />
+                          </svg>
+                        </a>
+                        <button class="btn btn--fantasma btn--p" type="button">
+                          <svg class="icone" aria-hidden="true" focusable="false">
+                            <use href="#i-desfazer" />
+                          </svg>
+                          Desfazer
+                        </button>
+                      </div>
+                      <time class="registro__hora" datetime="2026-11-27T16:38">16:38</time>
+                    </li>
+
+                    <li class="registro" data-cliente="claude-code" data-tipo="pedido">
+                      <span class="registro__selo" aria-hidden="true">
+                        <svg class="icone" aria-hidden="true" focusable="false">
+                          <use href="#i-x" />
+                        </svg>
+                      </span>
+                      <p class="registro__texto">
+                        <span class="etiqueta etiqueta--ouro">Pedido</span>
+                        Pedido recusado: apagar o evento <strong>“Consulta”</strong>
+                      </p>
+                      <p class="registro__meta">
+                        <span>Claude Code do notebook</span>
+                        <span class="ponto" aria-hidden="true"></span>
+                        <span>recusado por você</span>
+                      </p>
+                      <div class="registro__estado">
+                        <span class="etiqueta">Recusado</span>
+                      </div>
+                      <time class="registro__hora" datetime="2026-11-27T15:10">15:10</time>
+                    </li>
+                  </ol>
+                </section>
+              </div>
+
+              <div class="amostra-estado">
+                <p class="rotulo-amostra">Estado vazio</p>
+                <div class="vazio">
+                  <span class="vazio__selo" aria-hidden="true">
+                    <svg class="icone" aria-hidden="true" focusable="false">
+                      <use href="#i-faisca" />
+                    </svg>
+                  </span>
+                  <h3>A IA ainda não fez nada</h3>
+                  <p>
+                    Quando um cliente ler, escrever ou pedir algo, o registro aparece aqui. As
+                    leituras não guardam conteúdo.
+                  </p>
+                  <a class="btn btn--calmo" href="configuracoes.html">Configurar a IA</a>
+                </div>
+              </div>
+
+              <p class="rodape-nota">
+                <svg class="icone" aria-hidden="true" focusable="false">
+                  <use href="#i-relogio" />
+                </svg>
+                O registro é guardado por 90 dias e mostra sempre o cliente e a hora.
+              </p>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
+
+    <script src="prototipo.js"></script>
+  </body>
+</html>
