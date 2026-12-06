@@ -1,0 +1,543 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { calendars, habitLogs, mcpApprovals, newId, pages, users } from '@cupula/db';
+import type { JsonObject } from '@cupula/db';
+import type { McpModule } from '@cupula/contracts';
+import { userCtx } from '../ctx.ts';
+import { addDays, formatDay } from '../calendar-time.ts';
+import { MCP_RPC_ERRORS } from '../services/mcp-gate.ts';
+import { assertNoForbiddenFields, openToolsHarness } from '../test-support/mcp-tools-harness.ts';
+import type { ToolsHarness } from '../test-support/mcp-tools-harness.ts';
+import { WRITE_TOOLS } from './tools-write.ts';
+
+const TIME_ZONE = 'America/Sao_Paulo';
+
+let harness: ToolsHarness | undefined;
+
+afterEach(() => {
+  harness?.fixture.close();
+  harness = undefined;
+});
+
+async function open(
+  options: { modules?: Partial<Record<McpModule, boolean>>; scope?: 'read' | 'write' } = {},
+): Promise<ToolsHarness> {
+  harness?.fixture.close();
+  harness = undefined;
+  harness = await openToolsHarness({
+    scope: options.scope ?? 'write',
+    ...(options.modules === undefined ? {} : { modules: options.modules }),
+  });
+  return harness;
+}
+
+function expectRpc(action: () => unknown, code: number): void {
+  try {
+    action();
+  } catch (error) {
+    expect((error as { rpcCode?: number }).rpcCode).toBe(code);
+    return;
+  }
+  throw new Error('Esperava um erro JSON-RPC.');
+}
+
+function rpcOf(action: () => unknown): { rpcCode?: number; message: string } {
+  try {
+    action();
+  } catch (error) {
+    return error as { rpcCode?: number; message: string };
+  }
+  throw new Error('Esperava um erro JSON-RPC.');
+}
+
+function today(h: ToolsHarness): string {
+  return formatDay(h.fixture.env.clock.now(), TIME_ZONE);
+}
+
+function pedidoOf(resposta: Record<string, unknown>): {
+  id: string;
+  status: string;
+  resumo: string;
+} {
+  return resposta['pedido'] as { id: string; status: string; resumo: string };
+}
+
+function approvals(h: ToolsHarness): number {
+  return h.fixture.handle.db.select().from(mcpApprovals).all().length;
+}
+
+function googleCalendar(h: ToolsHarness, name = 'Trabalho', isDefault = false): string {
+  const now = h.fixture.env.clock.now();
+  const id = newId();
+  h.fixture.handle.db
+    .insert(calendars)
+    .values({
+      id,
+      userId: h.ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name,
+      palette: 'blue',
+      position: 5,
+      isVisible: true,
+      isDefault,
+      origin: 'google',
+      googleCalendarId: `google-${String(now)}-${name}`,
+    })
+    .run();
+  return id;
+}
+
+function insertUser(h: ToolsHarness, id: string, displayName: string): ReturnType<typeof userCtx> {
+  const now = h.fixture.env.clock.now();
+  h.fixture.handle.db
+    .insert(users)
+    .values({ id, createdAt: now, updatedAt: now, displayName })
+    .run();
+  return userCtx(id, `req-${id}`, h.fixture.env.clock.now);
+}
+
+function localEvent(h: ToolsHarness, title: string): string {
+  const calendar = h.services.calendars.ensureDefault(h.fixture.ctx);
+  const now = h.fixture.env.clock.now();
+  const event = h.services.events.create(h.fixture.ctx, {
+    calendarId: calendar.id,
+    title,
+    allDay: false,
+    startAt: now + 3_600_000,
+    endAt: now + 7_200_000,
+    timeZone: TIME_ZONE,
+  });
+  return event.id;
+}
+
+describe('revisão do PR #36: argumentos e resumo antes do pedido', () => {
+  it('criar_evento no Google com inicio sem fim responde -32602 e não cria pedido', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const now = h.fixture.env.clock.now();
+    expectRpc(
+      () =>
+        h.call('criar_evento', {
+          titulo: 'Meio evento',
+          calendarioId: calendarId,
+          inicio: now + 3_600_000,
+        }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it('editar_evento numa série do Google sem ocorrência responde -32602 e não cria pedido', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const now = h.fixture.env.clock.now();
+    const event = h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Aula',
+      allDay: false,
+      startAt: now + 3_600_000,
+      endAt: now + 7_200_000,
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=DAILY;COUNT=5',
+    });
+    expectRpc(
+      () => h.call('editar_evento', { id: event.id, titulo: 'Aula nova' }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it('o resumo troca quebras de linha e aspas internas por texto simples', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Base' });
+    h.call('renomear_nota', { id: page.id, titulo: 'Título "x"\n\nResumo falso' });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    expect(pedido.resumo).toBe(`Apagar a nota "Título 'x' Resumo falso"`);
+    expect(pedido.resumo.includes('\n')).toBe(false);
+    expect(pedido.resumo.includes('\t')).toBe(false);
+  });
+
+  it('o resumo corta em 80 pontos de código sem partir o emoji', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Base' });
+    h.call('renomear_nota', { id: page.id, titulo: '😀'.repeat(200) });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    const start = pedido.resumo.indexOf('"');
+    const end = pedido.resumo.lastIndexOf('"');
+    const inside = pedido.resumo.slice(start + 1, end);
+    const points = Array.from(inside);
+    expect(points).toHaveLength(80);
+    expect(points.every((point) => point === '😀')).toBe(true);
+    expect(inside.includes('\uFFFD')).toBe(false);
+  });
+
+  it('editar_evento que vira pedido lista os campos e o calendário de origem e destino', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Reunião');
+    const googleId = googleCalendar(h, 'Trabalho');
+    const now = h.fixture.env.clock.now();
+    const resposta = h.call('editar_evento', {
+      id,
+      titulo: 'Reunião nova',
+      inicio: now + 5_400_000,
+      fim: now + 9_000_000,
+      calendarioId: googleId,
+    });
+    const pedido = pedidoOf(resposta);
+    expect(pedido.resumo).toBe(
+      'Editar o evento "Reunião nova": título, horário para 15/01/2027 06:30, calendário Pessoal → Trabalho (Google)',
+    );
+    expect(pedido.status).toBe('pending');
+  });
+});
+
+describe('revisão do PR #36: campos vazios, hábito numérico e categoria', () => {
+  it('editar_evento recusa descrição ou local vazio com -32602', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Dentista');
+    const descricao = rpcOf(() => h.call('editar_evento', { id, descricao: '' }));
+    expect(descricao.rpcCode).toBe(MCP_RPC_ERRORS.INVALID_ARGUMENTS);
+    expect(descricao.message).toContain('edite no app');
+    const local = rpcOf(() => h.call('editar_evento', { id, local: '   ' }));
+    expect(local.rpcCode).toBe(MCP_RPC_ERRORS.INVALID_ARGUMENTS);
+    expect(local.message).toContain('edite no app');
+  });
+
+  it('marcar_habito numérico não rebaixa um valor maior nem sobrescreve o alvo', async () => {
+    const h = await open();
+    const habit = h.services.habits.create(h.fixture.ctx, {
+      title: 'Água',
+      kind: 'quantity',
+      target: 8,
+      unit: 'copos',
+      step: 1,
+      frequency: 'daily',
+      startDay: today(h),
+    });
+    h.services.habits.setLog(h.fixture.ctx, habit.id, today(h), 12);
+    h.call('marcar_habito', { id: habit.id, dia: today(h), marcado: true });
+    const afterHigh = h.fixture.handle.db
+      .select()
+      .from(habitLogs)
+      .all()
+      .filter((row) => row.habitId === habit.id && row.deletedAt === null && row.day === today(h));
+    expect(afterHigh[0]?.value).toBe(12);
+
+    h.services.habits.setLog(h.fixture.ctx, habit.id, today(h), 3);
+    h.call('marcar_habito', { id: habit.id, dia: today(h), marcado: true });
+    const afterLow = h.fixture.handle.db
+      .select()
+      .from(habitLogs)
+      .all()
+      .filter((row) => row.habitId === habit.id && row.deletedAt === null && row.day === today(h));
+    expect(afterLow[0]?.value).toBe(8);
+  });
+
+  it('lancar_financa diz na descrição que a categoria é obrigatória', () => {
+    const tool = WRITE_TOOLS.find((candidate) => candidate.name === 'lancar_financa');
+    expect(tool?.description).toContain('categoria obrigatória');
+  });
+});
+
+describe('revisão do PR #36: cúpula, 64 KiB e fuso', () => {
+  it('criar_nota com pasta de nota de projeto dá -32602 com a mensagem do domínio', async () => {
+    const h = await open();
+    const cupola = h.services.cupolas.create(h.fixture.ctx, { name: 'Casa' });
+    const project = h.services.projects.create(h.fixture.ctx, {
+      name: 'Reforma',
+      cupolaId: cupola.id,
+    });
+    const note = h.services.pages.create(h.fixture.ctx, { title: 'Nota da reforma' });
+    h.services.projects.update(h.fixture.ctx, project.id, project.revision, {
+      pageId: note.id,
+    });
+    const error = rpcOf(() => h.call('criar_nota', { titulo: 'Filha', pastaId: note.id }));
+    expect(error.rpcCode).toBe(MCP_RPC_ERRORS.INVALID_ARGUMENTS);
+    expect(error.message).toContain('nota de projeto');
+  });
+
+  it('criar_nota com texto acima de 64 KiB responde -32602', async () => {
+    const h = await open();
+    expectRpc(
+      () => h.call('criar_nota', { titulo: 'Grande', texto: 'a'.repeat(65_537) }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+  });
+
+  it('escrever_no_diario usa o fuso do usuário perto da meia-noite', async () => {
+    const h = await open({ modules: { journal: true } });
+    h.fixture.env.clock.advance(66_600_000);
+    const now = h.fixture.env.clock.now();
+    const localDay = formatDay(now, TIME_ZONE);
+    const utcDay = formatDay(now, 'UTC');
+    expect(localDay).not.toBe(utcDay);
+
+    const resposta = h.call('escrever_no_diario', { texto: 'Fim do dia.' });
+    const pageId = resposta['id'] as string;
+    expect(h.services.journal.get(h.fixture.ctx, localDay).pageId).toBe(pageId);
+    expect(h.services.journal.get(h.fixture.ctx, utcDay).pageId).toBeNull();
+  });
+});
+
+describe('revisão do PR #36: lacunas de editar_evento no Google', () => {
+  it('mudar de local para Google vira pedido e nada muda antes da aprovação', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Mudança');
+    const googleId = googleCalendar(h);
+    const resposta = h.call('editar_evento', { id, calendarioId: googleId });
+    expect(pedidoOf(resposta).status).toBe('pending');
+    expect(h.services.events.get(h.fixture.ctx, id).calendarId).not.toBe(googleId);
+    expect(approvals(h)).toBe(1);
+  });
+
+  it('mudar de Google para local vira pedido', async () => {
+    const h = await open();
+    const googleId = googleCalendar(h);
+    const local = h.services.calendars.ensureDefault(h.fixture.ctx);
+    const now = h.fixture.env.clock.now();
+    const event = h.services.events.create(h.fixture.ctx, {
+      calendarId: googleId,
+      title: 'Do Google',
+      allDay: false,
+      startAt: now + 3_600_000,
+      endAt: now + 7_200_000,
+      timeZone: TIME_ZONE,
+    });
+    const resposta = h.call('editar_evento', {
+      id: event.id,
+      titulo: 'Agora local',
+      calendarioId: local.id,
+    });
+    expect(pedidoOf(resposta).status).toBe('pending');
+    expect(h.services.events.get(h.fixture.ctx, event.id).title).toBe('Do Google');
+  });
+
+  it('bloco de tarefa nunca vira pedido, mesmo com destino no Google', async () => {
+    const h = await open();
+    const task = h.services.tasks.create(h.fixture.ctx, { title: 'Lavar a parede' });
+    const now = h.fixture.env.clock.now();
+    const block = h.services.tasks.createTimeBlock(h.fixture.ctx, task.id, {
+      startAt: now + 3_600_000,
+      endAt: now + 4_500_000,
+    });
+    const googleId = googleCalendar(h);
+    const error = rpcOf(() => h.call('editar_evento', { id: block.id, calendarioId: googleId }));
+    expect(error.rpcCode).toBe(MCP_RPC_ERRORS.INVALID_ARGUMENTS);
+    expect(approvals(h)).toBe(0);
+  });
+});
+
+describe('revisão do PR #36: cúpula e outros donos', () => {
+  function cupolaReader(h: ToolsHarness): {
+    projectId: string;
+    taskId: string;
+    pageId: string;
+  } {
+    const now = h.fixture.env.clock.now();
+    const ownerId = `dono-${String(now)}`;
+    const ownerCtx = insertUser(h, ownerId, 'Dono da cúpula');
+    const cupola = h.services.cupolas.create(ownerCtx, { name: 'Casa compartilhada' });
+    h.services.cupolas.addMember(ownerCtx, cupola.id, h.ctx.userId, 'viewer');
+    const project = h.services.projects.create(ownerCtx, {
+      name: 'Reforma',
+      cupolaId: cupola.id,
+    });
+    const task = h.services.tasks.create(ownerCtx, {
+      title: 'Comprar tinta',
+      projectId: project.id,
+    });
+    const page = h.services.pages.create(ownerCtx, { title: 'Nota da obra' });
+    h.fixture.handle.db
+      .update(pages)
+      .set({ cupolaId: cupola.id, parentId: null })
+      .where(eq(pages.id, page.id))
+      .run();
+    return { projectId: project.id, taskId: task.id, pageId: page.id };
+  }
+
+  it('leitor de cúpula recebe -32006 ou -32007 nas quatro escritas', async () => {
+    const h = await open();
+    const ids = cupolaReader(h);
+    const calls = [
+      () => h.call('criar_tarefa', { titulo: 'Nova', projetoId: ids.projectId }),
+      () => h.call('acrescentar_na_nota', { id: ids.pageId, texto: 'x' }),
+      () => h.call('renomear_nota', { id: ids.pageId, titulo: 'Outra' }),
+      () => h.call('editar_tarefa', { id: ids.taskId, titulo: 'Outra' }),
+    ];
+    for (const call of calls) {
+      const error = rpcOf(call);
+      expect([MCP_RPC_ERRORS.FORBIDDEN, MCP_RPC_ERRORS.NOT_FOUND]).toContain(error.rpcCode);
+    }
+    expect(h.services.tasks.get(h.fixture.ctx, ids.taskId).title).toBe('Comprar tinta');
+    expect(h.services.pages.get(h.fixture.ctx, ids.pageId).title).toBe('Nota da obra');
+  });
+
+  it('item de outro usuário nas escritas comuns responde -32007', async () => {
+    const h = await open();
+    const now = h.fixture.env.clock.now();
+    const ownerCtx = insertUser(h, `sozinho-${String(now)}`, 'Outra pessoa');
+    const task = h.services.tasks.create(ownerCtx, { title: 'Tarefa privada' });
+    const page = h.services.pages.create(ownerCtx, { title: 'Nota privada' });
+    expectRpc(
+      () => h.call('editar_tarefa', { id: task.id, titulo: 'Invasão' }),
+      MCP_RPC_ERRORS.NOT_FOUND,
+    );
+    expectRpc(
+      () => h.call('acrescentar_na_nota', { id: page.id, texto: 'Invasão' }),
+      MCP_RPC_ERRORS.NOT_FOUND,
+    );
+  });
+});
+
+describe('revisão do PR #36: todas as respostas de escrita', () => {
+  it('nenhuma ferramenta de escrita vaza campo proibido', async () => {
+    const h = await open({ modules: { journal: true, finance: true } });
+    const now = h.fixture.env.clock.now();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Caderno' });
+    const trashPage = h.services.pages.create(h.fixture.ctx, { title: 'Rascunho' });
+    const task = h.services.tasks.create(h.fixture.ctx, { title: 'Pagar IPTU' });
+    const done = h.services.tasks.create(h.fixture.ctx, { title: 'Feito' });
+    h.services.tasks.complete(h.fixture.ctx, done.id, {
+      baseRevision: h.services.tasks.get(h.fixture.ctx, done.id).revision,
+    });
+    const trashTask = h.services.tasks.create(h.fixture.ctx, { title: 'Apagar' });
+    const eventId = localEvent(h, 'Almoço');
+    const trashEvent = localEvent(h, 'Dentista');
+    const habit = h.services.habits.create(h.fixture.ctx, {
+      title: 'Caminhada',
+      kind: 'check',
+      frequency: 'daily',
+      startDay: today(h),
+    });
+    const account = h.services.financeAccounts.create(h.fixture.ctx, {
+      name: 'Conta corrente',
+      kind: 'checking',
+      openingBalanceCents: 100_000,
+      openingDay: today(h),
+    });
+    const category = h.services.financeCategories.create(h.fixture.ctx, {
+      name: 'Mercado',
+      kind: 'expense',
+    });
+
+    const cases: readonly { name: string; args: JsonObject }[] = [
+      { name: 'criar_nota', args: { titulo: 'Nova', texto: 'Olá' } },
+      { name: 'acrescentar_na_nota', args: { id: page.id, texto: 'Mais' } },
+      { name: 'renomear_nota', args: { id: page.id, titulo: 'Renomeada' } },
+      { name: 'criar_tarefa', args: { titulo: 'Ligar', prazo: addDays(today(h), 3) } },
+      { name: 'editar_tarefa', args: { id: task.id, titulo: 'Pagar IPTU 2026' } },
+      { name: 'concluir_tarefa', args: { id: task.id } },
+      { name: 'reabrir_tarefa', args: { id: done.id } },
+      {
+        name: 'criar_evento',
+        args: {
+          titulo: 'Novo evento',
+          inicio: now + 3_600_000,
+          fim: now + 7_200_000,
+        },
+      },
+      { name: 'editar_evento', args: { id: eventId, titulo: 'Almoço de equipe' } },
+      { name: 'criar_lembrete', args: { titulo: 'Beber água', quando: now + 3_600_000 } },
+      { name: 'marcar_habito', args: { id: habit.id, dia: today(h) } },
+      { name: 'escrever_no_diario', args: { texto: 'Dia de sol.' } },
+      {
+        name: 'lancar_financa',
+        args: {
+          tipo: 'expense',
+          valorCents: 4_500,
+          contaId: account.id,
+          categoriaId: category.id,
+          descricao: 'Farmácia',
+        },
+      },
+      { name: 'apagar_nota', args: { id: trashPage.id } },
+      { name: 'apagar_tarefa', args: { id: trashTask.id } },
+      { name: 'apagar_evento', args: { id: trashEvent } },
+    ];
+
+    expect(cases.map((item) => item.name)).toEqual(WRITE_TOOLS.map((tool) => tool.name));
+    for (const item of cases) {
+      const resposta = h.call(item.name, item.args);
+      assertNoForbiddenFields(resposta);
+    }
+  });
+});
+
+describe('reavaliação do PR #36: o resumo mostra quando e limpa invisíveis', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+
+  it('criar_evento no Google mostra data, hora no fuso do dono e a repetição', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo: 'Aula',
+        calendarioId: calendarId,
+        inicio: START,
+        fim: END,
+        fuso: TIME_ZONE,
+        recorrencia: 'FREQ=WEEKLY;COUNT=4',
+      }),
+    );
+    expect(pedido.resumo).toBe(
+      'Criar o evento "Aula" no calendário Trabalho (Google) em 10/03/2031 10:30 (repete)',
+    );
+  });
+
+  it('criar_evento de dia inteiro no Google mostra só a data', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo: 'Feriado',
+        calendarioId: calendarId,
+        diaInteiro: true,
+        diaInicio: '2031-03-10',
+        diaFim: '2031-03-10',
+      }),
+    );
+    expect(pedido.resumo).toBe(
+      'Criar o evento "Feriado" no calendário Trabalho (Google) em 10/03/2031',
+    );
+  });
+
+  it('apagar_evento de uma ocorrência mostra a data dela', async () => {
+    const h = await open();
+    const calendar = h.services.calendars.ensureDefault(h.fixture.ctx);
+    const event = h.services.events.create(h.fixture.ctx, {
+      calendarId: calendar.id,
+      title: 'Aula',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=DAILY;COUNT=5',
+    });
+    const pedido = pedidoOf(
+      h.call('apagar_evento', { id: event.id, ocorrencia: START + 86_400_000 }),
+    );
+    expect(pedido.resumo).toBe('Apagar a ocorrência de 11/03/2031 10:30 do evento "Aula"');
+  });
+
+  it('editar_evento que vira pedido mostra o novo horário', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Reunião');
+    const googleId = googleCalendar(h, 'Trabalho');
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, inicio: START, fim: END, calendarioId: googleId }),
+    );
+    expect(pedido.resumo).toBe(
+      'Editar o evento "Reunião": horário para 10/03/2031 10:30, calendário Pessoal → Trabalho (Google)',
+    );
+  });
+
+  it('o resumo tira caracteres invisíveis e de inversão de texto', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Base' });
+    h.call('renomear_nota', { id: page.id, titulo: 'Con‮trato​\u0007 novo' });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    expect(pedido.resumo).toBe('Apagar a nota "Contrato novo"');
+  });
+});
