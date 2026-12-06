@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
   daySchema,
   eventCreateInputSchema,
@@ -22,7 +23,7 @@ import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
 import { userTimeZone } from '../services/settings.ts';
 import { weekStartOf } from '../today/week.ts';
-import { newId } from '@cupula/db';
+import { habitLogs, newId, pages } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
 import { markdownToDoc } from './render.ts';
 import {
@@ -116,9 +117,27 @@ const textoSchema = z
     `O texto passa de ${String(MCP_LIMITS.maxWriteBytes)} bytes.`,
   );
 
-const subtitle = (value: string): string => value.trim().slice(0, 80);
+const textoDaNotaSchema = z
+  .string()
+  .refine(
+    (value) => new TextEncoder().encode(value).byteLength <= MCP_LIMITS.maxWriteBytes,
+    `O texto passa de ${String(MCP_LIMITS.maxWriteBytes)} bytes.`,
+  )
+  .default('');
+
+const compactText = (value: string): string =>
+  value.replace(/\s+/gu, ' ').replace(/"/gu, "'").trim();
+
+const cutPoints = (value: string, max: number): string => {
+  const points = Array.from(value);
+  return points.length <= max ? value : points.slice(0, max).join('');
+};
+
+const subtitle = (value: string): string => cutPoints(compactText(value), 80);
 
 const quoted = (value: string): string => `"${subtitle(value)}"`;
+
+const calendarLabel = (value: string): string => cutPoints(compactText(value), 60);
 
 function clientIdOf(ctx: Ctx): string {
   const id = ctx.actor.type === 'mcp' ? ctx.actor.id : undefined;
@@ -203,10 +222,37 @@ function appendMarkdown(
   return { id: page.id, titulo: page.title };
 }
 
+function liveSubpageCount(deps: McpToolDeps, id: string): number {
+  const seen = new Set<string>([id]);
+  let level: string[] = [id];
+  let count = 0;
+  while (level.length > 0) {
+    const rows = deps.core.db
+      .select({ id: pages.id })
+      .from(pages)
+      .where(and(inArray(pages.parentId, level), isNull(pages.deletedAt)))
+      .all();
+    level = [];
+    for (const row of rows) {
+      if (seen.has(row.id)) {
+        continue;
+      }
+      seen.add(row.id);
+      count += 1;
+      level.push(row.id);
+    }
+  }
+  return count;
+}
+
 function noteState(deps: McpToolDeps, ctx: Ctx, id: string): ItemState {
   deps.gate.assertPageAllowed(ctx.userId, id);
   const page = deps.services.pages.get(ctx, id);
-  return { updatedAt: page.updatedAt, title: page.title };
+  return {
+    updatedAt: Math.max(page.updatedAt, page.contentUpdatedAt ?? 0),
+    title: page.title,
+    subtaskCount: liveSubpageCount(deps, id),
+  };
 }
 
 function taskState(deps: McpToolDeps, ctx: Ctx, id: string): ItemState {
@@ -243,6 +289,108 @@ function resolveCalendar(
 
 function isGoogle(calendar: CalendarSummary): boolean {
   return calendar.origin === 'google';
+}
+
+interface EventCreatePlan {
+  readonly calendar: CalendarSummary;
+  readonly input: z.output<typeof eventCreateInputSchema>;
+}
+
+interface EventUpdatePlan {
+  readonly detail: EventDetail;
+  readonly input: z.output<typeof eventUpdateInputSchema>;
+}
+
+function planEventCreate(deps: McpToolDeps, ctx: Ctx, args: EventArgs): EventCreatePlan {
+  const calendar = resolveCalendar(deps, ctx, args.calendarioId);
+  const candidate = {
+    calendarId: calendar.id,
+    title: args.titulo,
+    ...(args.descricao === undefined ? {} : { description: args.descricao }),
+    ...(args.local === undefined ? {} : { location: args.local }),
+    allDay: args.diaInteiro,
+    ...(args.inicio === undefined ? {} : { startAt: args.inicio }),
+    ...(args.fim === undefined ? {} : { endAt: args.fim }),
+    ...(args.diaInicio === undefined ? {} : { startDate: args.diaInicio }),
+    ...(args.diaFim === undefined ? {} : { endDate: args.diaFim }),
+    timeZone: args.fuso ?? userTimeZone(deps.core.db, ctx.userId),
+    ...(args.recorrencia === undefined ? {} : { rrule: args.recorrencia }),
+    ...(args.lembretes === undefined ? {} : { reminderMinutes: args.lembretes }),
+  };
+  const parsed = eventCreateInputSchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? MCP_TOOL_INVALID_MESSAGE);
+  }
+  return { calendar, input: parsed.data };
+}
+
+function planEventUpdate(
+  deps: McpToolDeps,
+  ctx: Ctx,
+  args: EventEditArgs,
+  current?: EventDetail,
+): EventUpdatePlan {
+  const detail = current ?? eventDetail(deps, ctx, args.id);
+  if (detail.rrule !== null && args.ocorrencia === undefined) {
+    throw new ValidationError('Numa série recorrente, informe a ocorrência que vai mudar.');
+  }
+  const scope: EventScope = detail.rrule === null ? 'all' : 'this';
+  const candidate = {
+    baseRevision: detail.revision,
+    scope,
+    ...(args.ocorrencia === undefined ? {} : { occurrence: args.ocorrencia }),
+    ...(args.calendarioId === undefined ? {} : { calendarId: args.calendarioId }),
+    ...(args.titulo === undefined ? {} : { title: args.titulo }),
+    ...(args.descricao === undefined ? {} : { description: args.descricao }),
+    ...(args.local === undefined ? {} : { location: args.local }),
+    ...(args.diaInteiro === undefined ? {} : { allDay: args.diaInteiro }),
+    ...(args.inicio === undefined ? {} : { startAt: args.inicio }),
+    ...(args.fim === undefined ? {} : { endAt: args.fim }),
+    ...(args.diaInicio === undefined ? {} : { startDate: args.diaInicio }),
+    ...(args.diaFim === undefined ? {} : { endDate: args.diaFim }),
+    ...(args.fuso === undefined ? {} : { timeZone: args.fuso }),
+    ...(args.recorrencia === undefined ? {} : { rrule: args.recorrencia }),
+    ...(args.lembretes === undefined ? {} : { reminderMinutes: args.lembretes }),
+  };
+  const parsed = eventUpdateInputSchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? MCP_TOOL_INVALID_MESSAGE);
+  }
+  return { detail, input: parsed.data };
+}
+
+const EVENT_FIELD_LABELS: readonly { readonly key: keyof EventEditArgs; readonly label: string }[] =
+  [
+    { key: 'titulo', label: 'título' },
+    { key: 'descricao', label: 'descrição' },
+    { key: 'local', label: 'local' },
+    { key: 'inicio', label: 'horário' },
+    { key: 'fim', label: 'horário' },
+    { key: 'diaInicio', label: 'horário' },
+    { key: 'diaFim', label: 'horário' },
+    { key: 'diaInteiro', label: 'horário' },
+    { key: 'fuso', label: 'horário' },
+    { key: 'recorrencia', label: 'recorrência' },
+    { key: 'lembretes', label: 'lembretes' },
+  ];
+
+function editEventSummary(
+  args: EventEditArgs,
+  source: CalendarSummary,
+  target: CalendarSummary,
+  title: string,
+): string {
+  const labels: string[] = [];
+  for (const field of EVENT_FIELD_LABELS) {
+    if (args[field.key] !== undefined && !labels.includes(field.label)) {
+      labels.push(field.label);
+    }
+  }
+  const calendarPart =
+    source.id === target.id
+      ? `calendário ${calendarLabel(source.name)}${isGoogle(source) ? ' (Google)' : ''}`
+      : `calendário ${calendarLabel(source.name)} → ${calendarLabel(target.name)}${isGoogle(target) ? ' (Google)' : ''}`;
+  return `Editar o evento ${quoted(title)}: ${[...labels, calendarPart].join(', ')}`;
 }
 
 function criarNota(deps: McpToolDeps, ctx: Ctx, args: NoteCreateArgs): McpToolOutput {
@@ -325,64 +473,19 @@ function reabrirTarefa(deps: McpToolDeps, ctx: Ctx, args: TaskIdArgs): McpToolOu
   return itemOutput('task', task.id, task.title);
 }
 
-function criarEvento(deps: McpToolDeps, ctx: Ctx, args: EventArgs): McpToolOutput {
-  const calendar = resolveCalendar(deps, ctx, args.calendarioId);
-  const candidate = {
-    calendarId: calendar.id,
-    title: args.titulo,
-    ...(args.descricao === undefined ? {} : { description: args.descricao }),
-    ...(args.local === undefined ? {} : { location: args.local }),
-    allDay: args.diaInteiro,
-    ...(args.inicio === undefined ? {} : { startAt: args.inicio }),
-    ...(args.fim === undefined ? {} : { endAt: args.fim }),
-    ...(args.diaInicio === undefined ? {} : { startDate: args.diaInicio }),
-    ...(args.diaFim === undefined ? {} : { endDate: args.diaFim }),
-    timeZone: args.fuso ?? userTimeZone(deps.core.db, ctx.userId),
-    ...(args.recorrencia === undefined ? {} : { rrule: args.recorrencia }),
-    ...(args.lembretes === undefined ? {} : { reminderMinutes: args.lembretes }),
-  };
-  const parsed = eventCreateInputSchema.safeParse(candidate);
-  if (!parsed.success) {
-    throw new ValidationError(parsed.error.issues[0]?.message ?? MCP_TOOL_INVALID_MESSAGE);
-  }
-  const event = deps.services.events.create(ctx, parsed.data);
+function createEventPlan(deps: McpToolDeps, ctx: Ctx, plan: EventCreatePlan): McpToolOutput {
+  const event = deps.services.events.create(ctx, plan.input);
   return itemOutput('event', event.id, event.title);
 }
 
-function editarEvento(
+function applyEventUpdate(
   deps: McpToolDeps,
   ctx: Ctx,
   args: EventEditArgs,
-  current?: EventDetail,
+  plan: EventUpdatePlan,
 ): McpToolOutput {
-  const detail = current ?? eventDetail(deps, ctx, args.id);
-  if (detail.rrule !== null && args.ocorrencia === undefined) {
-    throw new ValidationError('Numa série recorrente, informe a ocorrência que vai mudar.');
-  }
-  const scope: EventScope = detail.rrule === null ? 'all' : 'this';
-  const candidate = {
-    baseRevision: detail.revision,
-    scope,
-    ...(args.ocorrencia === undefined ? {} : { occurrence: args.ocorrencia }),
-    ...(args.calendarioId === undefined ? {} : { calendarId: args.calendarioId }),
-    ...(args.titulo === undefined ? {} : { title: args.titulo }),
-    ...(args.descricao === undefined ? {} : { description: args.descricao }),
-    ...(args.local === undefined ? {} : { location: args.local }),
-    ...(args.diaInteiro === undefined ? {} : { allDay: args.diaInteiro }),
-    ...(args.inicio === undefined ? {} : { startAt: args.inicio }),
-    ...(args.fim === undefined ? {} : { endAt: args.fim }),
-    ...(args.diaInicio === undefined ? {} : { startDate: args.diaInicio }),
-    ...(args.diaFim === undefined ? {} : { endDate: args.diaFim }),
-    ...(args.fuso === undefined ? {} : { timeZone: args.fuso }),
-    ...(args.recorrencia === undefined ? {} : { rrule: args.recorrencia }),
-    ...(args.lembretes === undefined ? {} : { reminderMinutes: args.lembretes }),
-  };
-  const parsed = eventUpdateInputSchema.safeParse(candidate);
-  if (!parsed.success) {
-    throw new ValidationError(parsed.error.issues[0]?.message ?? MCP_TOOL_INVALID_MESSAGE);
-  }
-  const result = deps.services.events.update(ctx, args.id, parsed.data);
-  return itemOutput('event', result.eventId, args.titulo ?? detail.title);
+  const result = deps.services.events.update(ctx, args.id, plan.input);
+  return itemOutput('event', result.eventId, args.titulo ?? plan.detail.title);
 }
 
 function criarLembrete(deps: McpToolDeps, ctx: Ctx, args: ReminderArgs): McpToolOutput {
@@ -394,14 +497,32 @@ function criarLembrete(deps: McpToolDeps, ctx: Ctx, args: ReminderArgs): McpTool
   return itemOutput('reminder', reminder.id, reminder.title);
 }
 
+function habitValueOf(deps: McpToolDeps, ctx: Ctx, habitId: string, day: string): number {
+  const row = deps.core.db
+    .select({ value: habitLogs.value })
+    .from(habitLogs)
+    .where(
+      and(
+        eq(habitLogs.userId, ctx.userId),
+        eq(habitLogs.habitId, habitId),
+        eq(habitLogs.day, day),
+        isNull(habitLogs.deletedAt),
+      ),
+    )
+    .get();
+  return row?.value ?? 0;
+}
+
 function marcarHabito(deps: McpToolDeps, ctx: Ctx, args: HabitArgs): McpToolOutput {
   const habit = deps.services.habits.get(ctx, args.id);
   const day = args.dia ?? todayOf(deps, ctx);
-  if (args.marcado) {
-    const value = habit.kind === 'check' ? 1 : (habit.target ?? 1);
-    deps.services.habits.setLog(ctx, args.id, day, value);
-  } else {
+  if (!args.marcado) {
     deps.services.habits.clearLog(ctx, args.id, day);
+    return itemOutput('habit_log', habit.id, habit.title);
+  }
+  const target = habit.kind === 'check' ? 1 : (habit.target ?? 1);
+  if (habitValueOf(deps, ctx, args.id, day) < target) {
+    deps.services.habits.setLog(ctx, args.id, day, target);
   }
   return itemOutput('habit_log', habit.id, habit.title);
 }
@@ -439,7 +560,7 @@ function apagarTarefa(deps: McpToolDeps, ctx: Ctx, args: TaskIdArgs): McpToolOut
 }
 
 function apagarEvento(deps: McpToolDeps, ctx: Ctx, args: EventDeleteArgs): McpToolOutput {
-  const event = eventDetail(deps, ctx, args.id);
+  const event = eventToDelete(deps, ctx, args);
   if (args.ocorrencia === undefined) {
     deps.services.events.delete(ctx, args.id, { scope: 'all' });
   } else {
@@ -451,6 +572,16 @@ function apagarEvento(deps: McpToolDeps, ctx: Ctx, args: EventDeleteArgs): McpTo
   return itemOutput('event', event.id, event.title);
 }
 
+function eventToDelete(deps: McpToolDeps, ctx: Ctx, args: EventDeleteArgs): EventDetail {
+  const event = eventDetail(deps, ctx, args.id);
+  if (event.rrule !== null && args.ocorrencia === undefined) {
+    throw new ValidationError(
+      'Apagar a série inteira fica fora da IA. Informe a ocorrência que vai apagar.',
+    );
+  }
+  return event;
+}
+
 export function performWriteAction(
   deps: McpToolDeps,
   ctx: Ctx,
@@ -458,40 +589,35 @@ export function performWriteAction(
   args: JsonObject,
 ): McpToolOutput {
   switch (tool) {
-    case 'criar_nota':
-      return criarNota(deps, ctx, args as unknown as NoteCreateArgs);
-    case 'acrescentar_na_nota':
-      return acrescentarNaNota(deps, ctx, args as unknown as NoteArgs);
-    case 'renomear_nota':
-      return renomearNota(deps, ctx, args as unknown as NoteRenameArgs);
-    case 'criar_tarefa':
-      return criarTarefa(deps, ctx, args as unknown as TaskArgs);
-    case 'editar_tarefa':
-      return editarTarefa(deps, ctx, args as unknown as TaskEditArgs);
-    case 'concluir_tarefa':
-      return concluirTarefa(deps, ctx, args as unknown as TaskIdArgs);
-    case 'reabrir_tarefa':
-      return reabrirTarefa(deps, ctx, args as unknown as TaskIdArgs);
-    case 'criar_evento':
-      return criarEvento(deps, ctx, args as unknown as EventArgs);
-    case 'editar_evento':
-      return editarEvento(deps, ctx, args as unknown as EventEditArgs);
-    case 'criar_lembrete':
-      return criarLembrete(deps, ctx, args as unknown as ReminderArgs);
-    case 'marcar_habito':
-      return marcarHabito(deps, ctx, args as unknown as HabitArgs);
-    case 'escrever_no_diario':
-      return escreverNoDiario(deps, ctx, args as unknown as JournalArgs);
-    case 'lancar_financa':
-      return lancarFinanca(deps, ctx, args as unknown as FinanceArgs);
     case 'apagar_nota':
       return apagarNota(deps, ctx, args as unknown as TaskIdArgs);
     case 'apagar_tarefa':
       return apagarTarefa(deps, ctx, args as unknown as TaskIdArgs);
     case 'apagar_evento':
       return apagarEvento(deps, ctx, args as unknown as EventDeleteArgs);
+    case 'criar_evento': {
+      const createArgs = args as unknown as EventArgs;
+      if (createArgs.calendarioId === undefined) {
+        throw new ValidationError('O pedido não registra o calendário do evento.');
+      }
+      const plan = planEventCreate(deps, ctx, createArgs);
+      if (!isGoogle(plan.calendar)) {
+        throw new ValidationError('Este pedido não envolve o Google.');
+      }
+      return createEventPlan(deps, ctx, plan);
+    }
+    case 'editar_evento': {
+      const editArgs = args as unknown as EventEditArgs;
+      const plan = planEventUpdate(deps, ctx, editArgs);
+      const source = resolveCalendar(deps, ctx, plan.detail.calendarId);
+      const target = resolveCalendar(deps, ctx, editArgs.calendarioId ?? plan.detail.calendarId);
+      if (!isGoogle(source) && !isGoogle(target)) {
+        throw new ValidationError('Este pedido não envolve o Google.');
+      }
+      return applyEventUpdate(deps, ctx, editArgs, plan);
+    }
     default:
-      throw new ValidationError('Ferramenta de escrita desconhecida.');
+      throw new ValidationError('Ferramenta fora dos pedidos de aprovação.');
   }
 }
 
@@ -529,7 +655,7 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     inputSchema: z.strictObject({
       titulo: titleText('Dê um título à nota.'),
       pastaId: idSchema.optional(),
-      texto: z.string().default(''),
+      texto: textoDaNotaSchema,
     }),
     run(deps, ctx, args): McpToolOutput {
       return criarNota(deps, ctx, args);
@@ -648,16 +774,16 @@ export const WRITE_TOOLS: readonly McpTool[] = [
       lembretes: z.array(z.int().min(0).max(10_080)).max(4).optional(),
     }),
     run(deps, ctx, args): McpToolOutput {
-      const calendar = resolveCalendar(deps, ctx, args.calendarioId);
-      if (isGoogle(calendar)) {
+      const plan = planEventCreate(deps, ctx, args);
+      if (isGoogle(plan.calendar)) {
         return approvalOutput(deps, ctx, {
           tool: 'criar_evento',
-          args,
-          summary: `Criar o evento ${quoted(args.titulo)} no calendário ${calendar.name} (Google)`,
+          args: { ...args, calendarioId: plan.calendar.id },
+          summary: `Criar o evento ${quoted(args.titulo)} no calendário ${calendarLabel(plan.calendar.name)} (Google)`,
           itemUpdatedAt: 0,
         });
       }
-      return criarEvento(deps, ctx, args);
+      return createEventPlan(deps, ctx, plan);
     },
   }),
 
@@ -685,24 +811,42 @@ export const WRITE_TOOLS: readonly McpTool[] = [
         recorrencia: rruleInputSchema.nullable().optional(),
         lembretes: z.array(z.int().min(0).max(10_080)).max(4).optional(),
       })
+      .superRefine((value, ctx) => {
+        for (const key of ['descricao', 'local'] as const) {
+          const field = value[key];
+          if (field !== undefined && field.trim().length === 0) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [key],
+              message: 'Para apagar um campo, edite no app.',
+            });
+          }
+        }
+      })
       .refine(
         (value) => Object.keys(value).some((key) => key !== 'id' && key !== 'ocorrencia'),
         'Informe ao menos um campo para editar.',
       ),
     run(deps, ctx, args): McpToolOutput {
       const current = eventDetail(deps, ctx, args.id);
+      const plan = planEventUpdate(deps, ctx, args, current);
       const currentCalendar = resolveCalendar(deps, ctx, current.calendarId);
       const targetCalendar = resolveCalendar(deps, ctx, args.calendarioId ?? current.calendarId);
       const taskBlock = (current.taskId ?? null) !== null;
       if (!taskBlock && (isGoogle(currentCalendar) || isGoogle(targetCalendar))) {
         return approvalOutput(deps, ctx, {
           tool: 'editar_evento',
-          args,
-          summary: `Editar o evento ${quoted(args.titulo ?? current.title)} no calendário ${targetCalendar.name} (Google)`,
+          args: { ...args, calendarioId: targetCalendar.id },
+          summary: editEventSummary(
+            args,
+            currentCalendar,
+            targetCalendar,
+            args.titulo ?? current.title,
+          ),
           itemUpdatedAt: current.updatedAt,
         });
       }
-      return editarEvento(deps, ctx, args, current);
+      return applyEventUpdate(deps, ctx, args, plan);
     },
   }),
 
@@ -752,7 +896,7 @@ export const WRITE_TOOLS: readonly McpTool[] = [
 
   defineTool({
     name: 'lancar_financa',
-    description: 'Lança uma despesa ou receita simples numa conta, com categoria opcional.',
+    description: 'Lança uma despesa ou receita simples numa conta, com categoria obrigatória.',
     module: 'finance',
     scope: 'write',
     requiresApproval: false,
@@ -778,11 +922,14 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const state = noteState(deps, ctx, args.id);
+      const count = state.subtaskCount ?? 0;
+      const subpages = count === 0 ? '' : ` e ${String(count)} subpágina${count === 1 ? '' : 's'}`;
       return approvalOutput(deps, ctx, {
         tool: 'apagar_nota',
         args,
-        summary: `Apagar a nota ${quoted(state.title)}`,
+        summary: `Apagar a nota ${quoted(state.title)}${subpages}`,
         itemUpdatedAt: state.updatedAt,
+        subtaskCount: count,
       });
     },
   }),
@@ -817,12 +964,7 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     requiresApproval: true,
     inputSchema: z.strictObject({ id: idSchema, ocorrencia: timestampSchema.optional() }),
     run(deps, ctx, args): McpToolOutput {
-      const event = eventDetail(deps, ctx, args.id);
-      if (event.rrule !== null && args.ocorrencia === undefined) {
-        throw new ValidationError(
-          'Apagar a série inteira fica fora da IA. Informe a ocorrência que vai apagar.',
-        );
-      }
+      const event = eventToDelete(deps, ctx, args);
       const summary =
         event.rrule === null
           ? `Apagar o evento ${quoted(event.title)}`

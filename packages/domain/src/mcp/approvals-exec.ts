@@ -1,16 +1,57 @@
+import { and, eq } from 'drizzle-orm';
+import { mcpClients } from '@cupula/db';
 import type { Ctx } from '../ctx.ts';
 import { DomainError, NotFoundError } from '../errors.ts';
 import type { McpApprovalExecution, McpApprovalOrder } from '../services/mcp-approvals.ts';
-import { isWriteTool, performWriteAction, writeItemState } from './tools-write.ts';
-import type { McpToolDeps } from './tools-base.ts';
+import { MCP_AI_DISABLED_MESSAGE, MCP_MODULE_DISABLED_MESSAGE } from '../services/mcp-gate.ts';
+import { readSettings } from '../services/settings.ts';
+import type { McpTool, McpToolDeps } from './tools-base.ts';
+import { WRITE_TOOLS, performWriteAction, writeItemState } from './tools-write.ts';
+
+function clientReason(deps: McpToolDeps, tool: McpTool, order: McpApprovalOrder): string | null {
+  const client = deps.core.db
+    .select({ scope: mcpClients.scope, revokedAt: mcpClients.revokedAt })
+    .from(mcpClients)
+    .where(and(eq(mcpClients.id, order.clientId), eq(mcpClients.userId, order.userId)))
+    .get();
+  if (client === undefined) {
+    return 'O cliente da IA não existe mais.';
+  }
+  if (client.revokedAt !== null) {
+    return 'O cliente foi revogado depois do pedido.';
+  }
+  if (client.scope !== 'write') {
+    return 'O cliente foi rebaixado para leitura depois do pedido.';
+  }
+  const ai = readSettings(deps.core.db, order.userId).ai;
+  if (!ai.enabled) {
+    return MCP_AI_DISABLED_MESSAGE;
+  }
+  if (tool.module !== 'always' && !ai.modules[tool.module]) {
+    return MCP_MODULE_DISABLED_MESSAGE;
+  }
+  return null;
+}
 
 export function executeMcpApproval(
   deps: McpToolDeps,
   ctx: Ctx,
   order: McpApprovalOrder,
 ): McpApprovalExecution {
-  if (!isWriteTool(order.tool)) {
+  const tool = WRITE_TOOLS.find((candidate) => candidate.name === order.tool);
+  if (tool === undefined) {
     return { ok: false, reason: 'Pedido desconhecido.' };
+  }
+  const parsed = tool.inputSchema.safeParse(order.args);
+  if (!parsed.success) {
+    return { ok: false, reason: 'Os argumentos do pedido não conferem.' };
+  }
+  if (tool.name === 'apagar_tarefa' && order.subtaskCount === null) {
+    return { ok: false, reason: 'O pedido não registra quantas subtarefas apagar.' };
+  }
+  const blocked = clientReason(deps, tool, order);
+  if (blocked !== null) {
+    return { ok: false, reason: blocked };
   }
   const execCtx: Ctx = {
     ...ctx,

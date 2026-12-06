@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { McpClient } from '@cupula/contracts';
 import type { JsonObject } from '@cupula/db';
 import type { Ctx } from '../ctx.ts';
-import { ForbiddenError, NotFoundError, ValidationError } from '../errors.ts';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.ts';
 import { MCP_RPC_ERRORS, McpGateError } from '../services/mcp-gate.ts';
 import { readSettings } from '../services/settings.ts';
 import { READ_TOOLS } from './tools-read.ts';
@@ -147,6 +147,10 @@ export function callMcpTool(
       throw new McpToolError(MCP_RPC_ERRORS.FORBIDDEN, error.message);
     }
     if (error instanceof ValidationError) {
+      recordAccess(deps, ctx, client, tool.name, null, 'error');
+      throw new McpToolError(MCP_RPC_ERRORS.INVALID_ARGUMENTS, error.message);
+    }
+    if (error instanceof ConflictError) {
       recordAccess(deps, ctx, client, tool.name, null, 'error');
       throw new McpToolError(MCP_RPC_ERRORS.INVALID_ARGUMENTS, error.message);
     }

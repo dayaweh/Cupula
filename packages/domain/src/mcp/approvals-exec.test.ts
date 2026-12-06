@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { activityLog, users } from '@cupula/db';
+import { eq } from 'drizzle-orm';
+import {
+  activityLog,
+  calendars,
+  events,
+  mcpApprovals,
+  mcpClients,
+  newId,
+  settings as settingsTable,
+  users,
+} from '@cupula/db';
+import type { JsonObject } from '@cupula/db';
 import type { McpApproval } from '@cupula/contracts';
 import { userCtx } from '../ctx.ts';
 import { MCP_RPC_ERRORS } from '../services/mcp-gate.ts';
@@ -205,5 +216,316 @@ describe('pedidos de aprovação: revalidação (2.6)', () => {
     const approved = approve(h, pedidoOf(resposta).id);
     assertNoForbiddenFields(approved);
     expect(approved.status).toBe('executed');
+  });
+});
+
+function googleCalendar(h: ToolsHarness, name: string, isDefault = false): string {
+  const now = h.fixture.env.clock.now();
+  const id = newId();
+  if (isDefault) {
+    h.fixture.handle.db
+      .update(calendars)
+      .set({ isDefault: false })
+      .where(eq(calendars.userId, h.ctx.userId))
+      .run();
+  }
+  h.fixture.handle.db
+    .insert(calendars)
+    .values({
+      id,
+      userId: h.ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name,
+      palette: 'blue',
+      position: 5,
+      isVisible: true,
+      isDefault,
+      origin: 'google',
+      googleCalendarId: `google-${String(now)}-${name}`,
+    })
+    .run();
+  return id;
+}
+
+function setDefaultCalendar(h: ToolsHarness, id: string): void {
+  h.fixture.handle.db
+    .update(calendars)
+    .set({ isDefault: false })
+    .where(eq(calendars.userId, h.ctx.userId))
+    .run();
+  h.fixture.handle.db.update(calendars).set({ isDefault: true }).where(eq(calendars.id, id)).run();
+}
+
+function tamperArgs(
+  h: ToolsHarness,
+  id: string,
+  args: JsonObject,
+  subtaskCount?: number | null,
+): void {
+  const row = h.fixture.handle.db.select().from(mcpApprovals).where(eq(mcpApprovals.id, id)).get();
+  if (row === undefined) {
+    throw new Error('O pedido de teste sumiu.');
+  }
+  const envelope = row.argsJson as { itemUpdatedAt?: number; subtaskCount?: number | null };
+  h.fixture.handle.db
+    .update(mcpApprovals)
+    .set({
+      argsJson: {
+        args,
+        itemUpdatedAt: envelope.itemUpdatedAt ?? row.createdAt,
+        subtaskCount: subtaskCount === undefined ? (envelope.subtaskCount ?? null) : subtaskCount,
+      },
+    })
+    .where(eq(mcpApprovals.id, id))
+    .run();
+}
+
+function forgeApproval(
+  h: ToolsHarness,
+  input: {
+    tool: string;
+    args: JsonObject;
+    itemUpdatedAt?: number;
+    subtaskCount?: number | null;
+    summary?: string;
+  },
+): string {
+  const now = h.fixture.env.clock.now();
+  const id = newId();
+  h.fixture.handle.db
+    .insert(mcpApprovals)
+    .values({
+      id,
+      userId: h.ctx.userId,
+      clientId: h.client.id,
+      createdAt: now,
+      updatedAt: now,
+      tool: input.tool,
+      argsJson: {
+        args: input.args,
+        itemUpdatedAt: input.itemUpdatedAt ?? 0,
+        subtaskCount: input.subtaskCount ?? null,
+      },
+      summary: input.summary ?? 'Pedido forjado',
+      status: 'pending',
+      expiresAt: now + 86_400_000,
+    })
+    .run();
+  return id;
+}
+
+function trashedIds(h: ToolsHarness): string[] {
+  return h.services.pages.listTrash(h.fixture.ctx, { limit: 100 }).items.map((item) => item.id);
+}
+
+function patchAi(
+  h: ToolsHarness,
+  patch: { enabled?: boolean; modules?: Record<string, boolean> },
+): void {
+  const db = h.fixture.handle.db;
+  const row = db
+    .select()
+    .from(settingsTable)
+    .all()
+    .find((candidate) => candidate.userId === h.ctx.userId && candidate.key === 'ai');
+  if (row === undefined) {
+    throw new Error('A fixture não tem os ajustes da IA.');
+  }
+  const current = row.valueJson as { enabled: boolean; modules: Record<string, boolean> };
+  db.update(settingsTable)
+    .set({
+      valueJson: {
+        enabled: patch.enabled ?? current.enabled,
+        modules: { ...current.modules, ...(patch.modules ?? {}) },
+      },
+      updatedAt: h.fixture.env.clock.now(),
+    })
+    .where(eq(settingsTable.id, row.id))
+    .run();
+}
+
+describe('revisão do PR #36: o executor revalida os args guardados (B1)', () => {
+  it('apagar_evento sem ocorrência adulterado no banco falha e não apaga a série', async () => {
+    const h = await open();
+    const calendar = h.services.calendars.ensureDefault(h.fixture.ctx);
+    const now = h.fixture.env.clock.now();
+    const event = h.services.events.create(h.fixture.ctx, {
+      calendarId: calendar.id,
+      title: 'Aula',
+      allDay: false,
+      startAt: now + 3_600_000,
+      endAt: now + 7_200_000,
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=6',
+    });
+    const pedido = pedidoOf(h.call('apagar_evento', { id: event.id, ocorrencia: now + 3_600_000 }));
+    tamperArgs(h, pedido.id, { id: event.id });
+    const failed = approve(h, pedido.id);
+    expect(failed.status).toBe('failed');
+    expect(reasonOf(failed)).not.toBe('');
+    expect(h.services.events.get(h.fixture.ctx, event.id).rrule).not.toBeNull();
+  });
+
+  it('apagar_tarefa com subtaskCount nulo adulterado falha e não apaga', async () => {
+    const h = await open();
+    const task = h.services.tasks.create(h.fixture.ctx, { title: 'Pagar IPTU' });
+    h.services.tasks.create(h.fixture.ctx, { title: 'Separar boleto', parentId: task.id });
+    const pedido = pedidoOf(h.call('apagar_tarefa', { id: task.id }));
+    tamperArgs(h, pedido.id, { id: task.id }, null);
+    const failed = approve(h, pedido.id);
+    expect(failed.status).toBe('failed');
+    expect(h.services.tasks.get(h.fixture.ctx, task.id).id).toBe(task.id);
+  });
+
+  it('apagar_nota com campo inválido adulterado falha e a nota fica fora da lixeira', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Intocada' });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    tamperArgs(h, pedido.id, { id: page.id, titulo: 'invasor' });
+    const failed = approve(h, pedido.id);
+    expect(failed.status).toBe('failed');
+    expect(h.services.pages.get(h.fixture.ctx, page.id).id).toBe(page.id);
+    expect(trashedIds(h)).not.toContain(page.id);
+  });
+});
+
+describe('revisão do PR #36: o executor só roda ferramentas de pedido (B2)', () => {
+  it('pedido forjado de criar_nota falha e a nota não é criada', async () => {
+    const h = await open();
+    const before = h.services.pages.list(h.fixture.ctx, { limit: 100 }).items.length;
+    const id = forgeApproval(h, {
+      tool: 'criar_nota',
+      args: { titulo: 'Invasora', texto: 'Conteúdo' },
+    });
+    const failed = approve(h, id);
+    expect(failed.status).toBe('failed');
+    expect(reasonOf(failed)).not.toBe('');
+    expect(h.services.pages.list(h.fixture.ctx, { limit: 100 }).items).toHaveLength(before);
+  });
+
+  it('pedido de criar_evento com calendário local falha e nada é criado', async () => {
+    const h = await open();
+    const local = h.services.calendars.ensureDefault(h.fixture.ctx);
+    const now = h.fixture.env.clock.now();
+    const id = forgeApproval(h, {
+      tool: 'criar_evento',
+      args: {
+        titulo: 'Local',
+        calendarioId: local.id,
+        inicio: now + 3_600_000,
+        fim: now + 7_200_000,
+      },
+    });
+    const failed = approve(h, id);
+    expect(failed.status).toBe('failed');
+    expect(h.fixture.handle.db.select().from(events).all()).toHaveLength(0);
+  });
+});
+
+describe('revisão do PR #36: cliente e interruptores na aprovação (S8)', () => {
+  function pageWithRequest(h: ToolsHarness, title: string): { pageId: string; pedidoId: string } {
+    const page = h.services.pages.create(h.fixture.ctx, { title });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    return { pageId: page.id, pedidoId: pedido.id };
+  }
+
+  it('cliente revogado depois do pedido dá failed com o motivo', async () => {
+    const h = await open();
+    const { pageId, pedidoId } = pageWithRequest(h, 'Revogada');
+    h.fixture.handle.db
+      .update(mcpClients)
+      .set({ revokedAt: h.fixture.env.clock.now() })
+      .where(eq(mcpClients.id, h.client.id))
+      .run();
+    const failed = approve(h, pedidoId);
+    expect(failed.status).toBe('failed');
+    expect(reasonOf(failed)).toBe('O cliente foi revogado depois do pedido.');
+    expect(h.services.pages.get(h.fixture.ctx, pageId).id).toBe(pageId);
+  });
+
+  it('cliente rebaixado para read dá failed', async () => {
+    const h = await open();
+    const { pageId, pedidoId } = pageWithRequest(h, 'Rebaixada');
+    h.fixture.handle.db
+      .update(mcpClients)
+      .set({ scope: 'read' })
+      .where(eq(mcpClients.id, h.client.id))
+      .run();
+    const failed = approve(h, pedidoId);
+    expect(failed.status).toBe('failed');
+    expect(reasonOf(failed)).toContain('leitura');
+    expect(h.services.pages.get(h.fixture.ctx, pageId).id).toBe(pageId);
+  });
+
+  it('interruptor geral da IA desligado dá failed', async () => {
+    const h = await open();
+    const { pageId, pedidoId } = pageWithRequest(h, 'IA desligada');
+    patchAi(h, { enabled: false });
+    const failed = approve(h, pedidoId);
+    expect(failed.status).toBe('failed');
+    expect(reasonOf(failed)).toContain('desligada');
+    expect(h.services.pages.get(h.fixture.ctx, pageId).id).toBe(pageId);
+  });
+
+  it('módulo da ferramenta desligado dá failed', async () => {
+    const h = await open();
+    const { pageId, pedidoId } = pageWithRequest(h, 'Módulo desligado');
+    patchAi(h, { modules: { notes: false } });
+    const failed = approve(h, pedidoId);
+    expect(failed.status).toBe('failed');
+    expect(reasonOf(failed)).toContain('módulo');
+    expect(h.services.pages.get(h.fixture.ctx, pageId).id).toBe(pageId);
+  });
+});
+
+describe('revisão do PR #36: conteúdo, subpáginas e calendário (I1, I2, I3)', () => {
+  it('texto acrescentado depois do pedido faz a aprovação falhar (I1)', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Caderno' });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    h.fixture.env.clock.advance(1_000);
+    h.call('acrescentar_na_nota', { id: page.id, texto: 'Texto novo' });
+    const failed = approve(h, pedido.id);
+    expect(failed.status).toBe('failed');
+    expect(h.services.pages.get(h.fixture.ctx, page.id).id).toBe(page.id);
+  });
+
+  it('subpágina criada depois do pedido de apagar_nota falha (I2)', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Casa' });
+    const child = h.services.pages.create(h.fixture.ctx, {
+      title: 'Cozinha',
+      parentId: page.id,
+    });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
+    expect(pedido.resumo).toBe('Apagar a nota "Casa" e 1 subpágina');
+    h.services.pages.create(h.fixture.ctx, { title: 'Armário', parentId: child.id });
+    const failed = approve(h, pedido.id);
+    expect(failed.status).toBe('failed');
+    expect(h.services.pages.get(h.fixture.ctx, page.id).id).toBe(page.id);
+    expect(trashedIds(h)).not.toContain(page.id);
+  });
+
+  it('o calendário padrão que muda entre pedido e aprovação não troca o destino (I3)', async () => {
+    const h = await open();
+    const first = googleCalendar(h, 'Agenda A', true);
+    const second = googleCalendar(h, 'Agenda B');
+    const now = h.fixture.env.clock.now();
+    const resposta = h.call('criar_evento', {
+      titulo: 'Time',
+      inicio: now + 3_600_000,
+      fim: now + 7_200_000,
+    });
+    const pedido = pedidoOf(resposta);
+    expect(pedido.resumo).toBe('Criar o evento "Time" no calendário Agenda A (Google)');
+    setDefaultCalendar(h, second);
+    expect(approve(h, pedido.id).status).toBe('executed');
+    const created = h.fixture.handle.db
+      .select()
+      .from(events)
+      .all()
+      .find((row) => row.title === 'Time');
+    expect(created?.calendarId).toBe(first);
   });
 });
