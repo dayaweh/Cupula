@@ -6,13 +6,14 @@ import {
   FINANCE_IMPORT_MAX_BYTES,
   LIMITS,
   MAX_FILE_BYTES,
+  MCP_LIMITS,
   PEOPLE_IMPORT_MAX_BYTES,
   PERSON_PHOTO_MAX_BYTES,
 } from '@cupula/contracts';
 import { PayloadTooLargeError } from '@cupula/domain';
 import type { Logger } from '@cupula/domain';
 import { canonicalHost, canonicalOrigin, LEGACY_HOSTNAMES, LOOPBACK_HOST } from './config.ts';
-import { API_PREFIX, GOOGLE_CALLBACK_PATH, isApiPath } from './env.ts';
+import { API_PREFIX, GOOGLE_CALLBACK_PATH, isApiPath, MCP_PATH } from './env.ts';
 import type { AppEnv } from './env.ts';
 import { refused, unsupportedMediaType } from './errors.ts';
 
@@ -196,8 +197,16 @@ export function hostAllowlist(port: number): Middleware {
   const canonical = canonicalHost(port);
   const legacy = legacyHosts(port);
   const origin = canonicalOrigin(port);
+  const mcpHosts = new Set([canonical, `${LOOPBACK_HOST}:${port}`]);
   return async (c, next) => {
     const host = c.req.header('host')?.toLowerCase();
+    if (c.req.path === MCP_PATH) {
+      if (host !== undefined && mcpHosts.has(host)) {
+        await next();
+        return;
+      }
+      throw refused();
+    }
     if (host === canonical) {
       await next();
       return;
@@ -224,6 +233,13 @@ export function originCheck(port: number): Middleware {
   const allowed = canonicalOrigin(port);
   return async (c, next) => {
     const origin = c.req.header('origin');
+    if (c.req.path === MCP_PATH) {
+      if (origin !== undefined && origin !== allowed) {
+        throw refused();
+      }
+      await next();
+      return;
+    }
     if (origin !== undefined && origin !== allowed) {
       throw refused();
     }
@@ -241,6 +257,10 @@ export function originCheck(port: number): Middleware {
 
 export function csrfGuard(): Middleware {
   return async (c, next) => {
+    if (c.req.path === MCP_PATH) {
+      await next();
+      return;
+    }
     if (!SAFE_METHODS.has(c.req.method)) {
       if (c.req.header('x-cupula-request') !== '1' || c.req.header('origin') === undefined) {
         throw refused();
@@ -299,8 +319,17 @@ export function bodyLimits(): Middleware {
       throw new PayloadTooLargeError('As imagens passam do limite de 15 MiB.');
     },
   });
+  const mcp = bodyLimit({
+    maxSize: MCP_LIMITS.maxBodyBytes,
+    onError: () => {
+      throw new PayloadTooLargeError('O corpo da requisição passa do limite de 256 KiB.');
+    },
+  });
   return (c, next) => {
     const { method, path } = c.req;
+    if (path === MCP_PATH) {
+      return mcp(c, next);
+    }
     if (isUploadRequest(method, path)) {
       return upload(c, next);
     }
@@ -337,6 +366,20 @@ function declaresBody(headers: Headers): boolean {
 export function contentTypeGuard(): Middleware {
   return async (c, next) => {
     const { method } = c.req;
+    if (c.req.path === MCP_PATH) {
+      if (method === 'POST') {
+        const contentType = c.req.header('content-type');
+        const accept = c.req.header('accept') ?? '';
+        if (contentType === undefined || !JSON_CONTENT_TYPE.test(contentType)) {
+          throw unsupportedMediaType('application/json');
+        }
+        if (!accept.includes('application/json')) {
+          throw unsupportedMediaType('application/json, text/event-stream');
+        }
+      }
+      await next();
+      return;
+    }
     if (isApiPath(c.req.path) && !SAFE_METHODS.has(method)) {
       const contentType = c.req.header('content-type');
       if (isMultipartRequest(method, c.req.path)) {

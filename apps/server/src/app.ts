@@ -5,6 +5,7 @@ import { isApiPath } from './env.ts';
 import type { App, AppEnv, RouteDeps } from './env.ts';
 import { createErrorHandler, notFoundResponse, RequestValidationError } from './errors.ts';
 import { registerAgendaRoutes } from './routes/agenda.ts';
+import { registerAiRoutes } from './routes/ai.ts';
 import { registerAuthRoutes } from './routes/auth.ts';
 import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
@@ -49,6 +50,7 @@ import { registerTravelReservationRoutes } from './routes/travel-reservations.ts
 import { registerTravelMoneyRoutes } from './routes/travel-money.ts';
 import { registerTravelPlaceRoutes } from './routes/travel-places.ts';
 import { registerMapRoutes } from './routes/map.ts';
+import { registerMcpRoutes } from './routes/mcp.ts';
 import {
   bodyLimits,
   contentTypeGuard,
@@ -77,6 +79,7 @@ export function createApp(options: AppOptions): App {
     now: options.now ?? Date.now,
     version: options.version ?? '0.0.0',
     port,
+    logger,
   };
 
   const app = new OpenAPIHono<AppEnv>({
@@ -108,6 +111,8 @@ export function createApp(options: AppOptions): App {
 
   registerAuthRoutes(app, deps);
   registerCoreRoutes(app, deps);
+  registerAiRoutes(app, deps);
+  registerMcpRoutes(app, deps);
   registerSearchRoutes(app, deps);
   registerFileRoutes(app, deps);
   registerSystemRoutes(app, deps);
@@ -151,6 +156,13 @@ export function createApp(options: AppOptions): App {
   registerDreamBoardRoutes(app, deps);
   registerDreamImageRoutes(app, deps);
   registerDreamRoutes(app, deps);
+
+  app.use('/.well-known/*', async (c, next) => {
+    if (c.req.path.startsWith('/.well-known/oauth-')) {
+      return c.text('Não encontrado.\n', 404);
+    }
+    return next();
+  });
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;

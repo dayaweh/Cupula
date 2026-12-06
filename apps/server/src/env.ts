@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import type { AuthenticatedSession, Clock, Ctx, Vault } from '@cupula/domain';
+import type { AuthenticatedSession, Clock, Ctx, Logger, Vault } from '@cupula/domain';
 import { UnauthorizedError } from '@cupula/domain';
 import { LOOPBACK_HOST, REPO_ROOT } from './config.ts';
 
@@ -30,9 +30,11 @@ export interface RouteDeps {
   readonly now: Clock;
   readonly version: string;
   readonly port: number;
+  readonly logger?: Logger;
 }
 
 export const API_PREFIX = '/api/v1';
+export const MCP_PATH = '/mcp';
 
 export function isApiPath(pathname: string): boolean {
   return pathname === '/api' || pathname.startsWith('/api/');

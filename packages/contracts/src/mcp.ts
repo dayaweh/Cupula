@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { passwordInputSchema } from './auth.ts';
-import { idSchema, timestampSchema } from './common.ts';
+import { cursorSchema, idSchema, pageSchema, timestampSchema } from './common.ts';
 
 export const MCP_LIMITS = Object.freeze({
   maxClients: 10,
@@ -128,3 +128,24 @@ export const mcpActivityItemSchema = z.object({
   createdAt: timestampSchema,
 });
 export type McpActivityItem = z.infer<typeof mcpActivityItemSchema>;
+
+export const mcpClientListSchema = z.object({ items: z.array(mcpClientSchema) });
+export type McpClientList = z.infer<typeof mcpClientListSchema>;
+
+export const mcpApprovalQuerySchema = z.strictObject({
+  status: mcpApprovalStatusSchema.optional(),
+});
+export type McpApprovalQuery = z.infer<typeof mcpApprovalQuerySchema>;
+
+export const mcpApprovalListSchema = z.object({ items: z.array(mcpApprovalSchema) });
+export type McpApprovalList = z.infer<typeof mcpApprovalListSchema>;
+
+export const mcpActivityQuerySchema = z.strictObject({
+  clientId: idSchema.optional(),
+  kind: mcpActivityKindSchema.optional(),
+  cursor: cursorSchema.optional(),
+});
+export type McpActivityQuery = z.infer<typeof mcpActivityQuerySchema>;
+
+export const mcpActivityPageSchema = pageSchema(mcpActivityItemSchema);
+export type McpActivityPage = z.infer<typeof mcpActivityPageSchema>;

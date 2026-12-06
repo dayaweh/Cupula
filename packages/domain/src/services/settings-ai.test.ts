@@ -7,9 +7,10 @@ import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
-import { ValidationError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
+import { createMcpClientsService } from './mcp-clients.ts';
+import { createMcpGateService, McpGateError } from './mcp-gate.ts';
 import { createSettingsService } from './settings.ts';
 import type { SettingsService } from './settings.ts';
 
@@ -77,8 +78,65 @@ describe('ajustes da fase 11: bloco ai (3.2)', () => {
     expect(settings.get(ctx).ai).toEqual(DEFAULT_SETTINGS.ai);
   });
 
-  it('recusa mudar a IA pelos ajustes enquanto ela não pede a senha mestra', () => {
-    expect(() => settings.patch(ctx, { ai: { enabled: true } })).toThrow(ValidationError);
-    expect(settings.get(ctx).ai.enabled).toBe(false);
+  it('pede a senha mestra só ao ligar o geral ou os módulos sensíveis', () => {
+    expect(settings.prepare(ctx, { ai: { enabled: true } }).reauthenticate).toBe(true);
+    expect(settings.prepare(ctx, { ai: { enabled: false } }).reauthenticate).toBe(false);
+    expect(settings.prepare(ctx, { ai: { modules: { finance: true } } }).reauthenticate).toBe(true);
+    expect(settings.prepare(ctx, { ai: { modules: { people: true } } }).reauthenticate).toBe(true);
+    expect(settings.prepare(ctx, { ai: { modules: { journal: true } } }).reauthenticate).toBe(true);
+    expect(settings.prepare(ctx, { ai: { modules: { notes: true } } }).reauthenticate).toBe(false);
+    expect(settings.prepare(ctx, { ai: { modules: { goals: false } } }).reauthenticate).toBe(false);
+    expect(settings.prepare(ctx, { ai: { modules: { finance: false } } }).reauthenticate).toBe(
+      false,
+    );
+  });
+
+  it('grava o geral e os módulos parciais por cima do que já existe', () => {
+    settings.patch(
+      ctx,
+      { ai: { enabled: true, modules: { finance: true, people: true } } },
+      { reauthenticated: true },
+    );
+    expect(settings.get(ctx).ai).toEqual({
+      enabled: true,
+      modules: { ...DEFAULT_SETTINGS.ai.modules, finance: true, people: true },
+    });
+    settings.patch(ctx, { ai: { enabled: false, modules: { notes: false } } });
+    expect(settings.get(ctx).ai).toEqual({
+      enabled: false,
+      modules: {
+        ...DEFAULT_SETTINGS.ai.modules,
+        notes: false,
+        finance: true,
+        people: true,
+      },
+    });
+  });
+
+  it('o cache dos interruptores cai na hora para o gate', () => {
+    const client = createMcpClientsService(core).create(ctx, {
+      name: 'Claude Code',
+      scope: 'read',
+    }).client;
+    const gate = createMcpGateService(core, {
+      vault: { state: 'open', hasUsableSession: () => true },
+    });
+    expect(() => {
+      gate.check(ctx.userId, client, { now: env.clock.now() });
+    }).toThrow(McpGateError);
+
+    settings.patch(ctx, { ai: { enabled: true } }, { reauthenticated: true });
+    expect(() => {
+      gate.check(ctx.userId, client, { now: env.clock.now() });
+    }).not.toThrow();
+
+    settings.patch(ctx, { ai: { enabled: false } });
+    try {
+      gate.check(ctx.userId, client, { now: env.clock.now() });
+      throw new Error('O gate deveria recusar com a IA desligada.');
+    } catch (error) {
+      expect(error).toBeInstanceOf(McpGateError);
+      expect((error as McpGateError).rpcCode).toBe(-32003);
+    }
   });
 });
