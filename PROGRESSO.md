@@ -6,7 +6,14 @@ Atualizado em 04/12/2026. Este arquivo permite retomar o trabalho em qualquer se
 
 A fase 10.5 teve contrato curto em `docs/contratos/fase-10.5.md`, decidido pelo dono em 01/12/2026: testes sem dependência de data e de ordem, checagens automáticas (layout, acessibilidade, mutação), finanças da Início amarradas ao relatório, pacote do front menor, demonstração pública no GitHub Pages com README em inglês e o processo registrado como skill, `docs/processo.md` e `docs/licoes.md`. A partir dela, toda fase passa por `/code-review high` em sessão separada antes do push.
 
-Contrato em `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 estão na seção 11, as escolhas do contrato na 11.28, o aceite do protótipo na 11.29 e os ajustes da construção na 11.30). As fases 0 a 10.5 estão fechadas abaixo; a fase 11 ainda não tem contrato. Em 04/12/2026 o dono retomou depois da pausa e decidiu que a fase 11 é **só o servidor MCP**, sem chat nem IA própria da Cúpula (decisão 22); o contrato `docs/contratos/fase-11.md` foi **aceito pelo dono em 05/12/2026** (decisões da entrevista na 11.1, as 14 escolhas do contrato na 11.2); a construção começa pelas pistas P (protótipo) e A (contratos, banco e dependência).
+Contrato em `docs/contratos/fase-10.md` (as 27 decisões do dono de 30/11/2026 estão na seção 11, as escolhas do contrato na 11.28, o aceite do protótipo na 11.29 e os ajustes da construção na 11.30). As fases 0 a 10.5 estão fechadas abaixo; a fase 11 ainda não tem contrato. Em 04/12/2026 o dono retomou depois da pausa e decidiu que a fase 11 é **só o servidor MCP**, sem chat nem IA própria da Cúpula (decisão 22); o contrato `docs/contratos/fase-11.md` foi **aceito pelo dono em 05/12/2026** (decisões da entrevista na 11.1, as 14 escolhas do contrato na 11.2); na construção, já estão na `main`:
+
+- pista A (contratos, banco, migração 0018 e SDK), PR #33;
+- pista B (domínio: serviços, render e `Vault.hasUsableSession`), PR #34;
+- pistas B3a e D (ferramentas de leitura e ponte stdio), PR #35;
+- pista B3b (ferramentas de escrita e executor dos pedidos), PR #36.
+
+Em andamento, a pista C (servidor: rota `/mcp`, rotas `/ai/*`, interruptores com senha e jobs). O protótipo das telas (pista P, `design/prototipos/ia/`) espera o aceite do dono.
 
 ### Fase 0 (fundação): concluída
 
@@ -254,9 +261,9 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 ## Próximos passos (fase 11: MCP)
 
 1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 10), `docs/contratos/fase-10.md` e os ADRs 0016, 0017 e 0018 como modelo de contrato e de documentação.
-2. Escrever `docs/contratos/fase-11.md` no mesmo formato, com a seção de integração (decisão 10) e a resposta explícita a "esta área pode morar numa cúpula compartilhada?" (ADR 0014, decisão 19): se puder, qual papel lê e escreve e o que continua pessoal; se não, por quê e em que fase muda. A fase é a camada de ferramentas e o servidor MCP para a IA do próprio usuário (decisão 22, que substitui a 3), com o mínimo privilégio e a aprovação na tela da Cúpula para as ações destrutivas, já registrados no `SECURITY.md`; o "limite de chamadas" do `SECURITY.md` é definido no contrato.
-3. Levar as perguntas ao dono, cada uma com recomendação, antes de construir.
-4. Construir em pistas paralelas, depois segurança, revisão, QA no Chrome, correções, e2e e baselines, documentação, resumo ao dono.
+2. Contrato `docs/contratos/fase-11.md` aceito em 05/12/2026 (decisão 23).
+3. Pistas A, B, B3a, D e B3b na `main` (PRs #33 a #36), cada uma com revisão de modelo diferente do autor e CI verde.
+4. Agora: pista C (servidor). Depois: aceite do protótipo e pista F (telas); então segurança, revisão (`/code-review high` com Opus 5.5 e segunda opinião GPT-6 Luna), QA no Chrome com o Claude Code conectado de verdade, documentação (README e ADR 0019), e2e e baselines.
 5. **Roteiro**: a fase de multiusuário e cúpulas compartilhadas entra como **13.5**, entre a 13 (Módulos extras e insights) e a 14 (Auditoria final, Tauri e documentação) — decidida pelo dono em 19/11/2026. O app pessoal termina inteiro antes de abrir servidor, e a 14 audita e empacota uma arquitetura só; **todo contrato de fase da 7 em diante diz se a área pode morar numa cúpula compartilhada**.
 
 ## Como relançar os subagentes (Orca + OpenCode)

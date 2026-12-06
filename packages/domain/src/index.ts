@@ -123,6 +123,7 @@ export type {
   LifeAreasService,
   LinksService,
   MapProxyService,
+  McpServices,
   NotificationsService,
   PeopleService,
   PersonImportService,
@@ -148,6 +149,49 @@ export type { FileContent, FileUploadInput } from './services/files.ts';
 export { dispositionFor, sanitizeFileName } from './services/file-type.ts';
 export { DEFAULT_LIFE_AREAS } from './services/life-areas.ts';
 export { pageDocumentBytes } from './services/pages-content.ts';
+
+export { callMcpTool, listMcpTools, MCP_TOOLS, McpToolError } from './mcp/tools.ts';
+export type {
+  McpTool,
+  McpToolDeps,
+  McpToolListing,
+  McpToolModule,
+  McpToolOutput,
+  McpToolScope,
+} from './mcp/tools.ts';
+export { executeMcpApproval } from './mcp/approvals-exec.ts';
+export { createMcpAccessService, MCP_PURGE_FINAL_STATUSES } from './services/mcp-access.ts';
+export type { McpAccessPage, McpAccessQuery, McpAccessService } from './services/mcp-access.ts';
+export { createMcpApprovalsService } from './services/mcp-approvals.ts';
+export type {
+  McpApprovalCreateInput,
+  McpApprovalExecution,
+  McpApprovalExecutor,
+  McpApprovalOrder,
+  McpApprovalsService,
+} from './services/mcp-approvals.ts';
+export {
+  createMcpClientsService,
+  MCP_LAST_USED_INTERVAL_MS,
+  MCP_TOKEN_PATTERN,
+  MCP_TOKEN_PREFIX,
+} from './services/mcp-clients.ts';
+export type {
+  McpAuthenticatedClient,
+  McpClientsService,
+  McpClientWithToken,
+} from './services/mcp-clients.ts';
+export {
+  createMcpGateService,
+  MCP_AI_DISABLED_MESSAGE,
+  MCP_MODULE_DISABLED_MESSAGE,
+  MCP_RATE_LIMITED_MESSAGE,
+  MCP_RPC_ERRORS,
+  MCP_VAULT_LOCKED_MESSAGE,
+  MCP_VAULT_SEALED_MESSAGE,
+  McpGateError,
+} from './services/mcp-gate.ts';
+export type { McpGateCheckOptions, McpGateService, McpGateVault } from './services/mcp-gate.ts';
 
 export { importExport, restoreBackup } from './cli.ts';
 export type { ImportExportOptions, RestoreBackupOptions, RestoreBackupResult } from './cli.ts';

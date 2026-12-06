@@ -73,6 +73,8 @@ describe('ciclo de vida', () => {
       'google.outbox_prune',
       'google.sync_poll',
       'google.token_refresh',
+      'mcp.expire_approvals',
+      'mcp.purge',
       'notes.purge_deleted',
       'reminders.fire',
       'sessions.cleanup',

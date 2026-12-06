@@ -161,6 +161,15 @@ import { createMapCache } from './map-cache.ts';
 import type { MapCache } from './map-cache.ts';
 import { createMapProxyService } from './map-proxy.ts';
 import type { MapProxyService } from './map-proxy.ts';
+import { createMcpAccessService } from './mcp-access.ts';
+import type { McpAccessService } from './mcp-access.ts';
+import { createMcpApprovalsService } from './mcp-approvals.ts';
+import type { McpApprovalsService } from './mcp-approvals.ts';
+import { createMcpClientsService } from './mcp-clients.ts';
+import type { McpClientsService } from './mcp-clients.ts';
+import { createMcpGateService } from './mcp-gate.ts';
+import type { McpGateService, McpGateVault } from './mcp-gate.ts';
+import type { McpToolDeps } from '../mcp/tools-base.ts';
 import { createTravelChecklistsService } from './travel-checklists.ts';
 import type { TravelChecklistsService } from './travel-checklists.ts';
 import { createTravelCompanionsService } from './travel-companions.ts';
@@ -183,6 +192,13 @@ import { createWeeklyReviewsService } from './weekly-reviews.ts';
 import type { WeeklyReviewsService } from './weekly-reviews.ts';
 import { createYearSummaryService } from './year-summary.ts';
 import type { YearSummaryService } from './year-summary.ts';
+
+export interface McpServices {
+  readonly clients: McpClientsService;
+  readonly access: McpAccessService;
+  readonly approvals: McpApprovalsService;
+  deps(vault: McpGateVault): McpToolDeps;
+}
 
 export interface Services {
   readonly settings: SettingsService;
@@ -251,6 +267,7 @@ export interface Services {
   readonly dreamImages: DreamImagesService;
   readonly dreamLinks: DreamLinksService;
   readonly dreamMentions: DreamMentionsService;
+  readonly mcp: McpServices;
 }
 
 export interface DreamMentionsService {
@@ -468,7 +485,25 @@ export function createServices(
     reports: financeReports,
     goals,
   });
-  return {
+  const mcpAccess = createMcpAccessService(core);
+  const mcpApprovals = createMcpApprovalsService(core);
+  let mcpGate: McpGateService | undefined;
+  const mcp: McpServices = {
+    clients: createMcpClientsService(core),
+    access: mcpAccess,
+    approvals: mcpApprovals,
+    deps(vault: McpGateVault): McpToolDeps {
+      mcpGate ??= createMcpGateService(core, { vault });
+      return {
+        core,
+        services,
+        gate: mcpGate,
+        access: mcpAccess,
+        approvals: mcpApprovals,
+      };
+    },
+  };
+  const services: Services = {
     settings: createSettingsService(core),
     activity: createActivityService(core),
     tags: createTagsService(core),
@@ -560,11 +595,15 @@ export function createServices(
     googleSync: googleMotor,
     googleConflicts: googleMotor.conflictsService,
     googleMirror: googleMotor.mirrorService,
+    mcp,
   };
+  return services;
 }
 
 export const AGENDA_REMINDER_HORIZON_JOB_KIND = 'agenda.reminder_horizon';
 export const AGENDA_PRUNE_JOB_KIND = 'agenda.prune';
+export const MCP_EXPIRE_APPROVALS_JOB_KIND = 'mcp.expire_approvals';
+export const MCP_PURGE_JOB_KIND = 'mcp.purge';
 
 export const JOB_KINDS = Object.freeze({
   backupDaily: BACKUP_JOB_KIND,
@@ -579,11 +618,15 @@ export const JOB_KINDS = Object.freeze({
   googleTokenRefresh: GOOGLE_TOKEN_REFRESH_JOB_KIND,
   googleMirrorRefresh: GOOGLE_MIRROR_REFRESH_JOB_KIND,
   googleOutboxPrune: GOOGLE_OUTBOX_PRUNE_JOB_KIND,
+  mcpExpireApprovals: MCP_EXPIRE_APPROVALS_JOB_KIND,
+  mcpPurge: MCP_PURGE_JOB_KIND,
 });
 
 const REMINDERS_INTERVAL_MS = 60_000;
 const SESSIONS_CLEANUP_INTERVAL_MS = 60 * 60_000;
 const SESSION_RETENTION_MS = 30 * 24 * 60 * 60_000;
+const MCP_EXPIRE_INTERVAL_MS = 5 * 60_000;
+const MCP_PURGE_INTERVAL_MS = 24 * 60 * 60_000;
 
 export interface DefaultJobHooks {
   readonly onSessionsEnded?: (sessionIds: readonly string[]) => void;
@@ -672,6 +715,16 @@ export function registerDefaultJobs(
     createGoogleMirrorRefreshJob(core, services.googleSync),
   );
   scheduler.register(JOB_KINDS.googleOutboxPrune, createGoogleOutboxPruneJob(core));
+
+  scheduler.register(JOB_KINDS.mcpExpireApprovals, (_job, ctx) => {
+    services.mcp.approvals.expire(ctx.now());
+    return { nextRunAt: ctx.now() + MCP_EXPIRE_INTERVAL_MS };
+  });
+
+  scheduler.register(JOB_KINDS.mcpPurge, (_job, ctx) => {
+    services.mcp.access.purge(ctx.now());
+    return { nextRunAt: ctx.now() + MCP_PURGE_INTERVAL_MS };
+  });
 }
 
 export function ensureDefaultJobs(scheduler: Scheduler, core: Core, userId: string): void {
@@ -693,6 +746,8 @@ export function ensureDefaultJobs(scheduler: Scheduler, core: Core, userId: stri
   scheduler.ensureJob(userId, JOB_KINDS.googleTokenRefresh, now);
   scheduler.ensureJob(userId, JOB_KINDS.googleMirrorRefresh, now);
   scheduler.ensureJob(userId, JOB_KINDS.googleOutboxPrune, now);
+  scheduler.ensureJob(userId, JOB_KINDS.mcpExpireApprovals, now);
+  scheduler.ensureJob(userId, JOB_KINDS.mcpPurge, now);
 }
 
 export type {
@@ -728,6 +783,11 @@ export type {
   LifeWheelService,
   LinksService,
   MapProxyService,
+  McpAccessService,
+  McpApprovalsService,
+  McpClientsService,
+  McpGateService,
+  McpGateVault,
   NoteDatabasesService,
   NoteTemplatesService,
   NotificationsService,

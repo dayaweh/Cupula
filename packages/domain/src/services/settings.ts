@@ -2,12 +2,14 @@ import path from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   DEFAULT_SETTINGS,
+  MCP_MODULES,
   normalizeHomeCards,
   reviewQuestionsSchema,
   settingsSchema,
   yearSettingsSchema,
 } from '@cupula/contracts';
 import type {
+  AiModules,
   CalendarSettings,
   ReviewQuestion,
   Settings,
@@ -126,7 +128,28 @@ export function userTimeZone(db: CupulaDatabase, userId: string): string {
   return row?.timezone ?? 'UTC';
 }
 
-export const REAUTH_REQUIRED_MESSAGE = 'Confirme a senha mestra para trocar a pasta de backup.';
+export const REAUTH_REQUIRED_MESSAGE = 'Confirme a senha mestra para esta mudança.';
+
+const SENSITIVE_AI_MODULES = ['finance', 'people', 'journal'] as const;
+
+function aiPatchNeedsPassword(
+  current: DeepReadonly<Settings>['ai'],
+  patch: SettingsPatch['ai'],
+): boolean {
+  if (patch === undefined) {
+    return false;
+  }
+  if (patch.enabled === true && !current.enabled) {
+    return true;
+  }
+  const modules = patch.modules;
+  if (modules === undefined) {
+    return false;
+  }
+  return SENSITIVE_AI_MODULES.some(
+    (module) => modules[module] === true && !current.modules[module],
+  );
+}
 
 function storedCalendar(calendar: CalendarSettings): JsonObject {
   return {
@@ -222,10 +245,20 @@ export function createSettingsService(core: Core): SettingsService {
       ai: aiPatch,
       ...simple
     } = input;
-    if (aiPatch !== undefined) {
-      throw new ValidationError('A IA conectada se configura na tela própria, com a senha mestra.');
-    }
     const next: Settings = { ...current };
+    if (aiPatch !== undefined) {
+      const modules: AiModules = { ...current.ai.modules };
+      for (const module of MCP_MODULES) {
+        const value = aiPatch.modules?.[module];
+        if (value !== undefined) {
+          modules[module] = value;
+        }
+      }
+      next.ai = {
+        enabled: aiPatch.enabled ?? current.ai.enabled,
+        modules,
+      };
+    }
     if (simple.theme !== undefined) next.theme = simple.theme;
     if (simple.density !== undefined) next.density = simple.density;
     if (simple.locale !== undefined) next.locale = simple.locale;
@@ -352,24 +385,24 @@ export function createSettingsService(core: Core): SettingsService {
     ctx: Ctx,
     input: SettingsPatch,
   ): { patch: SettingsPatch; reauthenticate: boolean } {
+    const current = cachedSettings(core, ctx.userId);
+    let patch = input;
+    let reauthenticate = aiPatchNeedsPassword(current.ai, input.ai);
     const dir = input.backup?.dir;
-    if (input.backup === undefined || dir === undefined) {
-      return { patch: input, reauthenticate: false };
-    }
-    let normalized: string | null = null;
-    if (dir !== null) {
-      normalized = validateBackupDir(dir);
-      const files = path.join(core.dataDir, FILES_DIR);
-      const relative = path.relative(files, normalized);
-      if (relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))) {
-        throw new ValidationError('A pasta de backup não pode ficar dentro da pasta dos anexos.');
+    if (input.backup !== undefined && dir !== undefined) {
+      let normalized: string | null = null;
+      if (dir !== null) {
+        normalized = validateBackupDir(dir);
+        const files = path.join(core.dataDir, FILES_DIR);
+        const relative = path.relative(files, normalized);
+        if (relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))) {
+          throw new ValidationError('A pasta de backup não pode ficar dentro da pasta dos anexos.');
+        }
       }
+      patch = { ...input, backup: { ...input.backup, dir: normalized } };
+      reauthenticate ||= normalized !== current.backup.dir;
     }
-    const current = cachedSettings(core, ctx.userId).backup.dir;
-    return {
-      patch: { ...input, backup: { ...input.backup, dir: normalized } },
-      reauthenticate: normalized !== current,
-    };
+    return { patch, reauthenticate };
   }
 
   return {
@@ -396,7 +429,7 @@ export function createSettingsService(core: Core): SettingsService {
             entityType: 'settings',
             entityId: ctx.userId,
             summary: reauthenticate
-              ? 'Pasta de backup alterada (senha mestra confirmada)'
+              ? 'Preferências alteradas (senha mestra confirmada)'
               : 'Preferências alteradas',
             snapshot: () => toJsonObject(written ?? current),
           },
