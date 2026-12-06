@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MCP_LIMITS } from '@cupula/contracts';
 import { rawHandle } from '../../../../packages/domain/src/test-helpers.ts';
 import { FIXED_NOW } from '../../../../test-support/clock.ts';
-import type { App } from '../env.ts';
+import { Hono } from 'hono';
+import type { App, AppEnv } from '../env.ts';
+import { hostAllowlist } from '../security.ts';
 import {
   API,
   call,
@@ -426,5 +428,85 @@ describe('rota POST /mcp (fase 11, 5.1 e 5.3)', () => {
       expect(response.status).toBe(404);
       expect(response.headers.get('content-type')).not.toContain('text/html');
     }
+  });
+});
+
+describe('reavaliação do PR #37: ordem, descoberta e porta 80', () => {
+  it('a descoberta OAuth também responde 404 com Host 127.0.0.1', async () => {
+    const signed = await signedIn();
+    const response = await call(signed.app, '/.well-known/oauth-protected-resource', {
+      headers: { Host: '127.0.0.1:4317' },
+    });
+    expect(response.status).toBe(404);
+    expect(response.headers.get('content-type')).not.toContain('text/html');
+  });
+
+  it('JSON malformado com token desconhecido dá 401, não -32700', async () => {
+    const signed = await setup();
+    const response = await mcpPost(signed.app, null, {
+      token: `cmcp_${'d'.repeat(43)}`,
+      body: '{',
+    });
+    expect(response.status).toBe(401);
+  });
+
+  it('JSON malformado com token válido dá -32700', async () => {
+    const signed = await setup();
+    const response = await mcpPost(signed.app, null, { token: signed.token, body: '{' });
+    expect(response.status).toBe(200);
+    expect(rpcError(await readJson(response)).code).toBe(-32700);
+  });
+
+  it('lote com tools/call e a IA desligada não executa nada', async () => {
+    const signed = await setup({ ai: false });
+    const response = await mcpPost(
+      signed.app,
+      [rpc('tools/call', { name: 'buscar', arguments: { texto: 'mercado' } })],
+      { token: signed.token },
+    );
+    const raw = await response.text();
+    expect(raw).not.toContain('"content"');
+    expect(raw).not.toContain('structuredContent');
+  });
+
+  it('/mcp/ com barra no fim segue as regras normais do app', async () => {
+    const signed = await setup();
+    const response = await signed.app.request(`http://127.0.0.1:4317${MCP}/`, {
+      method: 'POST',
+      headers: {
+        Host: '127.0.0.1:4317',
+        Authorization: `Bearer ${signed.token}`,
+        'Content-Type': 'application/json',
+        Accept: ACCEPT,
+      },
+      body: JSON.stringify(rpc('tools/list', {})),
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it('ligar módulos comuns ou repetir a IA ligada não pede senha', async () => {
+    const signed = await setup();
+    for (const json of [
+      { ai: { modules: { travel: true, notes: true } } },
+      { ai: { enabled: true } },
+    ]) {
+      const response = await call(signed.app, `${API}/settings`, {
+        method: 'PATCH',
+        cookie: signed.cookie,
+        json,
+      });
+      expect(response.status).toBe(200);
+    }
+  });
+
+  it('na porta 80 o Host 127.0.0.1 sem porta é aceito em /mcp', async () => {
+    const app = new Hono<AppEnv>();
+    app.use('*', hostAllowlist(80));
+    app.post(MCP, (c) => c.text('ok'));
+    const response = await app.request('http://127.0.0.1/mcp', {
+      method: 'POST',
+      headers: { Host: '127.0.0.1' },
+    });
+    expect(response.status).toBe(200);
   });
 });

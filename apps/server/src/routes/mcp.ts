@@ -161,6 +161,18 @@ export function registerMcpRoutes(app: App, { vault, now, version, logger }: Rou
 
     const raw = await c.req.text();
     const body = parseBody(raw);
+
+    if (vault.state !== 'open') {
+      return rpcError(body ?? null, MCP_RPC_ERRORS.VAULT_SEALED, MCP_VAULT_SEALED_MESSAGE);
+    }
+
+    const authenticated = vault.services.mcp.clients.authenticate(token, at);
+    if (authenticated === null) {
+      if (recordFailure(at)) {
+        return rateLimited();
+      }
+      return rejectAuth(log, 'unknown');
+    }
     if (body === undefined) {
       return Response.json(
         {
@@ -171,19 +183,6 @@ export function registerMcpRoutes(app: App, { vault, now, version, logger }: Rou
         { status: 200, headers: noStore() },
       );
     }
-
-    if (vault.state !== 'open') {
-      return rpcError(body, MCP_RPC_ERRORS.VAULT_SEALED, MCP_VAULT_SEALED_MESSAGE);
-    }
-
-    const authenticated = vault.services.mcp.clients.authenticate(token, at);
-    if (authenticated === null) {
-      if (recordFailure(at)) {
-        return rateLimited();
-      }
-      return rejectAuth(log, 'unknown');
-    }
-    vault.services.mcp.clients.touch(authenticated.client.id, at);
 
     if (!vault.hasUsableSession(authenticated.userId, at)) {
       return rpcError(body, MCP_RPC_ERRORS.VAULT_LOCKED, MCP_VAULT_LOCKED_MESSAGE);

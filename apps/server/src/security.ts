@@ -193,14 +193,16 @@ export function isGoogleCallbackRequest(c: Context<AppEnv>, port: number): boole
   );
 }
 
+const OAUTH_DISCOVERY_PREFIX = '/.well-known/oauth-';
+
 export function hostAllowlist(port: number): Middleware {
   const canonical = canonicalHost(port);
   const legacy = legacyHosts(port);
   const origin = canonicalOrigin(port);
-  const mcpHosts = new Set([canonical, `${LOOPBACK_HOST}:${port}`]);
+  const mcpHosts = new Set([canonical, ...loopbackHosts(port)]);
   return async (c, next) => {
     const host = c.req.header('host')?.toLowerCase();
-    if (c.req.path === MCP_PATH) {
+    if (c.req.path === MCP_PATH || c.req.path.startsWith(OAUTH_DISCOVERY_PREFIX)) {
       if (host !== undefined && mcpHosts.has(host)) {
         await next();
         return;

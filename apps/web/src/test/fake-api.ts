@@ -10572,7 +10572,7 @@ export class FakeApi {
       }
       if (backup.dir !== undefined && backup.dir !== this.settings.backup.dir) {
         if (!isRecord(body) || body.password === undefined) {
-          return fail(403, 'forbidden', 'Confirme a senha mestra para trocar a pasta de backup.');
+          return fail(403, 'forbidden', 'Confirme a senha mestra para esta mudança.');
         }
         const denied = this.#password(body);
         if (denied) return denied;
