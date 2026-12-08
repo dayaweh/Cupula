@@ -360,6 +360,17 @@ describe('rotas /ai/* (fase 11, 5.2)', () => {
     expect(
       (await call(signed.app, `${API}/tasks/${taskId}`, { cookie: signed.cookie })).status,
     ).toBe(404);
+    const handle = await rawHandle(signed.dataDir);
+    try {
+      const counted = handle.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS total FROM activity_log WHERE entity_id = ? AND action = 'delete'",
+        )
+        .get(taskId) as { total: number };
+      expect(counted.total).toBe(1);
+    } finally {
+      handle.close();
+    }
 
     const queried = await mcpRpc(signed, client.token ?? '', 'tools/call', {
       name: 'consultar_pedido',

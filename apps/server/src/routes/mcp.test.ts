@@ -399,6 +399,42 @@ describe('rota POST /mcp (fase 11, 5.1 e 5.3)', () => {
     expect(legacy.status).toBe(308);
   });
 
+  it('um POST em /api/v1 com o Host, o Origin e o corpo que /mcp aceita segue as regras de /api', async () => {
+    const signed = await signedIn();
+    const body = JSON.stringify({ name: 'Claude Code', password: PASSWORD, scope: 'read' });
+    const withoutCsrf = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body,
+      headers: { 'Content-Type': 'application/json', 'X-Cupula-Request': null },
+    });
+    expect(withoutCsrf.status).toBe(403);
+
+    const loopbackHost = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body,
+      headers: { 'Content-Type': 'application/json', Host: '127.0.0.1:4317' },
+    });
+    expect(loopbackHost.status).toBe(403);
+
+    const aboveMcpLimit = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body: 'x'.repeat(MCP_LIMITS.maxBodyBytes + 1),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(aboveMcpLimit.status).not.toBe(413);
+
+    const aboveApiLimit = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body: 'x'.repeat(1024 * 1024 + 1),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(aboveApiLimit.status).toBe(413);
+  });
+
   it('o token nunca aparece no log', async () => {
     const signed = await setup();
     await mcpPost(signed.app, rpc('tools/list', {}), { token: `cmcp_${'c'.repeat(43)}` });

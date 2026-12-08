@@ -65,6 +65,7 @@ export interface McpGateCheckOptions {
 export interface McpGateService {
   check(userId: string, client: McpClient, options: McpGateCheckOptions): void;
   assertPageAllowed(userId: string, pageId: string): void;
+  trackedClients(): number;
 }
 
 export function createMcpGateService(core: Core, options: McpGateOptions): McpGateService {
@@ -74,7 +75,16 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
     return cachedSettings(core, userId).ai;
   }
 
+  function forgetIdleClients(now: number): void {
+    for (const [clientId, times] of calls) {
+      if (!times.some((at) => now - at < 60_000)) {
+        calls.delete(clientId);
+      }
+    }
+  }
+
   function enforceRate(clientId: string, now: number): void {
+    forgetIdleClients(now);
     const current = (calls.get(clientId) ?? []).filter((at) => now - at < 60_000);
     if (current.length >= MCP_LIMITS.callsPerMinute) {
       calls.set(clientId, current);
@@ -104,6 +114,10 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
         moduleDisabled();
       }
       enforceRate(client.id, checkOptions.now);
+    },
+
+    trackedClients() {
+      return calls.size;
     },
 
     assertPageAllowed(userId, pageId) {

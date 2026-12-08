@@ -147,6 +147,20 @@ describe('mcp-gate (2.3, 2.8 e 5.3)', () => {
     }).not.toThrow();
   });
 
+  it('um cliente que parou de chamar por mais de 60 s sai do mapa de limite', () => {
+    enableAi({ notes: true });
+    const service = gate('open', true);
+    const now = fixture.env.clock.now();
+    const other = createMcpClientsService(fixture.core).create(fixture.ctx, {
+      name: 'Outro',
+      scope: 'read',
+    }).client;
+    service.check(fixture.ctx.userId, client(), { module: 'notes', now });
+    expect(service.trackedClients()).toBe(1);
+    service.check(fixture.ctx.userId, other, { module: 'notes', now: now + 60_000 });
+    expect(service.trackedClients()).toBe(1);
+  });
+
   it('a página de diário ou revisão fecha com o módulo journal desligado', () => {
     enableAi({ journal: false });
     const service = gate('open', true);
