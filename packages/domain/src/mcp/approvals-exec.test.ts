@@ -183,7 +183,7 @@ describe('pedidos de aprovação: revalidação (2.6)', () => {
 
     const failed = approve(h, pedido.id);
     expect(failed.status).toBe('failed');
-    expect(reasonOf(failed).length).toBeGreaterThan(0);
+    expect(reasonOf(failed)).toBe('Ação não permitida.');
     expect(h.services.tasks.get(otherCtx, task.id).id).toBe(task.id);
   });
 

@@ -46,6 +46,16 @@ const fakeWriteTool: McpTool = {
 };
 
 describe('listMcpTools (2.8)', () => {
+  it('tools/list conta no limite por minuto e responde -32005 depois de 120 chamadas', () => {
+    for (let index = 0; index < MCP_LIMITS.callsPerMinute; index += 1) {
+      listMcpTools(harness.deps, harness.ctx.userId, harness.client);
+    }
+    expectRpc(
+      () => listMcpTools(harness.deps, harness.ctx.userId, harness.client),
+      MCP_RPC_ERRORS.RATE_LIMITED,
+    );
+  });
+
   it('devolve lista vazia com a IA desligada', async () => {
     await reset({ enabled: false });
     expect(listMcpTools(harness.deps, harness.ctx.userId, harness.client)).toEqual([]);

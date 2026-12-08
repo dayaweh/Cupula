@@ -418,13 +418,35 @@ describe('rota POST /mcp (fase 11, 5.1 e 5.3)', () => {
     });
     expect(loopbackHost.status).toBe(403);
 
+    const semOrigin = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body,
+      headers: { 'Content-Type': 'application/json', Origin: null, 'X-Cupula-Request': '1' },
+    });
+    expect(semOrigin.status).toBe(403);
+
+    const crossSite = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body,
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
+    });
+    expect(crossSite.status).toBe(403);
+
+    const preflight = await call(signed.app, `${API}/ai/clients`, {
+      method: 'OPTIONS',
+      cookie: signed.cookie,
+    });
+    expect(preflight.status).toBe(403);
+
     const aboveMcpLimit = await call(signed.app, `${API}/ai/clients`, {
       method: 'POST',
       cookie: signed.cookie,
       body: 'x'.repeat(MCP_LIMITS.maxBodyBytes + 1),
       headers: { 'Content-Type': 'application/json' },
     });
-    expect(aboveMcpLimit.status).not.toBe(413);
+    expect(aboveMcpLimit.status).toBe(400);
 
     const aboveApiLimit = await call(signed.app, `${API}/ai/clients`, {
       method: 'POST',

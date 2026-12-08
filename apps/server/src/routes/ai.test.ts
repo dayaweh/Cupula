@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '@cupula/contracts';
-import { mcpApprovals, mcpClients, newId, users } from '@cupula/db';
+import { calendars, mcpApprovals, mcpClients, newId, users } from '@cupula/db';
 import { rawHandle } from '../../../../packages/domain/src/test-helpers.ts';
 import type { DatabaseHandle } from '@cupula/db';
 import { FIXED_NOW } from '../../../../test-support/clock.ts';
@@ -320,24 +320,44 @@ describe('rotas /ai/* (fase 11, 5.2)', () => {
     }
   });
 
-  it('pedido criado pela rota /mcp, aprovado em clique duplo, apaga a tarefa uma vez', async () => {
+  it('pedido de criar evento num Google, aprovado em clique duplo, cria um evento só', async () => {
     const signed = await signedIn();
     await enableAi(signed);
     const client = await createdClient(signed.app, signed.cookie, 'write');
-
-    const taskResponse = await call(signed.app, `${API}/tasks`, {
-      cookie: signed.cookie,
-      json: { title: 'Pagar IPTU' },
-    });
-    expect(taskResponse.status).toBe(201);
-    const taskId = text((await readJson(taskResponse)).id);
+    const calendarId = newId();
+    const setup = await rawHandle(signed.dataDir);
+    try {
+      const owner = setup.sqlite.prepare('SELECT id FROM users').get() as { id: string };
+      setup.db
+        .insert(calendars)
+        .values({
+          id: calendarId,
+          userId: owner.id,
+          createdAt: FIXED_NOW,
+          updatedAt: FIXED_NOW,
+          name: 'Trabalho',
+          palette: 'blue',
+          position: 5,
+          isVisible: true,
+          isDefault: false,
+          origin: 'google',
+          googleCalendarId: 'google-trabalho',
+        })
+        .run();
+    } finally {
+      setup.close();
+    }
 
     const created = await mcpRpc(signed, client.token ?? '', 'tools/call', {
-      name: 'apagar_tarefa',
-      arguments: { id: taskId },
+      name: 'criar_evento',
+      arguments: {
+        titulo: 'Reunião de clique duplo',
+        calendarioId: calendarId,
+        inicio: FIXED_NOW + 3_600_000,
+        fim: FIXED_NOW + 7_200_000,
+      },
     });
-    const data = resultData(created);
-    const pedido = data['pedido'] as Record<string, unknown>;
+    const pedido = resultData(created)['pedido'] as Record<string, unknown>;
     expect(pedido['status']).toBe('pending');
     const approvalId = text(pedido['id']);
 
@@ -357,16 +377,12 @@ describe('rotas /ai/* (fase 11, 5.2)', () => {
     expect(second.status).toBe(200);
     expect((await readJson(first)).status).toBe('executed');
     expect((await readJson(second)).status).toBe('executed');
-    expect(
-      (await call(signed.app, `${API}/tasks/${taskId}`, { cookie: signed.cookie })).status,
-    ).toBe(404);
+
     const handle = await rawHandle(signed.dataDir);
     try {
       const counted = handle.sqlite
-        .prepare(
-          "SELECT COUNT(*) AS total FROM activity_log WHERE entity_id = ? AND action = 'delete'",
-        )
-        .get(taskId) as { total: number };
+        .prepare('SELECT COUNT(*) AS total FROM events WHERE title = ?')
+        .get('Reunião de clique duplo') as { total: number };
       expect(counted.total).toBe(1);
     } finally {
       handle.close();
@@ -383,7 +399,7 @@ describe('rotas /ai/* (fase 11, 5.2)', () => {
     });
     expect(activity.status).toBe(200);
     const [item] = await readItems(activity);
-    expect(item).toMatchObject({ kind: 'approval', tool: 'apagar_tarefa' });
+    expect(item).toMatchObject({ kind: 'approval', tool: 'criar_evento' });
   });
 
   it('pedido vencido antes da tarefa dá expired e não apaga nada', async () => {

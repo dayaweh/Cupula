@@ -205,9 +205,16 @@ export function registerMcpRoutes(app: App, { vault, now, version, logger }: Rou
       },
     );
     const server = mcpServer.server;
-    server.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: listMcpTools(deps, authenticated.userId, authenticated.client),
-    }));
+    server.setRequestHandler(ListToolsRequestSchema, () => {
+      try {
+        return { tools: listMcpTools(deps, authenticated.userId, authenticated.client) };
+      } catch (error) {
+        if (error instanceof McpGateError) {
+          throw new McpError(error.rpcCode, error.message);
+        }
+        throw error;
+      }
+    });
     server.setRequestHandler(CallToolRequestSchema, (request) => {
       try {
         const data = callMcpTool(

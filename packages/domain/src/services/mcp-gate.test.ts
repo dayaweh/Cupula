@@ -147,6 +147,26 @@ describe('mcp-gate (2.3, 2.8 e 5.3)', () => {
     }).not.toThrow();
   });
 
+  it('a limpeza de outro cliente não libera antes dos 60 s quem chegou ao limite', () => {
+    enableAi({ notes: true });
+    const service = gate('open', true);
+    const now = fixture.env.clock.now();
+    const other = createMcpClientsService(fixture.core).create(fixture.ctx, {
+      name: 'Outro',
+      scope: 'read',
+    }).client;
+    for (let index = 0; index < MCP_LIMITS.callsPerMinute; index += 1) {
+      service.check(fixture.ctx.userId, client(), { module: 'notes', now });
+    }
+    service.check(fixture.ctx.userId, other, { module: 'notes', now: now + 30_000 });
+    expectCode(() => {
+      service.check(fixture.ctx.userId, client(), { module: 'notes', now: now + 59_999 });
+    }, -32005);
+    expect(() => {
+      service.check(fixture.ctx.userId, client(), { module: 'notes', now: now + 60_000 });
+    }).not.toThrow();
+  });
+
   it('um cliente que parou de chamar por mais de 60 s sai do mapa de limite', () => {
     enableAi({ notes: true });
     const service = gate('open', true);

@@ -1,7 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import { MCP_LIMITS } from '@cupula/contracts';
+import { MAX_PAGE_DEPTH, MCP_LIMITS } from '@cupula/contracts';
 import type { AiSettings, ErrorCode, McpClient, McpModule, ServerState } from '@cupula/contracts';
-import { dreams, people, travelTrips } from '@cupula/db';
+import { dreams, pages, people, travelTrips } from '@cupula/db';
+import type { CupulaDatabase } from '@cupula/db';
 import type { Core } from '../core.ts';
 import { DomainError } from '../errors.ts';
 import { cachedSettings } from './settings.ts';
@@ -37,6 +38,8 @@ export const MCP_MODULE_DISABLED_MESSAGE = 'Este módulo está desligado nas Con
 export const MCP_RATE_LIMITED_MESSAGE =
   'Muitas chamadas em um minuto. Aguarde antes de tentar de novo.';
 
+export const RATE_WINDOW_MS = 60_000;
+
 export class McpGateError extends DomainError {
   readonly rpcCode: McpGateRpcCode;
   readonly code: ErrorCode;
@@ -64,8 +67,30 @@ export interface McpGateCheckOptions {
 
 export interface McpGateService {
   check(userId: string, client: McpClient, options: McpGateCheckOptions): void;
+  checkRate(clientId: string, now: number): void;
   assertPageAllowed(userId: string, pageId: string): void;
   trackedClients(): number;
+}
+
+function pageAndAncestors(db: CupulaDatabase, userId: string, pageId: string): string[] {
+  const chain = [pageId];
+  const seen = new Set<string>(chain);
+  let current = pageId;
+  for (let depth = 0; depth < MAX_PAGE_DEPTH; depth += 1) {
+    const row = db
+      .select({ parentId: pages.parentId })
+      .from(pages)
+      .where(and(eq(pages.userId, userId), eq(pages.id, current)))
+      .get();
+    const parentId = row?.parentId ?? null;
+    if (parentId === null || seen.has(parentId)) {
+      break;
+    }
+    seen.add(parentId);
+    chain.push(parentId);
+    current = parentId;
+  }
+  return chain;
 }
 
 export function createMcpGateService(core: Core, options: McpGateOptions): McpGateService {
@@ -77,7 +102,7 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
 
   function forgetIdleClients(now: number): void {
     for (const [clientId, times] of calls) {
-      if (!times.some((at) => now - at < 60_000)) {
+      if (!times.some((at) => now - at < RATE_WINDOW_MS)) {
         calls.delete(clientId);
       }
     }
@@ -85,7 +110,7 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
 
   function enforceRate(clientId: string, now: number): void {
     forgetIdleClients(now);
-    const current = (calls.get(clientId) ?? []).filter((at) => now - at < 60_000);
+    const current = (calls.get(clientId) ?? []).filter((at) => now - at < RATE_WINDOW_MS);
     if (current.length >= MCP_LIMITS.callsPerMinute) {
       calls.set(clientId, current);
       throw new McpGateError(MCP_RPC_ERRORS.RATE_LIMITED, MCP_RATE_LIMITED_MESSAGE);
@@ -96,6 +121,40 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
 
   function moduleDisabled(): never {
     throw new McpGateError(MCP_RPC_ERRORS.MODULE_DISABLED, MCP_MODULE_DISABLED_MESSAGE);
+  }
+
+  function assertOwnPageAllowed(
+    ai: DeepReadonly<AiSettings>,
+    userId: string,
+    pageId: string,
+  ): void {
+    if (specialPageKindOf(core.db, userId, pageId) !== null && !ai.modules.journal) {
+      moduleDisabled();
+    }
+    const person = core.db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.pageId, pageId), isNull(people.deletedAt)))
+      .get();
+    if (person !== undefined && !ai.modules.people) {
+      moduleDisabled();
+    }
+    const trip = core.db
+      .select({ id: travelTrips.id })
+      .from(travelTrips)
+      .where(and(eq(travelTrips.pageId, pageId), isNull(travelTrips.deletedAt)))
+      .get();
+    if (trip !== undefined && !ai.modules.travel) {
+      moduleDisabled();
+    }
+    const dream = core.db
+      .select({ id: dreams.id })
+      .from(dreams)
+      .where(and(eq(dreams.pageId, pageId), isNull(dreams.deletedAt)))
+      .get();
+    if (dream !== undefined && !ai.modules.dreams) {
+      moduleDisabled();
+    }
   }
 
   return {
@@ -116,38 +175,18 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
       enforceRate(client.id, checkOptions.now);
     },
 
+    checkRate(clientId, now) {
+      enforceRate(clientId, now);
+    },
+
     trackedClients() {
       return calls.size;
     },
 
     assertPageAllowed(userId, pageId) {
       const ai = readAi(userId);
-      if (specialPageKindOf(core.db, userId, pageId) !== null && !ai.modules.journal) {
-        moduleDisabled();
-      }
-      const person = core.db
-        .select({ id: people.id })
-        .from(people)
-        .where(and(eq(people.pageId, pageId), isNull(people.deletedAt)))
-        .get();
-      if (person !== undefined && !ai.modules.people) {
-        moduleDisabled();
-      }
-      const trip = core.db
-        .select({ id: travelTrips.id })
-        .from(travelTrips)
-        .where(and(eq(travelTrips.pageId, pageId), isNull(travelTrips.deletedAt)))
-        .get();
-      if (trip !== undefined && !ai.modules.travel) {
-        moduleDisabled();
-      }
-      const dream = core.db
-        .select({ id: dreams.id })
-        .from(dreams)
-        .where(and(eq(dreams.pageId, pageId), isNull(dreams.deletedAt)))
-        .get();
-      if (dream !== undefined && !ai.modules.dreams) {
-        moduleDisabled();
+      for (const id of pageAndAncestors(core.db, userId, pageId)) {
+        assertOwnPageAllowed(ai, userId, id);
       }
     },
   };
