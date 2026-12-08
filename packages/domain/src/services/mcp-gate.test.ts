@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { DEFAULT_SETTINGS, MCP_LIMITS } from '@cupula/contracts';
 import type { McpModule } from '@cupula/contracts';
 import type { ServerState } from '@cupula/contracts';
@@ -295,6 +296,17 @@ describe('mcp-gate (2.3, 2.8 e 5.3)', () => {
     expect(() => {
       service.assertPageAllowed(fixture.ctx.userId, loosePage);
     }).not.toThrow();
+  });
+
+  it('um pai órfão não deixa a página passar: recusa com -32004 mesmo com os módulos ligados', () => {
+    enableAi();
+    const service = gate('open', true);
+    const child = createPage('Filha de pai perdido');
+    fixture.handle.sqlite.pragma('foreign_keys = OFF');
+    fixture.handle.db.update(pages).set({ parentId: newId() }).where(eq(pages.id, child)).run();
+    expectCode(() => {
+      service.assertPageAllowed(fixture.ctx.userId, child);
+    }, -32004);
   });
 
   it('a nota da viagem de outro membro da cúpula fecha com Viagens desligado', () => {

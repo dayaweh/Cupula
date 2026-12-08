@@ -289,6 +289,7 @@ function liveSubpageCount(deps: McpToolDeps, id: string): number {
 
 function noteState(deps: McpToolDeps, ctx: Ctx, id: string): ItemState {
   deps.gate.assertPageAllowed(ctx.userId, id);
+  deps.gate.assertSubtreeAllowed(ctx.userId, id);
   const page = deps.services.pages.get(ctx, id);
   return {
     updatedAt: Math.max(page.updatedAt, page.contentUpdatedAt ?? 0),

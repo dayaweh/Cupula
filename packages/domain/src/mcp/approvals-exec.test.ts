@@ -12,6 +12,7 @@ import {
 } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
 import type { McpApproval } from '@cupula/contracts';
+import { formatDay } from '../calendar-time.ts';
 import { userCtx } from '../ctx.ts';
 import { MCP_RPC_ERRORS } from '../services/mcp-gate.ts';
 import { assertNoForbiddenFields, openToolsHarness } from '../test-support/mcp-tools-harness.ts';
@@ -529,6 +530,44 @@ describe('revisão do PR #36: conteúdo, subpáginas e calendário (I1, I2, I3)'
       .all()
       .find((row) => row.title === 'Time');
     expect(created?.calendarId).toBe(first);
+  });
+});
+
+describe('subárvore protegida na aprovação de apagar_nota (S4)', () => {
+  it('nota com pessoa dentro: Pessoas desligado depois do pedido dá failed e nada vai para a lixeira', async () => {
+    harness?.fixture.close();
+    harness = await openToolsHarness({ scope: 'write', modules: { people: true } });
+    const h = harness;
+    const ctx = h.fixture.ctx;
+    const parent = h.services.pages.create(ctx, { title: 'Casa' });
+    const child = h.services.pages.create(ctx, { title: 'Ficha', parentId: parent.id });
+    h.services.people.create(ctx, { name: 'Marina', pageId: child.id });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: parent.id }));
+    h.services.settings.patch(ctx, { ai: { modules: { people: false } } });
+    const failed = approve(h, pedido.id);
+    expect(failed.status).toBe('failed');
+    expect(reasonOf(failed)).toContain('módulo');
+    expect(h.services.pages.get(ctx, parent.id).id).toBe(parent.id);
+    expect(h.services.pages.get(ctx, child.id).id).toBe(child.id);
+  });
+
+  it('filha de diário pedida com Diário ligado e aprovada depois de desligar dá failed', async () => {
+    harness?.fixture.close();
+    harness = await openToolsHarness({ scope: 'write', modules: { journal: true } });
+    const h = harness;
+    const ctx = h.fixture.ctx;
+    const day = formatDay(h.fixture.env.clock.now(), TIME_ZONE);
+    const journal = h.services.journal.open(ctx, day);
+    const child = h.services.pages.create(ctx, {
+      title: 'Filha do diário',
+      parentId: journal.pageId,
+    });
+    const pedido = pedidoOf(h.call('apagar_nota', { id: child.id }));
+    h.services.settings.patch(ctx, { ai: { modules: { journal: false } } });
+    const failed = approve(h, pedido.id);
+    expect(failed.status).toBe('failed');
+    expect(reasonOf(failed)).toContain('módulo');
+    expect(h.services.pages.get(ctx, child.id).id).toBe(child.id);
   });
 });
 

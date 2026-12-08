@@ -26,6 +26,7 @@ import type { App, RouteDeps } from '../env.ts';
 
 const AUTH_WINDOW_MS = 60_000;
 const AUTH_BLOCK_MS = 60_000;
+const AUTH_SUCCESS_WINDOW_MS = 10 * 60_000;
 const ANONYMOUS_AUTH_KEY = 'anonimo';
 
 interface AuthRecord {
@@ -126,13 +127,31 @@ export function registerMcpRoutes(app: App, { vault, now, version, logger }: Rou
   const authRecords = new Map<string, AuthRecord>();
   let totalFailures: number[] = [];
   let totalBlockedUntil = 0;
+  const authSuccesses = new Map<string, number>();
 
   function inWindow(times: readonly number[], at: number): number[] {
     return times.filter((time) => at - time < AUTH_WINDOW_MS);
   }
 
+  function authenticatedRecently(key: string, at: number): boolean {
+    const last = authSuccesses.get(key);
+    return last !== undefined && at - last < AUTH_SUCCESS_WINDOW_MS;
+  }
+
+  function rememberSuccess(key: string, at: number): void {
+    for (const [successKey, last] of authSuccesses) {
+      if (at - last >= AUTH_SUCCESS_WINDOW_MS) {
+        authSuccesses.delete(successKey);
+      }
+    }
+    authSuccesses.set(key, at);
+  }
+
   function isBlocked(key: string, at: number): boolean {
-    return at < totalBlockedUntil || at < (authRecords.get(key)?.blockedUntil ?? 0);
+    if (at < (authRecords.get(key)?.blockedUntil ?? 0)) {
+      return true;
+    }
+    return at < totalBlockedUntil && !authenticatedRecently(key, at);
   }
 
   function recordFailure(key: string, at: number): boolean {
@@ -195,6 +214,7 @@ export function registerMcpRoutes(app: App, { vault, now, version, logger }: Rou
     if (authenticated === null) {
       return reject('unknown');
     }
+    rememberSuccess(key, at);
     if (body === undefined) {
       return Response.json(
         {

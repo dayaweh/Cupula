@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { MAX_PAGE_DEPTH, MCP_LIMITS } from '@cupula/contracts';
 import type { AiSettings, ErrorCode, McpClient, McpModule, ServerState } from '@cupula/contracts';
 import { dreams, pages, people, travelTrips } from '@cupula/db';
@@ -69,10 +69,11 @@ export interface McpGateService {
   check(userId: string, client: McpClient, options: McpGateCheckOptions): void;
   checkRate(clientId: string, now: number): void;
   assertPageAllowed(userId: string, pageId: string): void;
+  assertSubtreeAllowed(userId: string, pageId: string): void;
   trackedClients(): number;
 }
 
-function pageAndAncestors(db: CupulaDatabase, userId: string, pageId: string): string[] {
+function pageAndAncestors(db: CupulaDatabase, pageId: string): string[] {
   const chain = [pageId];
   const seen = new Set<string>(chain);
   let current = pageId;
@@ -80,17 +81,46 @@ function pageAndAncestors(db: CupulaDatabase, userId: string, pageId: string): s
     const row = db
       .select({ parentId: pages.parentId })
       .from(pages)
-      .where(and(eq(pages.userId, userId), eq(pages.id, current)))
+      .where(eq(pages.id, current))
       .get();
     const parentId = row?.parentId ?? null;
     if (parentId === null || seen.has(parentId)) {
       break;
+    }
+    const parent = db.select({ id: pages.id }).from(pages).where(eq(pages.id, parentId)).get();
+    if (parent === undefined) {
+      throw new McpGateError(MCP_RPC_ERRORS.MODULE_DISABLED, MCP_MODULE_DISABLED_MESSAGE);
     }
     seen.add(parentId);
     chain.push(parentId);
     current = parentId;
   }
   return chain;
+}
+
+function liveDescendantIds(db: CupulaDatabase, pageId: string): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>([pageId]);
+  let level = [pageId];
+  while (level.length > 0) {
+    const children = db
+      .select({ id: pages.id, deletedAt: pages.deletedAt })
+      .from(pages)
+      .where(inArray(pages.parentId, level))
+      .all();
+    level = [];
+    for (const child of children) {
+      if (seen.has(child.id)) {
+        continue;
+      }
+      seen.add(child.id);
+      level.push(child.id);
+      if (child.deletedAt === null) {
+        ids.push(child.id);
+      }
+    }
+  }
+  return ids;
 }
 
 export function createMcpGateService(core: Core, options: McpGateOptions): McpGateService {
@@ -185,7 +215,14 @@ export function createMcpGateService(core: Core, options: McpGateOptions): McpGa
 
     assertPageAllowed(userId, pageId) {
       const ai = readAi(userId);
-      for (const id of pageAndAncestors(core.db, userId, pageId)) {
+      for (const id of pageAndAncestors(core.db, pageId)) {
+        assertOwnPageAllowed(ai, userId, id);
+      }
+    },
+
+    assertSubtreeAllowed(userId, pageId) {
+      const ai = readAi(userId);
+      for (const id of liveDescendantIds(core.db, pageId)) {
         assertOwnPageAllowed(ai, userId, id);
       }
     },
