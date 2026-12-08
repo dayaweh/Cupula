@@ -243,24 +243,148 @@ describe('rota POST /mcp (fase 11, 5.1 e 5.3)', () => {
     expect(inQuery.status).toBe(401);
   });
 
-  it('21 falhas de autenticação num minuto dão 429, inclusive para token válido', async () => {
+  it('21 falhas com um token desconhecido bloqueiam só esse token; o token válido segue passando', async () => {
+    const signed = await setup();
+    const unknown = `cmcp_${'b'.repeat(43)}`;
+    for (let attempt = 1; attempt <= 20; attempt += 1) {
+      const response = await mcpPost(signed.app, rpc('tools/list', {}), { token: unknown });
+      expect(response.status).toBe(401);
+    }
+    const blocked = await mcpPost(signed.app, rpc('tools/list', {}), { token: unknown });
+    expect(blocked.status).toBe(429);
+    const valid = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
+    expect(valid.status).toBe(200);
+  });
+
+  it('60 s depois do bloqueio, o token desconhecido volta a receber 401 e não 429', async () => {
+    const signed = await setup();
+    const unknown = `cmcp_${'b'.repeat(43)}`;
+    for (let attempt = 1; attempt <= 20; attempt += 1) {
+      await mcpPost(signed.app, rpc('tools/list', {}), { token: unknown });
+    }
+    const blocked = await mcpPost(signed.app, rpc('tools/list', {}), { token: unknown });
+    expect(blocked.status).toBe(429);
+
+    vi.setSystemTime(FIXED_NOW + 61_000);
+    const after = await mcpPost(signed.app, rpc('tools/list', {}), { token: unknown });
+    expect(after.status).toBe(401);
+  });
+
+  it('21 requisições sem token bloqueiam a chave anônima, também com token na query; o token válido passa', async () => {
     const signed = await setup();
     for (let attempt = 1; attempt <= 20; attempt += 1) {
+      const response = await mcpPost(signed.app, rpc('tools/list', {}));
+      expect(response.status).toBe(401);
+    }
+    const blocked = await mcpPost(signed.app, rpc('tools/list', {}));
+    expect(blocked.status).toBe(429);
+
+    const inQuery = await signed.app.request(`http://${HOST}${MCP}?token=${signed.token}`, {
+      method: 'POST',
+      headers: { Host: HOST, 'Content-Type': 'application/json', Accept: ACCEPT },
+      body: JSON.stringify(rpc('tools/list', {})),
+    });
+    expect(inQuery.status).toBe(429);
+
+    const valid = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
+    expect(valid.status).toBe(200);
+  });
+
+  it('201 falhas em tokens diferentes, cada um abaixo de 20, bloqueiam tudo por 60 s, inclusive o válido', async () => {
+    const signed = await setup();
+    for (let attempt = 1; attempt <= 200; attempt += 1) {
       const response = await mcpPost(signed.app, rpc('tools/list', {}), {
-        token: `cmcp_${'b'.repeat(43)}`,
+        token: `cmcp_${String(attempt).padStart(43, '0')}`,
       });
       expect(response.status).toBe(401);
     }
-    const blocked = await mcpPost(signed.app, rpc('tools/list', {}), {
-      token: `cmcp_${'b'.repeat(43)}`,
+    const ceiling = await mcpPost(signed.app, rpc('tools/list', {}), {
+      token: `cmcp_${String(201).padStart(43, '0')}`,
     });
-    expect(blocked.status).toBe(429);
+    expect(ceiling.status).toBe(429);
     const valid = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
     expect(valid.status).toBe(429);
 
     vi.setSystemTime(FIXED_NOW + 61_000);
     const after = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
     expect(after.status).toBe(200);
+  });
+
+  it('o dono que já autenticou segue passando durante o bloqueio geral', async () => {
+    const signed = await setup();
+    const first = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
+    expect(first.status).toBe(200);
+    for (let attempt = 1; attempt <= 200; attempt += 1) {
+      const response = await mcpPost(signed.app, rpc('tools/list', {}), {
+        token: `cmcp_${String(attempt).padStart(43, '0')}`,
+      });
+      expect(response.status).toBe(401);
+    }
+    const ceiling = await mcpPost(signed.app, rpc('tools/list', {}), {
+      token: `cmcp_${String(201).padStart(43, '0')}`,
+    });
+    expect(ceiling.status).toBe(429);
+    const owner = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
+    expect(owner.status).toBe(200);
+  });
+
+  it('um token válido que não autenticou antes do bloqueio geral recebe 429', async () => {
+    const signed = await setup();
+    for (let attempt = 1; attempt <= 201; attempt += 1) {
+      await mcpPost(signed.app, rpc('tools/list', {}), {
+        token: `cmcp_${String(attempt).padStart(43, '0')}`,
+      });
+    }
+    const stranger = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
+    expect(stranger.status).toBe(429);
+  });
+
+  it('o dono que não autentica há mais de 10 minutos recebe 429 no bloqueio geral novo', async () => {
+    const signed = await setup();
+    const first = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
+    expect(first.status).toBe(200);
+    vi.setSystemTime(FIXED_NOW + 10 * 60_000 + 1_000);
+    for (let attempt = 1; attempt <= 201; attempt += 1) {
+      await mcpPost(signed.app, rpc('tools/list', {}), {
+        token: `cmcp_${String(attempt).padStart(43, '0')}`,
+      });
+    }
+    const stale = await mcpPost(signed.app, rpc('tools/list', {}), { token: signed.token });
+    expect(stale.status).toBe(429);
+  });
+
+  it('as recusas durante o bloqueio geral não contam como falha quando ele acaba', async () => {
+    const signed = await setup();
+    for (let attempt = 1; attempt <= 201; attempt += 1) {
+      await mcpPost(signed.app, rpc('tools/list', {}), {
+        token: `cmcp_${String(attempt).padStart(43, '0')}`,
+      });
+    }
+    vi.setSystemTime(FIXED_NOW + 30_000);
+    for (let attempt = 1; attempt <= 200; attempt += 1) {
+      const refused = await mcpPost(signed.app, rpc('tools/list', {}), {
+        token: `cmcp_${String(1000 + attempt).padStart(43, '0')}`,
+      });
+      expect(refused.status).toBe(429);
+    }
+    vi.setSystemTime(FIXED_NOW + 61_000);
+    const fresh = await mcpPost(signed.app, rpc('tools/list', {}), {
+      token: `cmcp_${String(5000).padStart(43, '0')}`,
+    });
+    expect(fresh.status).toBe(401);
+    const next = await mcpPost(signed.app, rpc('tools/list', {}), {
+      token: `cmcp_${String(5001).padStart(43, '0')}`,
+    });
+    expect(next.status).toBe(401);
+  });
+
+  it('o token cru não aparece nos logs das falhas, nem no bloqueio', async () => {
+    const signed = await setup();
+    const unknown = `cmcp_${'c'.repeat(43)}`;
+    for (let attempt = 1; attempt <= 21; attempt += 1) {
+      await mcpPost(signed.app, rpc('tools/list', {}), { token: unknown });
+    }
+    expect(JSON.stringify(signed.logs)).not.toContain(unknown);
   });
 
   it('com o cofre selado responde -32001 a um Bearer válido e 401 ao inválido', async () => {
@@ -290,6 +414,16 @@ describe('rota POST /mcp (fase 11, 5.1 e 5.3)', () => {
       code: -32002,
       message: 'A Cúpula está bloqueada. Desbloqueie o app para a IA continuar.',
     });
+  });
+
+  it('depois de 120 chamadas, tools/list responde -32005 pelo try/catch do handler', async () => {
+    const signed = await setup();
+    for (let index = 0; index < MCP_LIMITS.callsPerMinute; index += 1) {
+      const listed = await rpcCall(signed, signed.token, 'tools/list', {});
+      expect(listed['result']).toBeDefined();
+    }
+    const limited = await rpcCall(signed, signed.token, 'tools/list', {});
+    expect(rpcError(limited).code).toBe(-32005);
   });
 
   it('um módulo desligado por id dá -32004 e um cliente read dá -32006', async () => {
@@ -397,6 +531,64 @@ describe('rota POST /mcp (fase 11, 5.1 e 5.3)', () => {
       headers: { Host: 'localhost:4317' },
     });
     expect(legacy.status).toBe(308);
+  });
+
+  it('um POST em /api/v1 com o Host, o Origin e o corpo que /mcp aceita segue as regras de /api', async () => {
+    const signed = await signedIn();
+    const body = JSON.stringify({ name: 'Claude Code', password: PASSWORD, scope: 'read' });
+    const withoutCsrf = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body,
+      headers: { 'Content-Type': 'application/json', 'X-Cupula-Request': null },
+    });
+    expect(withoutCsrf.status).toBe(403);
+
+    const loopbackHost = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body,
+      headers: { 'Content-Type': 'application/json', Host: '127.0.0.1:4317' },
+    });
+    expect(loopbackHost.status).toBe(403);
+
+    const semOrigin = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body,
+      headers: { 'Content-Type': 'application/json', Origin: null, 'X-Cupula-Request': '1' },
+    });
+    expect(semOrigin.status).toBe(403);
+
+    const crossSite = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body,
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
+    });
+    expect(crossSite.status).toBe(403);
+
+    const preflight = await call(signed.app, `${API}/ai/clients`, {
+      method: 'OPTIONS',
+      cookie: signed.cookie,
+    });
+    expect(preflight.status).toBe(403);
+
+    const aboveMcpLimit = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body: 'x'.repeat(MCP_LIMITS.maxBodyBytes + 1),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(aboveMcpLimit.status).toBe(400);
+
+    const aboveApiLimit = await call(signed.app, `${API}/ai/clients`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body: 'x'.repeat(1024 * 1024 + 1),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(aboveApiLimit.status).toBe(413);
   });
 
   it('o token nunca aparece no log', async () => {

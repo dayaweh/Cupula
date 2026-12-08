@@ -39,6 +39,7 @@ describe('MCP — contratos (fase 11, 1 e 2.6)', () => {
       approvalTtlMs: 86_400_000,
       retentionDays: 90,
       authFailuresPerMinute: 20,
+      authFailuresTotalPerMinute: 200,
     });
   });
 

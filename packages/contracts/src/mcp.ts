@@ -13,6 +13,7 @@ export const MCP_LIMITS = Object.freeze({
   approvalTtlMs: 86_400_000,
   retentionDays: 90,
   authFailuresPerMinute: 20,
+  authFailuresTotalPerMinute: 200,
 });
 
 export const MCP_MODULES = [

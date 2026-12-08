@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { DEFAULT_SETTINGS, MCP_LIMITS } from '@cupula/contracts';
 import type { McpModule } from '@cupula/contracts';
 import type { ServerState } from '@cupula/contracts';
@@ -147,6 +148,40 @@ describe('mcp-gate (2.3, 2.8 e 5.3)', () => {
     }).not.toThrow();
   });
 
+  it('a limpeza de outro cliente não libera antes dos 60 s quem chegou ao limite', () => {
+    enableAi({ notes: true });
+    const service = gate('open', true);
+    const now = fixture.env.clock.now();
+    const other = createMcpClientsService(fixture.core).create(fixture.ctx, {
+      name: 'Outro',
+      scope: 'read',
+    }).client;
+    for (let index = 0; index < MCP_LIMITS.callsPerMinute; index += 1) {
+      service.check(fixture.ctx.userId, client(), { module: 'notes', now });
+    }
+    service.check(fixture.ctx.userId, other, { module: 'notes', now: now + 30_000 });
+    expectCode(() => {
+      service.check(fixture.ctx.userId, client(), { module: 'notes', now: now + 59_999 });
+    }, -32005);
+    expect(() => {
+      service.check(fixture.ctx.userId, client(), { module: 'notes', now: now + 60_000 });
+    }).not.toThrow();
+  });
+
+  it('um cliente que parou de chamar por mais de 60 s sai do mapa de limite', () => {
+    enableAi({ notes: true });
+    const service = gate('open', true);
+    const now = fixture.env.clock.now();
+    const other = createMcpClientsService(fixture.core).create(fixture.ctx, {
+      name: 'Outro',
+      scope: 'read',
+    }).client;
+    service.check(fixture.ctx.userId, client(), { module: 'notes', now });
+    expect(service.trackedClients()).toBe(1);
+    service.check(fixture.ctx.userId, other, { module: 'notes', now: now + 60_000 });
+    expect(service.trackedClients()).toBe(1);
+  });
+
   it('a página de diário ou revisão fecha com o módulo journal desligado', () => {
     enableAi({ journal: false });
     const service = gate('open', true);
@@ -261,6 +296,17 @@ describe('mcp-gate (2.3, 2.8 e 5.3)', () => {
     expect(() => {
       service.assertPageAllowed(fixture.ctx.userId, loosePage);
     }).not.toThrow();
+  });
+
+  it('um pai órfão não deixa a página passar: recusa com -32004 mesmo com os módulos ligados', () => {
+    enableAi();
+    const service = gate('open', true);
+    const child = createPage('Filha de pai perdido');
+    fixture.handle.sqlite.pragma('foreign_keys = OFF');
+    fixture.handle.db.update(pages).set({ parentId: newId() }).where(eq(pages.id, child)).run();
+    expectCode(() => {
+      service.assertPageAllowed(fixture.ctx.userId, child);
+    }, -32004);
   });
 
   it('a nota da viagem de outro membro da cúpula fecha com Viagens desligado', () => {

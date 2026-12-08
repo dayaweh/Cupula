@@ -69,6 +69,7 @@ export function listMcpTools(
   userId: string,
   client: McpClient,
 ): McpToolListing[] {
+  deps.gate.checkRate(client.id, deps.core.now());
   const ai = readSettings(deps.core.db, userId).ai;
   if (!ai.enabled) {
     return [];

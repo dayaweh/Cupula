@@ -62,7 +62,7 @@ Não entra: chat ou modelo próprio da Cúpula; embeddings e transcrição; Chat
 - Formato `cmcp_` + 32 bytes aleatórios em base64url. Mostrado uma vez, na criação; o banco guarda só o SHA-256.
 - Sem prazo de validade; revogar é imediato. Guarda `last_used_at` (gravado no máximo uma vez por minuto).
 - Só no cabeçalho `Authorization: Bearer`; token em query string é recusado. O servidor procura pelo SHA-256 indexado e nunca compara token em texto.
-- Falhas de autenticação vão para o log do servidor (sem o token) e, acima de 20 por minuto, a rota responde `429` por um minuto. As rotas de descoberta OAuth (`/.well-known/oauth-*`) respondem `404` limpo, para o cliente mostrar "token inválido" em vez de tentar login.
+- Falhas de autenticação vão para o log do servidor (sem o token) e, acima de 20 por minuto **com o mesmo token**, a rota responde `429` por um minuto **só para aquele token** (a chave é o SHA-256 do token; requisições sem token ou com token na URL dividem uma chave). Acima de 200 falhas por minuto somadas, a rota responde `429` para todos por um minuto. (Ajuste do PR #40, decidido pelo dono em 08/12/2026: antes, 20 falhas bloqueavam todos, inclusive o token válido.) As rotas de descoberta OAuth (`/.well-known/oauth-*`) respondem `404` limpo, para o cliente mostrar "token inválido" em vez de tentar login.
 - A ponte também aceita `CUPULA_MCP_TOKEN_FILE` (caminho de um arquivo com o token), para quem não quer o token no `claude_desktop_config.json`. O README avisa que `claude mcp add --header ...` grava o token no histórico do terminal e mostra como evitar.
 - Escopo por cliente: `read` (padrão) ou `write`. Só cliente `write` tem ferramentas que geram pedido de aprovação; cliente `read` não escreve nem pede.
 
@@ -333,4 +333,4 @@ Q1, Q2, Q7, Q8, Q9 e Q11 tratavam do chat próprio e caíram com a Q12.
 11. `apagar_tarefa` leva as subtarefas; `apagar_evento` só evento simples ou uma ocorrência; `editar_evento` em série só na ocorrência (2.5).
 12. Clientes, pedidos e registro ficam todos fora da exportação em claro e dentro do backup cifrado; pedidos finais apagados com 90 dias (2.6, 3.3).
 13. Senha mestra também para ligar o interruptor geral e os módulos Finanças, Pessoas e Diário/Revisão (5.2).
-14. Mais de 20 falhas de autenticação por minuto respondem 429; descoberta OAuth responde 404; a ponte aceita o token por arquivo (2.2).
+14. Mais de 20 falhas de autenticação por minuto com o mesmo token respondem 429 para aquele token, e mais de 200 somadas respondem 429 para todos (ajuste de 08/12/2026, seção 2); descoberta OAuth responde 404; a ponte aceita o token por arquivo (2.2).

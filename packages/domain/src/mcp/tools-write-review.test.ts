@@ -356,7 +356,7 @@ describe('revisão do PR #36: cúpula e outros donos', () => {
     return { projectId: project.id, taskId: task.id, pageId: page.id };
   }
 
-  it('leitor de cúpula recebe -32006 ou -32007 nas quatro escritas', async () => {
+  it('leitor de cúpula recebe -32006 nas quatro escritas', async () => {
     const h = await open();
     const ids = cupolaReader(h);
     const calls = [
@@ -367,7 +367,7 @@ describe('revisão do PR #36: cúpula e outros donos', () => {
     ];
     for (const call of calls) {
       const error = rpcOf(call);
-      expect([MCP_RPC_ERRORS.FORBIDDEN, MCP_RPC_ERRORS.NOT_FOUND]).toContain(error.rpcCode);
+      expect(error.rpcCode).toBe(MCP_RPC_ERRORS.FORBIDDEN);
     }
     expect(h.services.tasks.get(h.fixture.ctx, ids.taskId).title).toBe('Comprar tinta');
     expect(h.services.pages.get(h.fixture.ctx, ids.pageId).title).toBe('Nota da obra');

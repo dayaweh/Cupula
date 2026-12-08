@@ -305,6 +305,30 @@ describe('ferramentas de escrita: agenda, metas e diário (2.5)', () => {
 });
 
 describe('ferramentas de escrita: escopo e módulos (2.8)', () => {
+  it('apagar_nota de nota com pessoa dentro, com Pessoas desligado, dá -32004 e não cria pedido', async () => {
+    const h = await open();
+    const ctx = h.fixture.ctx;
+    const parent = h.services.pages.create(ctx, { title: 'Casa' });
+    const child = h.services.pages.create(ctx, { title: 'Ficha', parentId: parent.id });
+    h.services.people.create(ctx, { name: 'Marina', pageId: child.id });
+    expectRpc(() => h.call('apagar_nota', { id: parent.id }), MCP_RPC_ERRORS.MODULE_DISABLED);
+    expect(h.services.pages.get(ctx, parent.id).id).toBe(parent.id);
+  });
+
+  it('acrescentar_na_nota numa filha de diário com Diário desligado dá -32004', async () => {
+    const h = await open();
+    const ctx = h.fixture.ctx;
+    const journal = h.services.journal.open(ctx, today(h));
+    const child = h.services.pages.create(ctx, {
+      title: 'Filha do diário',
+      parentId: journal.pageId,
+    });
+    expectRpc(
+      () => h.call('acrescentar_na_nota', { id: child.id, texto: 'x' }),
+      MCP_RPC_ERRORS.MODULE_DISABLED,
+    );
+  });
+
   it('cliente read não vê nem chama as ferramentas de escrita', async () => {
     const h = await open({ scope: 'read' });
     const names = listMcpTools(h.deps, h.ctx.userId, h.client).map((tool) => tool.name);

@@ -335,6 +335,7 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 27. (07/12/2026) **Ritmo de estudo.** Cada conceito novo (embeddings, busca, RAG, avaliação, agentes, fine-tuning) começa com um documento-aula em `docs/aprendizado/`, com o porquê; o dono lê e pergunta, e só então um passo pequeno é construído. As fases de IA andam no ritmo do dono.
 28. (07/12/2026) **Construtores em Haiku 5.5**, no lugar do DeepSeek V4.1 Flash (decisão 7). O orquestrador continua em Opus 5.5, e a revisão de cada PR é sempre de um modelo diferente do autor.
 29. (07/12/2026) A demonstração no GitHub Pages sai do plano: o deploy de verdade a substitui. Uma vitrine pública, se um dia existir, usa uma instância separada com dados de exemplo.
+30. (08/12/2026) Fase 11, ajuste da segurança (PR #40): as falhas de autenticação na rota `/mcp` passam a ser contadas por token, pelo SHA-256 do token. Mais de 20 por minuto bloqueiam só aquele token; um teto geral de 200 por minuto ainda bloqueia tudo. Antes, 20 falhas de qualquer origem bloqueavam também a IA legítima.
 
 ## Depende do dono do produto
 

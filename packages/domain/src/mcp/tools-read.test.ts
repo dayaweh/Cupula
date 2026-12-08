@@ -177,6 +177,34 @@ function seed(harness: ToolsHarness): Seed {
   };
 }
 
+interface Subpaginas {
+  readonly filhaDoDiario: string;
+  readonly netaDoDiario: string;
+  readonly filhaDaPessoa: string;
+}
+
+function criarSubpaginas(h: ToolsHarness, s: Seed): Subpaginas {
+  const pessoaPage = h.services.pages.create(h.ctx, { title: 'Ficha com filhas' });
+  h.services.people.create(h.ctx, { name: 'Pessoa com filhas', pageId: pessoaPage.id });
+  const filhaDoDiario = h.services.pages.create(h.ctx, {
+    title: 'Filha secreta do diário',
+    parentId: s.journalPageId,
+  });
+  const netaDoDiario = h.services.pages.create(h.ctx, {
+    title: 'Neta secreta do diário',
+    parentId: filhaDoDiario.id,
+  });
+  const filhaDaPessoa = h.services.pages.create(h.ctx, {
+    title: 'Filha secreta da pessoa',
+    parentId: pessoaPage.id,
+  });
+  return {
+    filhaDoDiario: filhaDoDiario.id,
+    netaDoDiario: netaDoDiario.id,
+    filhaDaPessoa: filhaDaPessoa.id,
+  };
+}
+
 function expectRpc(action: () => unknown, code: number): void {
   try {
     action();
@@ -386,6 +414,38 @@ describe('ferramentas de leitura (2.4)', () => {
     expectRpc(() => h.call('ler_nota', { id: s.journalPageId }), MCP_RPC_ERRORS.MODULE_DISABLED);
     expectRpc(() => h.call('ler_nota', { id: reviewPageId }), MCP_RPC_ERRORS.MODULE_DISABLED);
     expectRpc(() => h.call('ler_nota', { id: personPage.id }), MCP_RPC_ERRORS.MODULE_DISABLED);
+  });
+
+  it('filha e neta de diário ou de nota de pessoa fecham com o módulo dono desligado', async () => {
+    const h = await open({ journal: false, people: false });
+    const s = seed(h);
+    const filhas = criarSubpaginas(h, s);
+    for (const id of [filhas.filhaDoDiario, filhas.netaDoDiario, filhas.filhaDaPessoa]) {
+      expectRpc(() => h.call('ler_nota', { id }), MCP_RPC_ERRORS.MODULE_DISABLED);
+    }
+    expectRpc(
+      () => h.call('listar_notas', { pastaId: filhas.filhaDoDiario }),
+      MCP_RPC_ERRORS.MODULE_DISABLED,
+    );
+    const busca = h.call('buscar', { texto: 'secreta' });
+    const ids = (busca['itens'] as { id: string }[]).map((item) => item.id);
+    expect(ids).not.toContain(filhas.filhaDoDiario);
+    expect(ids).not.toContain(filhas.netaDoDiario);
+    expect(ids).not.toContain(filhas.filhaDaPessoa);
+  });
+
+  it('com diário e pessoas ligados, filha e neta voltam a ler e a buscar', async () => {
+    const h = await open({ journal: true, people: true });
+    const s = seed(h);
+    const filhas = criarSubpaginas(h, s);
+    for (const id of [filhas.filhaDoDiario, filhas.netaDoDiario, filhas.filhaDaPessoa]) {
+      expect(h.call('ler_nota', { id })['id']).toBe(id);
+    }
+    const busca = h.call('buscar', { texto: 'secreta' });
+    const ids = (busca['itens'] as { id: string }[]).map((item) => item.id);
+    expect(ids).toContain(filhas.filhaDoDiario);
+    expect(ids).toContain(filhas.netaDoDiario);
+    expect(ids).toContain(filhas.filhaDaPessoa);
   });
 
   it('nota de cúpula em que o dono não é membro responde -32007', async () => {
