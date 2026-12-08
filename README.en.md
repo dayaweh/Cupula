@@ -6,34 +6,82 @@ Cúpula is a personal life dashboard that runs on one computer. It keeps notes, 
 
 The app and its documentation are in Portuguese. This file is a short English entry point for GitHub.
 
-**Status:** phases 0 to 10 and 10.5 are complete. The next product phase is 11 (an MCP server).
+**Status:** phases 0 to 10 and 10.5 are complete; phase 11 (an MCP server) is wrapping up. On 07/12/2026 the project took a new direction: becoming a website with accounts, with an optional AI of its own using RAG. See [Where Cúpula is going](#where-cúpula-is-going).
 
 ## Screens
 
 The screenshots use invented data; nothing is saved.
 
-<p>
-<img src="docs/imagens/inicio.png" alt="Cúpula home with a greeting, quick capture, the day's journal, agenda and overdue tasks" width="420">
-<img src="docs/imagens/calendario-semana.png" alt="Calendar in week view, with morning routines, a coffee and a meeting" width="420">
-</p>
-<p>
-<img src="docs/imagens/financas.png" alt="Finance overview with net worth, accounts, monthly income and spending, and budget by category" width="420">
-<img src="docs/imagens/projetos-quadro.png" alt="Project board with status columns and cards showing progress and due dates" width="420">
-</p>
-<p>
-<img src="docs/imagens/metas-habitos.png" alt="Goals and Habits with today's habits and each habit's progress" width="420">
-<img src="docs/imagens/anotacao.png" alt="A note open in the editor, with its title, text and version history" width="420">
-</p>
-<p>
-<img src="docs/imagens/quadro-dos-sonhos.png" alt="Dream Board in mosaic view, with dream cards, phrases and horizons" width="420">
-<img src="docs/imagens/inicio-escuro.png" alt="Cúpula home in the dark theme" width="420">
-</p>
-<p>
-<img src="docs/imagens/inicio-celular.png" alt="Cúpula home on a phone screen, with quick capture and the journal" width="300">
-<img src="docs/imagens/calendario-semana-celular.png" alt="Calendar on a phone screen, with the day's events and routines" width="300">
-</p>
+<table>
+<tr>
+<td width="33%" valign="top">
+<strong>Home</strong><br>
+<a href="docs/imagens/inicio.png"><img src="docs/imagens/inicio.png" alt="Cúpula home with a greeting, quick capture, the day's journal, agenda and overdue tasks" width="100%"></a><br>
+<sub>The day at a glance. It gathers what the other areas have for today: agenda, tasks, journal, habits and money, in cards you pick and order.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Calendar</strong><br>
+<a href="docs/imagens/calendario-semana.png"><img src="docs/imagens/calendario-semana.png" alt="Calendar in week view, with morning routines, a coffee and a meeting" width="100%"></a><br>
+<sub>Agenda, tasks and routines in one place. It receives reminders from notes, habits and people's dates, and can sync with Google Calendar.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Notes</strong><br>
+<a href="docs/imagens/anotacao.png"><img src="docs/imagens/anotacao.png" alt="A note open in the editor, with its title, text and version history" width="100%"></a><br>
+<sub>Cúpula's notebook. A block editor with [[links]] between notes, versions and search; other areas keep their text here, such as trips and projects.</sub>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<strong>Projects</strong><br>
+<a href="docs/imagens/projetos-quadro.png"><img src="docs/imagens/projetos-quadro.png" alt="Project board with status columns and cards showing progress and due dates" width="100%"></a><br>
+<sub>A board with status, progress and due dates. Projects live in cúpulas, the spaces that can be shared with roles.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Goals and habits</strong><br>
+<a href="docs/imagens/metas-habitos.png"><img src="docs/imagens/metas-habitos.png" alt="Goals and Habits with today's habits and each habit's progress" width="100%"></a><br>
+<sub>Goals with progress and habits checked off each day. They feed the Wheel of Life, the weekly review and "My year".</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Finance</strong><br>
+<a href="docs/imagens/financas.png"><img src="docs/imagens/financas.png" alt="Finance overview with net worth, accounts, monthly income and spending, and budget by category" width="100%"></a><br>
+<sub>Accounts, transactions, recurring items and a budget by category. The month's summary shows up on the Home and in the weekly review.</sub>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<strong>Dream Board</strong><br>
+<a href="docs/imagens/quadro-dos-sonhos.png"><img src="docs/imagens/quadro-dos-sonhos.png" alt="Dream Board in mosaic view, with dream cards, phrases and horizons" width="100%"></a><br>
+<sub>The long view, as a free canvas or a mosaic. A dream can become a goal, a trip or a project when its time comes.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Dark theme</strong><br>
+<a href="docs/imagens/inicio-escuro.png"><img src="docs/imagens/inicio-escuro.png" alt="Cúpula home in the dark theme" width="100%"></a><br>
+<sub>Every screen has a light and a dark theme, checked by automated layout and accessibility tests.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>On a phone</strong><br>
+<a href="docs/imagens/celular.png"><img src="docs/imagens/celular.png" alt="Cúpula home and calendar on a phone screen, side by side" width="100%"></a><br>
+<sub>The same app at 360 px wide: the Home with quick capture and the journal, and the week's Calendar.</sub>
+</td>
+</tr>
+</table>
 
-The screenshots are generated by `node e2e/capturas-readme.ts` from the local demo.
+The screenshots are generated by `node e2e/capturas-readme.ts` from the local demo; the same script joins the two 360 px captures into `celular.png`, so every image in the grid has the same size.
+
+## Where Cúpula is going
+
+The direction changed on 07/12/2026 (decisions 25 to 29 in [PROGRESSO.md](PROGRESSO.md), in Portuguese). Today Cúpula runs only on your computer; the goal is a **website with accounts**, non-profit, where each person signs up, creates their own cúpulas and invites others to shared ones. The local mode stays, for development and testing.
+
+| Phase | What it adds                                                                                                                                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 11    | MCP server: the AI you already use (Claude Code, Claude Desktop) reads and writes in Cúpula, with on-screen approval for deletes. Wrapping up.                                  |
+| 11.5  | A RAG chat over Cúpula's documentation, using Google's API: every answer shows its source, and the chat says "not found" instead of making things up. Built slowly, as a study. |
+| 12    | Accounts and database: sign-in with Clerk (no master password on the website), Postgres in both modes and isolation between accounts tested in CI.                              |
+| 13    | Security and deploy on Vercel: nothing goes online before a full security review.                                                                                               |
+| 14    | Online MCP with OAuth: each person connects their own AI to their own account.                                                                                                  |
+| 15    | Cúpula's AI becomes an agent that uses the phase 11 tools on the person's data, under the same approval rules.                                                                  |
+
+Cúpula's own AI is optional and starts turned off. Each new concept (RAG, embeddings, evaluation, agents, fine-tuning) first gets an explanation in `docs/aprendizado/` and only then the code.
 
 ## Run it
 
@@ -103,7 +151,7 @@ The case study, with numbers and failures, is in [docs/processo.md](docs/process
 - Windows is the tested environment. macOS and Linux were not validated.
 - The interface and all documents are in Portuguese; this file is the only English entry point.
 - There is no password recovery. The master password is the only thing that opens the data.
-- AI integration is not built yet. Phase 11 adds an MCP server so you can connect the AI you already use (such as Claude Desktop or Claude Code); Cúpula will not ship its own model or chat.
+- Phase 11 adds an MCP server so you can connect the AI you already use (such as Claude Desktop or Claude Code). An optional chat of Cúpula's own, using RAG, comes in phase 11.5.
 - Google Calendar needs your own Google Cloud project. Shared calendars appear disabled because the minimal scopes do not allow editing them.
 - The static demo has no automated end-to-end test; it is checked by hand.
 - The full end-to-end suite runs locally before a push, not in CI. CI runs types, lint, unit tests, the build and the screens job (layout and accessibility).

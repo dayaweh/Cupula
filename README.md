@@ -4,41 +4,74 @@
 
 A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda anotações, calendário, tarefas, metas e hábitos, finanças, projetos, pessoas, viagens, sonhos, diário e revisão semanal em um banco criptografado, aberto pela sua senha mestra.
 
-**Local-first, na prática:** os dados ficam nesta máquina, cifrados, e não são guardados em servidor nenhum. Há dois tipos de contato com a internet, e nenhum leva o seu conteúdo:
+**Hoje, na prática:** os dados ficam nesta máquina, cifrados, e não são guardados em servidor nenhum. Há dois tipos de contato com a internet, e nenhum leva o seu conteúdo:
 
 - **Google Calendar**, **opcional e desligado por padrão**: nada vai para o Google até você conectar a sua conta. O passo a passo está em [Google Calendar (opcional)](#google-calendar-opcional).
 - **Recursos online**, ligados por padrão e desligáveis em **Configurações** com um interruptor: mapa e busca de lugares das viagens (OpenFreeMap e Nominatim), cotação de moedas (AwesomeAPI e Frankfurter), busca de imagens livres para o Quadro dos Sonhos (Openverse) e clima da Início (Open-Meteo). Quem fala com esses serviços é o servidor local, com endereços fixos, e só sai o mínimo para a resposta (o termo buscado, o par de moedas, a coordenada arredondada da cidade). Com o interruptor desligado, nenhum pedido sai e o app continua funcionando com o que já está guardado. Os detalhes estão em [SECURITY.md](SECURITY.md).
 
-A integração de IA vem na fase 11, também opcional: a Cúpula não terá IA própria, e sim um servidor MCP para você conectar a IA que já usa (como o Claude Desktop ou o Claude Code) às suas notas, tarefas e agenda.
+A integração de IA da fase 11 é um servidor MCP para você conectar a IA que já usa (como o Claude Desktop ou o Claude Code) às suas notas, tarefas e agenda. Em 07/12/2026 o projeto ganhou um rumo novo: virar um site com contas e ter uma IA própria opcional, com RAG. O plano está em [Para onde a Cúpula vai](#para-onde-a-cúpula-vai).
 
-**Estado:** fases 0 a 10 e 10.5 concluídas. A próxima de produto é a 11 (servidor MCP). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
+**Estado:** fases 0 a 10 e 10.5 concluídas; a 11 (servidor MCP) está em fechamento. O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
 
 ## Telas
 
 Os dados das capturas são inventados; nada é salvo.
 
-<p>
-<img src="docs/imagens/inicio.png" alt="Início da Cúpula com saudação, captura rápida, diário do dia, agenda e tarefas atrasadas" width="420">
-<img src="docs/imagens/calendario-semana.png" alt="Calendário na visão de semana, com as rotinas da manhã, um café e uma reunião" width="420">
-</p>
-<p>
-<img src="docs/imagens/financas.png" alt="Finanças na visão geral, com patrimônio, contas, receita e despesa do mês e orçamento por categoria" width="420">
-<img src="docs/imagens/projetos-quadro.png" alt="Quadro de projetos com colunas de status, cartões com progresso e prazos" width="420">
-</p>
-<p>
-<img src="docs/imagens/metas-habitos.png" alt="Metas e Hábitos com os hábitos de hoje e o progresso de cada um" width="420">
-<img src="docs/imagens/anotacao.png" alt="Nota aberta no editor, com título, texto e o histórico de versões" width="420">
-</p>
-<p>
-<img src="docs/imagens/quadro-dos-sonhos.png" alt="Quadro dos Sonhos em mosaico, com cartões de sonhos, frases e horizontes" width="420">
-<img src="docs/imagens/inicio-escuro.png" alt="Início da Cúpula no tema escuro" width="420">
-</p>
-<p>
-<img src="docs/imagens/inicio-celular.png" alt="Início da Cúpula em tela de celular, com a captura rápida e o diário" width="300">
-<img src="docs/imagens/calendario-semana-celular.png" alt="Calendário em tela de celular, com os compromissos e rotinas do dia" width="300">
-</p>
+<table>
+<tr>
+<td width="33%" valign="top">
+<strong>Início</strong><br>
+<a href="docs/imagens/inicio.png"><img src="docs/imagens/inicio.png" alt="Início da Cúpula com saudação, captura rápida, diário do dia, agenda e tarefas atrasadas" width="100%"></a><br>
+<sub>O painel do dia. Junta o que as outras áreas têm para hoje: agenda, tarefas, diário, hábitos e finanças, com cartões que você escolhe e ordena.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Calendário</strong><br>
+<a href="docs/imagens/calendario-semana.png"><img src="docs/imagens/calendario-semana.png" alt="Calendário na visão de semana, com as rotinas da manhã, um café e uma reunião" width="100%"></a><br>
+<sub>Agenda, tarefas e rotinas no mesmo lugar. Recebe lembretes das notas, hábitos e datas das pessoas, e sincroniza com o Google Calendar se você quiser.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Anotações</strong><br>
+<a href="docs/imagens/anotacao.png"><img src="docs/imagens/anotacao.png" alt="Nota aberta no editor, com título, texto e o histórico de versões" width="100%"></a><br>
+<sub>O caderno da Cúpula. Editor de blocos com [[ligações]] entre notas, versões e busca; outras áreas guardam texto aqui, como viagens e projetos.</sub>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<strong>Projetos</strong><br>
+<a href="docs/imagens/projetos-quadro.png"><img src="docs/imagens/projetos-quadro.png" alt="Quadro de projetos com colunas de status, cartões com progresso e prazos" width="100%"></a><br>
+<sub>Quadro com status, progresso e prazos. Os projetos moram em cúpulas, os espaços que podem ser compartilhados com papéis.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Metas e hábitos</strong><br>
+<a href="docs/imagens/metas-habitos.png"><img src="docs/imagens/metas-habitos.png" alt="Metas e Hábitos com os hábitos de hoje e o progresso de cada um" width="100%"></a><br>
+<sub>Metas com progresso e hábitos marcados no dia. Alimentam a Roda da Vida, a revisão semanal e o "Meu ano".</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Finanças</strong><br>
+<a href="docs/imagens/financas.png"><img src="docs/imagens/financas.png" alt="Finanças na visão geral, com patrimônio, contas, receita e despesa do mês e orçamento por categoria" width="100%"></a><br>
+<sub>Contas, lançamentos, recorrências e orçamento por categoria. O resumo do mês aparece na Início e na revisão semanal.</sub>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<strong>Quadro dos Sonhos</strong><br>
+<a href="docs/imagens/quadro-dos-sonhos.png"><img src="docs/imagens/quadro-dos-sonhos.png" alt="Quadro dos Sonhos em mosaico, com cartões de sonhos, frases e horizontes" width="100%"></a><br>
+<sub>A visão de longo prazo, em área livre ou mosaico. Um sonho pode virar meta, viagem ou projeto quando chega a hora.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>Tema escuro</strong><br>
+<a href="docs/imagens/inicio-escuro.png"><img src="docs/imagens/inicio-escuro.png" alt="Início da Cúpula no tema escuro" width="100%"></a><br>
+<sub>Todas as telas têm tema claro e escuro, conferidos em teste automático de layout e acessibilidade.</sub>
+</td>
+<td width="33%" valign="top">
+<strong>No celular</strong><br>
+<a href="docs/imagens/celular.png"><img src="docs/imagens/celular.png" alt="Início e Calendário da Cúpula em tela de celular, lado a lado" width="100%"></a><br>
+<sub>O mesmo app em 360 px de largura: a Início com a captura rápida e o diário, e o Calendário da semana.</sub>
+</td>
+</tr>
+</table>
 
-As capturas são geradas por `node e2e/capturas-readme.ts` a partir da demonstração local.
+As capturas são geradas por `node e2e/capturas-readme.ts` a partir da demonstração local; o mesmo script junta as duas capturas de 360 px em `celular.png`, para a grade ter tudo no mesmo tamanho.
 
 ### Demonstração local
 
@@ -50,6 +83,21 @@ npm run preview -w @cupula/web -- --config vite.demo.config.ts
 ```
 
 Abra **http://localhost:4173/Cupula/**. O primeiro comando gera `apps/web/dist-demo`; o segundo serve essa pasta em `/Cupula/`.
+
+## Para onde a Cúpula vai
+
+Em 07/12/2026 o rumo mudou (decisões 25 a 29 em [PROGRESSO.md](PROGRESSO.md)). Hoje a Cúpula roda só no seu computador; o destino é um **site com contas**, sem fins lucrativos, em que cada pessoa se cadastra, cria as próprias cúpulas e convida outras pessoas para as compartilhadas. O modo local continua existindo, para desenvolver e testar.
+
+| Fase | O que entra                                                                                                                                                                  |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 11   | Servidor MCP: a IA que você já usa (Claude Code, Claude Desktop) lê e escreve na Cúpula, com aprovação na tela para apagar. Em fechamento.                                   |
+| 11.5 | Chat com RAG sobre a documentação da Cúpula, com a API do Google: toda resposta mostra a fonte, e o chat diz "não encontrei" em vez de inventar. Feito devagar, como estudo. |
+| 12   | Contas e banco: login pelo Clerk (sem senha mestra no site), Postgres nos dois modos e isolamento entre contas testado no CI.                                                |
+| 13   | Segurança e deploy na Vercel: nada vai para a internet antes de uma revisão de segurança completa.                                                                           |
+| 14   | MCP online com OAuth: cada pessoa conecta a própria IA à própria conta.                                                                                                      |
+| 15   | A IA da Cúpula vira um agente que usa as ferramentas da fase 11 nos dados da pessoa, com as mesmas regras de aprovação.                                                      |
+
+A IA própria é opcional e começa desligada. Cada conceito novo (RAG, embeddings, avaliação, agentes, fine-tuning) ganha primeiro uma explicação em `docs/aprendizado/` e só depois o código.
 
 ## O que já funciona
 
