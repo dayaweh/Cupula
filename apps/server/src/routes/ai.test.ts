@@ -402,6 +402,59 @@ describe('rotas /ai/* (fase 11, 5.2)', () => {
     expect(item).toMatchObject({ kind: 'approval', tool: 'criar_evento' });
   });
 
+  it('GET /ai/approvals traz a prévia do evento com descrição e lembretes inteiros', async () => {
+    const signed = await signedIn();
+    await enableAi(signed);
+    const client = await createdClient(signed.app, signed.cookie, 'write');
+    const calendarId = newId();
+    const setup = await rawHandle(signed.dataDir);
+    try {
+      const owner = setup.sqlite.prepare('SELECT id FROM users').get() as { id: string };
+      setup.db
+        .insert(calendars)
+        .values({
+          id: calendarId,
+          userId: owner.id,
+          createdAt: FIXED_NOW,
+          updatedAt: FIXED_NOW,
+          name: 'Trabalho',
+          palette: 'blue',
+          position: 5,
+          isVisible: true,
+          isDefault: false,
+          origin: 'google',
+          googleCalendarId: 'google-previa',
+        })
+        .run();
+    } finally {
+      setup.close();
+    }
+    const descricao = `Pauta completa.
+${'Item de pauta. '.repeat(30)}FIM`;
+    await mcpRpc(signed, client.token ?? '', 'tools/call', {
+      name: 'criar_evento',
+      arguments: {
+        titulo: 'Reunião com prévia',
+        calendarioId: calendarId,
+        inicio: FIXED_NOW + 3_600_000,
+        fim: FIXED_NOW + 7_200_000,
+        descricao,
+        local: 'Sala 2',
+        lembretes: [10, 30],
+      },
+    });
+
+    const listed = await call(signed.app, `${API}/ai/approvals`, { cookie: signed.cookie });
+    expect(listed.status).toBe(200);
+    const [item] = await readItems(listed);
+    const fields = (item?.['preview'] as { fields: { key: string; value: string }[] }).fields;
+    const valueOf = (key: string) => fields.find((field) => field.key === key)?.value;
+    expect(valueOf('titulo')).toBe('Reunião com prévia');
+    expect(valueOf('descricao')).toBe(descricao);
+    expect(valueOf('local')).toBe('Sala 2');
+    expect(valueOf('lembretes')).toBe('10 min antes, 30 min antes');
+  });
+
   it('pedido vencido antes da tarefa dá expired e não apaga nada', async () => {
     const signed = await signedIn();
     await enableAi(signed);

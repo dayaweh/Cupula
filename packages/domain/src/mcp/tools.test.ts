@@ -155,6 +155,14 @@ describe('callMcpTool: códigos (2.3, 2.8 e 5.3)', () => {
     expect(denied?.outcome).toBe('denied');
   });
 
+  it('um criar_nota pelo MCP não gera linha de leitura na atividade da IA', async () => {
+    await reset({ scope: 'write' });
+    harness.call('criar_nota', { titulo: 'Ideia da semana', texto: 'Comprar café' });
+    const rows = harness.fixture.handle.db.select().from(mcpAccessLog).all();
+    expect(rows.filter((row) => row.tool === 'criar_nota')).toHaveLength(0);
+    expect(rows).toHaveLength(0);
+  });
+
   it('argumentos inválidos respondem -32602 com mensagem em pt-BR', () => {
     try {
       harness.call('ler_nota', { id: 'não-é-uuid' });

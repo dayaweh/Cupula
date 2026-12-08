@@ -42,6 +42,7 @@ import type {
   EditorDoc,
 } from '@cupula/contracts';
 import type { JsonObject } from '@cupula/db';
+import { personNameKey } from '@cupula/db';
 import { addDays, dayStartMs, formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
@@ -315,6 +316,14 @@ function personData(person: PersonSummary, tags: ReadonlyMap<string, string>): J
   };
 }
 
+function personNameMatches(deps: McpToolDeps, ctx: Ctx, id: string, texto: string): boolean {
+  const term = personNameKey(texto);
+  const person = deps.services.people.get(ctx, id);
+  return [person.name, person.nickname, person.company, person.role].some(
+    (value) => value !== null && personNameKey(value).includes(term),
+  );
+}
+
 function personDetailData(detail: PersonDetail, tags: ReadonlyMap<string, string>): JsonObject {
   return {
     ...personData(detail, tags),
@@ -477,6 +486,9 @@ export const READ_TOOLS: readonly McpTool[] = [
             : (MODULE_BY_ENTITY[hit.entityType] ?? null);
         if (module === null || !modules[module]) {
           return false;
+        }
+        if (hit.entityType === 'person') {
+          return personNameMatches(deps, ctx, hit.entityId, args.texto);
         }
         return hit.entityType !== 'page' || pageAllowed(deps, ctx.userId, hit.entityId);
       });

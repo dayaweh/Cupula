@@ -51,6 +51,10 @@ function recordAccess(
   output: McpToolOutput | null,
   outcome: McpAccessOutcome,
 ): void {
+  const scope = (deps.tools ?? MCP_TOOLS).find((candidate) => candidate.name === tool)?.scope;
+  if (scope !== 'read' && outcome === 'ok') {
+    return;
+  }
   try {
     deps.access.record(ctx, {
       clientId: client.id,

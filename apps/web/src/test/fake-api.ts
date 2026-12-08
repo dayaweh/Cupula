@@ -270,6 +270,7 @@ import {
   type NoteTemplateDetail,
   type McpActivityItem,
   type McpApproval,
+  type McpApprovalPreview,
   type McpApprovalStatus,
   type McpClient,
   type McpConnection,
@@ -2785,6 +2786,7 @@ export class FakeApi {
     createdAt?: number;
     result?: unknown;
     decidedAt?: number | null;
+    preview?: McpApprovalPreview;
   }): McpApproval {
     const client = this.aiClients.find((item) => item.id === init.clientId);
     const createdAt = init.createdAt ?? this.now;
@@ -2795,6 +2797,7 @@ export class FakeApi {
       clientName: client?.name ?? '',
       tool: init.tool,
       summary: init.summary,
+      ...(init.preview === undefined ? {} : { preview: init.preview }),
       status,
       result: init.result ?? null,
       createdAt,

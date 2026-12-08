@@ -93,12 +93,39 @@ export const MCP_APPROVAL_STATUSES = [
 export const mcpApprovalStatusSchema = z.enum(MCP_APPROVAL_STATUSES);
 export type McpApprovalStatus = (typeof MCP_APPROVAL_STATUSES)[number];
 
+export const MCP_APPROVAL_PREVIEW_KEYS = [
+  'titulo',
+  'calendario',
+  'ocorrencia',
+  'inicio',
+  'fim',
+  'diaInteiro',
+  'fuso',
+  'local',
+  'descricao',
+  'repeticao',
+  'lembretes',
+] as const;
+export const mcpApprovalPreviewFieldKeySchema = z.enum(MCP_APPROVAL_PREVIEW_KEYS);
+export type McpApprovalPreviewFieldKey = (typeof MCP_APPROVAL_PREVIEW_KEYS)[number];
+
+export const mcpApprovalPreviewSchema = z.object({
+  fields: z.array(
+    z.object({
+      key: mcpApprovalPreviewFieldKeySchema,
+      value: z.string(),
+    }),
+  ),
+});
+export type McpApprovalPreview = z.infer<typeof mcpApprovalPreviewSchema>;
+
 export const mcpApprovalSchema = z.object({
   id: idSchema,
   clientId: idSchema,
   clientName: z.string(),
   tool: z.string(),
   summary: z.string(),
+  preview: mcpApprovalPreviewSchema.optional(),
   status: mcpApprovalStatusSchema,
   result: z.unknown().nullable(),
   createdAt: timestampSchema,

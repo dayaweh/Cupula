@@ -1,4 +1,9 @@
-import type { McpApproval } from '@cupula/contracts';
+import type {
+  McpApproval,
+  McpApprovalPreview,
+  McpApprovalPreviewFieldKey,
+} from '@cupula/contracts';
+import type { MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   AreaSeal,
@@ -35,6 +40,37 @@ function failureReason(approval: McpApproval): string | null {
     return typeof result.reason === 'string' ? result.reason : null;
   }
   return null;
+}
+
+const PREVIEW_LABELS: Record<McpApprovalPreviewFieldKey, MessageKey> = {
+  titulo: 'ai.approvals.preview.fields.titulo',
+  calendario: 'ai.approvals.preview.fields.calendario',
+  ocorrencia: 'ai.approvals.preview.fields.ocorrencia',
+  inicio: 'ai.approvals.preview.fields.inicio',
+  fim: 'ai.approvals.preview.fields.fim',
+  diaInteiro: 'ai.approvals.preview.fields.diaInteiro',
+  fuso: 'ai.approvals.preview.fields.fuso',
+  local: 'ai.approvals.preview.fields.local',
+  descricao: 'ai.approvals.preview.fields.descricao',
+  repeticao: 'ai.approvals.preview.fields.repeticao',
+  lembretes: 'ai.approvals.preview.fields.lembretes',
+};
+
+function PreviewFields({ preview }: { preview: McpApprovalPreview }) {
+  const t = useT();
+  return (
+    <div className="grid gap-2 px-card pb-card">
+      <h3 className="text-sm font-semibold text-ink-2">{t('ai.approvals.preview.heading')}</h3>
+      <dl className="grid gap-2">
+        {preview.fields.map((field) => (
+          <div key={field.key} className="grid gap-0.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-3">
+            <dt className="text-sm text-ink-3">{t(PREVIEW_LABELS[field.key])}</dt>
+            <dd className="text-md break-words whitespace-pre-line text-ink">{field.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
 }
 
 function WaitingCard({
@@ -75,6 +111,7 @@ function WaitingCard({
             </span>
           </p>
         </div>
+        {approval.preview === undefined ? null : <PreviewFields preview={approval.preview} />}
         <p className="border-y border-line bg-surface-2 px-card py-3 text-md text-pretty text-ink-2">
           {t(info.detail)}
         </p>

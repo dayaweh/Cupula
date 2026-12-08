@@ -278,6 +278,45 @@ describe('Pedidos da IA: aba Esperando', () => {
   });
 });
 
+describe('Pedidos da IA: prévia do evento', () => {
+  it('o cartão de criar evento mostra a prévia inteira, com descrição em quebras de linha', async () => {
+    const api = newApi();
+    const client = api.addAiClient('Claude Code do notebook', 'write');
+    const descricao = `Primeira linha da pauta.
+Segunda linha.
+${'Detalhe longo da pauta. '.repeat(12)}FIM`;
+    api.addAiApproval({
+      clientId: client.id,
+      tool: 'criar_evento',
+      summary: 'Criar o evento "Revisão" no calendário Trabalho (Google)',
+      createdAt: api.now - HOUR,
+      preview: {
+        fields: [
+          { key: 'titulo', value: 'Revisão' },
+          { key: 'calendario', value: 'Trabalho (Google)' },
+          { key: 'local', value: 'Sala 4' },
+          { key: 'descricao', value: descricao },
+          { key: 'lembretes', value: '10 min antes, 30 min antes' },
+        ],
+      },
+    });
+    openApprovals(api);
+
+    const list = await screen.findByRole('list', { name: 'Pedidos esperando' });
+    const card = within(list).getByRole('listitem');
+    expect(within(card).getByText('Título')).toBeVisible();
+    expect(within(card).getByText('Local')).toBeVisible();
+    expect(within(card).getByText('Sala 4')).toBeVisible();
+    expect(within(card).getByText('Descrição')).toBeVisible();
+    expect(
+      within(card).getByText(
+        (_, element) => element?.textContent === descricao && element.children.length === 0,
+      ),
+    ).toBeVisible();
+    expect(within(card).getByText('10 min antes, 30 min antes')).toBeVisible();
+  });
+});
+
 describe('Pedidos da IA: aba Histórico', () => {
   function seedHistory(api: FakeApi) {
     const client = api.addAiClient('Claude Code do notebook', 'write');

@@ -7675,6 +7675,22 @@ export const ptBR = {
         editar_evento: 'Aprovar altera o evento no Google. Recusar não envia nada para fora.',
         generic: 'Aprovar executa o pedido na hora. Recusar não faz nada.',
       },
+      preview: {
+        heading: 'Como fica o evento',
+        fields: {
+          titulo: 'Título',
+          calendario: 'Calendário',
+          ocorrencia: 'Ocorrência',
+          inicio: 'Início',
+          fim: 'Fim',
+          diaInteiro: 'Dia inteiro',
+          fuso: 'Fuso horário',
+          local: 'Local',
+          descricao: 'Descrição',
+          repeticao: 'Repetição',
+          lembretes: 'Lembretes',
+        },
+      },
       empty: {
         title: 'Nenhum pedido esperando',
         description:

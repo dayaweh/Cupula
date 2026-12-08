@@ -541,3 +541,66 @@ describe('reavaliação do PR #36: o resumo mostra quando e limpa invisíveis', 
     expect(pedido.resumo).toBe('Apagar a nota "Contrato novo"');
   });
 });
+
+describe('prévia do pedido de evento (fase 11, R1)', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+
+  function campos(h: ToolsHarness, id: string): Record<string, string> {
+    const preview = h.deps.approvals.get(h.ctx, id).preview;
+    return Object.fromEntries((preview?.fields ?? []).map((field) => [field.key, field.value]));
+  }
+
+  it('criar_evento no Google mostra título, descrição, local, repetição e lembretes inteiros', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const titulo = `Revisão trimestral com a equipe toda, incluindo dados e suporte: ${'pauta '.repeat(6)}fim`;
+    const descricao = `Primeira linha da pauta.\nSegunda linha, com o detalhe que não pode sumir.\n${'Detalhe longo. '.repeat(20)}ÚLTIMA PALAVRA`;
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo,
+        calendarioId: calendarId,
+        descricao,
+        local: 'Sala 4, bloco B',
+        inicio: START,
+        fim: END,
+        fuso: TIME_ZONE,
+        recorrencia: 'FREQ=WEEKLY;COUNT=4',
+        lembretes: [15, 60],
+      }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(titulo.length).toBeGreaterThan(80);
+    expect(campo['titulo']).toBe(titulo);
+    expect(campo['calendario']).toBe('Trabalho (Google)');
+    expect(campo['inicio']).toBe('10/03/2031 10:30');
+    expect(campo['fim']).toBe('10/03/2031 11:30');
+    expect(campo['local']).toBe('Sala 4, bloco B');
+    expect(campo['descricao']).toBe(descricao);
+    expect(campo['repeticao']).toBe('FREQ=WEEKLY;COUNT=4');
+    expect(campo['lembretes']).toBe('15 min antes, 60 min antes');
+  });
+
+  it('editar_evento que vira pedido mostra os valores novos e o calendário de origem e destino', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Reunião');
+    const googleId = googleCalendar(h, 'Trabalho');
+    const titulo = 'Reunião nova com um título bem comprido para testar que nada é cortado aqui';
+    const descricao = 'Pauta nova:\n- orçamento\n- metas do trimestre';
+    const pedido = pedidoOf(
+      h.call('editar_evento', {
+        id,
+        titulo,
+        descricao,
+        inicio: START,
+        fim: END,
+        calendarioId: googleId,
+      }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['titulo']).toBe(titulo);
+    expect(campo['descricao']).toBe(descricao);
+    expect(campo['inicio']).toBe('10/03/2031 10:30');
+    expect(campo['calendario']).toBe('Pessoal → Trabalho (Google)');
+  });
+});

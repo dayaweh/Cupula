@@ -749,3 +749,50 @@ describe('correções da revisão do PR #35 (fase 11)', () => {
     expectRpc(() => h.call('ler_tarefa', { id: tarefa.id }), MCP_RPC_ERRORS.NOT_FOUND);
   });
 });
+
+describe('busca de pessoas pela IA só por nome (I1)', () => {
+  function criarAna(h: ToolsHarness) {
+    return h.services.people.create(h.ctx, {
+      name: 'Ana Souza',
+      nickname: 'Aninha',
+      company: 'Estúdio Norte',
+      role: 'Designer',
+      phones: [{ label: 'Celular', number: '11998887766' }],
+      emails: [{ label: 'Casa', address: 'ana@exemplo.com' }],
+    });
+  }
+
+  it('listar_pessoas não casa com telefone nem e-mail, mas casa com nome', async () => {
+    const h = await open();
+    const ana = criarAna(h);
+    const ids = (texto: string) =>
+      (h.call('listar_pessoas', { texto })['itens'] as { id: string }[]).map((item) => item.id);
+    expect(ids('1199')).not.toContain(ana.id);
+    expect(ids('11998887766')).not.toContain(ana.id);
+    expect(ids('exemplo.com')).not.toContain(ana.id);
+    expect(ids('Ana')).toContain(ana.id);
+    expect(ids('Aninha')).toContain(ana.id);
+    expect(ids('Norte')).toContain(ana.id);
+    expect(ids('Designer')).toContain(ana.id);
+  });
+
+  it('buscar não devolve pessoa por telefone nem e-mail, mas devolve pelo nome', async () => {
+    const h = await open();
+    const ana = criarAna(h);
+    const ids = (texto: string) =>
+      (h.call('buscar', { texto, tipos: ['person'] })['itens'] as { id: string }[]).map(
+        (item) => item.id,
+      );
+    expect(ids('1199')).not.toContain(ana.id);
+    expect(ids('exemplo.com')).not.toContain(ana.id);
+    expect(ids('Ana')).toContain(ana.id);
+  });
+
+  it('a busca da interface (ator usuário) continua achando por telefone', async () => {
+    const h = await open();
+    const ana = criarAna(h);
+    const ctxUsuario = userCtx(h.ctx.userId, 'req-ui', h.fixture.env.clock.now);
+    const achados = h.services.people.list(ctxUsuario, { q: '1199', limit: 50, sort: 'name' });
+    expect(achados.items.map((item) => item.id)).toContain(ana.id);
+  });
+});
