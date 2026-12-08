@@ -1020,6 +1020,24 @@ const TELAS: readonly Tela[] = [
     },
   },
   {
+    nome: 'Pedidos da IA',
+    padrao: 'ia/pedidos',
+    rota: () => '/ia/pedidos',
+    alvo: titulo('Pedidos da IA', 1),
+    conteudo: async (page) => {
+      await expect(page.getByRole('tab', { name: /^Esperando \(\d+\)$/u })).toBeVisible();
+    },
+  },
+  {
+    nome: 'Atividade da IA',
+    padrao: 'ia/atividade',
+    rota: () => '/ia/atividade',
+    alvo: titulo('Atividade da IA', 1),
+    conteudo: async (page) => {
+      await expect(page.getByRole('link', { name: 'Pedidos da IA' })).toBeVisible();
+    },
+  },
+  {
     nome: 'Guia de estilo',
     padrao: 'styleguide',
     rota: () => '/styleguide',

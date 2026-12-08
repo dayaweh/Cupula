@@ -309,7 +309,7 @@ describe('configurações', () => {
     renderApp('/configuracoes');
     const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
     const links = within(nav).getAllByRole('link');
-    expect(links).toHaveLength(17);
+    expect(links).toHaveLength(18);
     expect(links.map((link) => link.textContent)).toEqual([
       'Aparência',
       'Calendário',
@@ -320,6 +320,7 @@ describe('configurações', () => {
       'Frases',
       'Integrações',
       'Recursos online',
+      'IA conectada',
       'Quadro dos Sonhos',
       'Segurança',
       'Backup',

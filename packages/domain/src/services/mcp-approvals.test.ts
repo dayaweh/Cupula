@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MCP_LIMITS } from '@cupula/contracts';
-import { newId, users } from '@cupula/db';
+import { LIMITS, MCP_LIMITS } from '@cupula/contracts';
+import { newId, notifications, users } from '@cupula/db';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
 import { openMcpFixture } from '../test-support/mcp-fixture.ts';
@@ -69,6 +69,45 @@ describe('mcp-approvals (2.6)', () => {
     });
     expect(service.get(fixture.ctx, approval.id)).toEqual(approval);
     expect(service.list(fixture.ctx, {}).items).toEqual([approval]);
+  });
+
+  it('criar um pedido grava uma notificação para o dono, com o link da tela de pedidos (2.10)', () => {
+    const id = createApproval();
+    const rows = fixture.handle.db.select().from(notifications).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      userId: fixture.ctx.userId,
+      title: 'A IA pediu: Apagar a tarefa "Pagar IPTU" e 2 subtarefas',
+      body: 'Claude Code',
+      link: '/ia/pedidos',
+      readAt: null,
+      createdAt: fixture.env.clock.now(),
+    });
+    expect(service.get(fixture.ctx, id).status).toBe('pending');
+  });
+
+  it('corta o título da notificação no limite do campo', () => {
+    createApproval(`Apagar ${'x'.repeat(500)}`);
+    const [row] = fixture.handle.db.select().from(notifications).all();
+    expect(row?.title.length).toBe(LIMITS.title);
+    expect(row?.title.startsWith('A IA pediu: Apagar ')).toBe(true);
+  });
+
+  it('corta o título por caractere, sem partir um emoji ao meio', () => {
+    createApproval(`Apagar ${'x'.repeat(279)}${'📌'.repeat(20)}`);
+    const [row] = fixture.handle.db.select().from(notifications).all();
+    const title = row?.title ?? '';
+    expect(Array.from(title)).toHaveLength(LIMITS.title);
+    expect(title.endsWith('📌')).toBe(true);
+    expect(() => encodeURIComponent(title)).not.toThrow();
+  });
+
+  it('pedido recusado por limite não deixa notificação', () => {
+    for (let i = 0; i < MCP_LIMITS.maxPendingApprovalsPerClient; i += 1) createApproval();
+    expect(() => createApproval()).toThrow(ValidationError);
+    expect(fixture.handle.db.select().from(notifications).all()).toHaveLength(
+      MCP_LIMITS.maxPendingApprovalsPerClient,
+    );
   });
 
   it('clique duplo executa uma vez só', () => {

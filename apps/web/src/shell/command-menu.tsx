@@ -5,6 +5,7 @@ import { CommandPalette, type CommandPaletteGroup, type ThemeChoice } from '@cup
 import {
   AlarmClock,
   BookHeart,
+  Bot,
   Cake,
   CalendarCheck,
   CalendarDays,
@@ -27,6 +28,7 @@ import {
   Rows4,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   SquareCheck,
   Sun,
@@ -344,6 +346,24 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
             icon: <History aria-hidden="true" />,
             keywords: [t('palette.keywords.activityLog'), t('palette.keywords.activityUndo')],
             onSelect: go(ACTIVITY_PATH),
+          },
+          {
+            id: 'go-ai-approvals',
+            label: t('ai.command.approvals'),
+            icon: <ShieldCheck aria-hidden="true" />,
+            keywords: [
+              t('ai.command.keywordAi'),
+              t('ai.command.keywordApprove'),
+              t('ai.command.keywordMcp'),
+            ],
+            onSelect: go('/ia/pedidos'),
+          },
+          {
+            id: 'go-ai-activity',
+            label: t('ai.command.activity'),
+            icon: <Bot aria-hidden="true" />,
+            keywords: [t('ai.command.keywordAi'), t('ai.command.keywordMcp')],
+            onSelect: go('/ia/atividade'),
           },
           {
             id: 'go-settings',

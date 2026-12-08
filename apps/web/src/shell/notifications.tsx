@@ -24,6 +24,8 @@ import {
   useUnreadNotifications,
 } from '../api/hooks.ts';
 
+const APPROVALS_LINK = '/ia/pedidos';
+
 interface NotificationRowProps {
   readonly notification: Notification;
   readonly onNavigate?: (() => void) | undefined;
@@ -56,6 +58,11 @@ function NotificationRow({ notification, onNavigate }: NotificationRowProps) {
           time: formatTime(notification.createdAt),
         })}
       </time>
+      {notification.link === APPROVALS_LINK ? (
+        <span className="text-sm font-medium text-action-ink">
+          {t('ai.notifications.viewApproval')}
+        </span>
+      ) : null}
     </>
   );
 

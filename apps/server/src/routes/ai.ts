@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { createRoute } from '@hono/zod-openapi';
 import {
   idParamsSchema,
@@ -11,8 +12,10 @@ import {
   mcpClientListSchema,
   mcpClientPatchInputSchema,
   mcpClientSchema,
+  mcpConnectionSchema,
 } from '@cupula/contracts';
 import { executeMcpApproval, ValidationError } from '@cupula/domain';
+import { REPO_ROOT } from '../config.ts';
 import { ctxOf, sessionOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent } from '../http.ts';
@@ -96,7 +99,25 @@ const aiActivity = createRoute({
   },
 });
 
-export function registerAiRoutes(app: App, { vault }: RouteDeps): void {
+const aiConnection = createRoute({
+  method: 'get',
+  path: '/api/v1/ai/connection',
+  tags,
+  summary: 'Porta do servidor e caminho da ponte, para as receitas de conexão',
+  responses: {
+    200: jsonContent(mcpConnectionSchema, 'Dados da conexão.'),
+    default: errorResponse,
+  },
+});
+
+const BRIDGE_PATH = path.join(REPO_ROOT, 'scripts', 'mcp-ponte.ts');
+
+export function registerAiRoutes(app: App, { vault, port }: RouteDeps): void {
+  app.openapi(aiConnection, (c) => {
+    sessionOf(c);
+    return c.json({ port, bridgePath: BRIDGE_PATH }, 200);
+  });
+
   app.openapi(aiClientList, (c) => c.json(vault.services.mcp.clients.list(ctxOf(c, vault)), 200));
 
   app.openapi(aiClientCreate, async (c) => {

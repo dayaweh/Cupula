@@ -53,6 +53,7 @@ export function usePatchSettings() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (patch: SettingsPatch) => api.patchSettings(patch),
+    gcTime: 0,
     onSuccess: (settings) => {
       client.setQueryData(queryKeys.settings, settings);
       return invalidate(client, [queryKeys.activity, queryKeys.jobs]);

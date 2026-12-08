@@ -22,6 +22,16 @@ const DreamsDetailPage = lazy(() => dreamsModule().then((m) => ({ default: m.Dre
 const ActivityPage = lazy(() =>
   import('./pages/activity.tsx').then((module) => ({ default: module.ActivityPage })),
 );
+const AiApprovalsPage = lazy(() =>
+  import('./pages/ai/approvals-page.tsx').then((module) => ({
+    default: module.AiApprovalsPage,
+  })),
+);
+const AiActivityPage = lazy(() =>
+  import('./pages/ai/activity-page.tsx').then((module) => ({
+    default: module.AiActivityPage,
+  })),
+);
 const SettingsPage = lazy(() =>
   import('./pages/settings/settings-page.tsx').then((module) => ({
     default: module.SettingsPage,
@@ -365,6 +375,8 @@ export const routes: RouteObject[] = [
           { path: 'sonhos/todos', element: defer(<DreamsLibraryPage />) },
           { path: 'sonhos/realizados', element: defer(<DreamsRealizedPage />) },
           { path: 'sonhos/sonho/:dreamId', element: defer(<DreamsDetailPage />) },
+          { path: 'ia/pedidos', element: defer(<AiApprovalsPage />) },
+          { path: 'ia/atividade', element: defer(<AiActivityPage />) },
           { path: ACTIVITY_PATH.slice(1), element: defer(<ActivityPage />) },
           { path: SETTINGS_PATH.slice(1), element: defer(<SettingsPage />) },
           { path: `${SETTINGS_PATH.slice(1)}/:section`, element: defer(<SettingsPage />) },

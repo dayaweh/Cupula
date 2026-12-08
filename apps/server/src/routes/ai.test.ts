@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '@cupula/contracts';
 import { mcpApprovals, mcpClients, newId, users } from '@cupula/db';
@@ -408,6 +410,18 @@ describe('rotas /ai/* (fase 11, 5.2)', () => {
     expect(
       (await call(signed.app, `${API}/tasks/${taskId}`, { cookie: signed.cookie })).status,
     ).toBe(200);
+  });
+
+  it('informa a porta do servidor e o caminho da ponte para as receitas', async () => {
+    const signed = await signedIn();
+    const response = await call(signed.app, `${API}/ai/connection`, { cookie: signed.cookie });
+    expect(response.status).toBe(200);
+    const body = (await readJson(response)) as { port: number; bridgePath: string };
+    expect(body.port).toBe(4317);
+    expect(path.isAbsolute(body.bridgePath)).toBe(true);
+    expect(body.bridgePath.endsWith(path.join('scripts', 'mcp-ponte.ts'))).toBe(true);
+    expect(existsSync(body.bridgePath)).toBe(true);
+    expect((await call(signed.app, `${API}/ai/connection`)).status).toBe(401);
   });
 
   it('recusa sem sessão, sem CSRF e com Origin estranho', async () => {

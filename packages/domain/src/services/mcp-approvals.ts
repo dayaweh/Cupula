@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, isNull, lte } from 'drizzle-orm';
-import { MCP_LIMITS } from '@cupula/contracts';
+import { LIMITS, MCP_LIMITS } from '@cupula/contracts';
 import type { McpApproval, McpApprovalStatus } from '@cupula/contracts';
-import { mcpApprovals, mcpClients, newId, scoped, touch } from '@cupula/db';
+import { mcpApprovals, mcpClients, newId, notifications, scoped, touch } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
@@ -9,6 +9,8 @@ import { DomainError, NotFoundError, ValidationError } from '../errors.ts';
 
 export const MCP_APPROVAL_PENDING_LIMIT_MESSAGE = 'Há pedidos demais esperando aprovação';
 const MISSING_MESSAGE = 'Pedido da IA não encontrado.';
+const APPROVALS_LINK = '/ia/pedidos';
+const NOTIFICATION_PREFIX = 'A IA pediu: ';
 
 export interface McpApprovalCreateInput {
   readonly clientId: string;
@@ -183,7 +185,7 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
   return {
     create(ctx, input) {
       const client = db
-        .select({ id: mcpClients.id })
+        .select({ id: mcpClients.id, name: mcpClients.name })
         .from(mcpClients)
         .where(and(scoped(mcpClients, ctx.userId), eq(mcpClients.id, input.clientId)))
         .get();
@@ -207,20 +209,35 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
       }
       const id = newId();
       const now = ctx.now();
-      db.insert(mcpApprovals)
-        .values({
-          id,
-          userId: ctx.userId,
-          clientId: input.clientId,
-          createdAt: now,
-          updatedAt: now,
-          tool: input.tool,
-          argsJson: storedArgs(input),
-          summary: input.summary,
-          status: 'pending',
-          expiresAt: now + MCP_LIMITS.approvalTtlMs,
-        })
-        .run();
+      core.transaction(() => {
+        db.insert(mcpApprovals)
+          .values({
+            id,
+            userId: ctx.userId,
+            clientId: input.clientId,
+            createdAt: now,
+            updatedAt: now,
+            tool: input.tool,
+            argsJson: storedArgs(input),
+            summary: input.summary,
+            status: 'pending',
+            expiresAt: now + MCP_LIMITS.approvalTtlMs,
+          })
+          .run();
+        db.insert(notifications)
+          .values({
+            id: newId(),
+            userId: ctx.userId,
+            createdAt: now,
+            updatedAt: now,
+            title: Array.from(`${NOTIFICATION_PREFIX}${input.summary}`)
+              .slice(0, LIMITS.title)
+              .join(''),
+            body: client.name,
+            link: APPROVALS_LINK,
+          })
+          .run();
+      });
       return toApproval(ownRow(ctx, id));
     },
 
