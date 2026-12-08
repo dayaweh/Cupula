@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import {
@@ -25,6 +26,16 @@ import type { App, RouteDeps } from '../env.ts';
 
 const AUTH_WINDOW_MS = 60_000;
 const AUTH_BLOCK_MS = 60_000;
+const ANONYMOUS_AUTH_KEY = 'anonimo';
+
+interface AuthRecord {
+  failures: number[];
+  blockedUntil: number;
+}
+
+function authKeyOf(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -112,51 +123,65 @@ function rejectAuth(log: AuthFailureLog, reason: string): Response {
 }
 
 export function registerMcpRoutes(app: App, { vault, now, version, logger }: RouteDeps): void {
-  const failures: number[] = [];
-  let blockedUntil = 0;
+  const authRecords = new Map<string, AuthRecord>();
+  let totalFailures: number[] = [];
+  let totalBlockedUntil = 0;
 
-  function recordFailure(at: number): boolean {
-    failures.push(at);
-    while (failures.length > 0 && at - (failures[0] ?? at) >= AUTH_WINDOW_MS) {
-      failures.shift();
+  function inWindow(times: readonly number[], at: number): number[] {
+    return times.filter((time) => at - time < AUTH_WINDOW_MS);
+  }
+
+  function isBlocked(key: string, at: number): boolean {
+    return at < totalBlockedUntil || at < (authRecords.get(key)?.blockedUntil ?? 0);
+  }
+
+  function recordFailure(key: string, at: number): boolean {
+    for (const [recordKey, record] of authRecords) {
+      record.failures = inWindow(record.failures, at);
+      if (record.failures.length === 0 && at >= record.blockedUntil) {
+        authRecords.delete(recordKey);
+      }
     }
-    if (failures.length > MCP_LIMITS.authFailuresPerMinute) {
-      blockedUntil = at + AUTH_BLOCK_MS;
-      return true;
+    totalFailures = inWindow(totalFailures, at);
+    totalFailures.push(at);
+
+    const record = authRecords.get(key) ?? { failures: [], blockedUntil: 0 };
+    record.failures.push(at);
+    authRecords.set(key, record);
+    if (record.failures.length > MCP_LIMITS.authFailuresPerMinute) {
+      record.blockedUntil = at + AUTH_BLOCK_MS;
     }
-    return false;
+    if (totalFailures.length > MCP_LIMITS.authFailuresTotalPerMinute) {
+      totalBlockedUntil = at + AUTH_BLOCK_MS;
+    }
+    return isBlocked(key, at);
   }
 
   app.post(MCP_PATH, async (c) => {
     const at = now();
-    if (at < blockedUntil) {
-      return rateLimited();
-    }
     const log: AuthFailureLog = {
       logger: logger ?? silentLogger,
       requestId: c.get('requestId'),
     };
 
     const query = new URL(c.req.url).searchParams;
-    if (query.has('token') || query.has('access_token')) {
-      if (recordFailure(at)) {
-        return rateLimited();
-      }
-      return rejectAuth(log, 'query');
-    }
-
+    const queryToken = query.has('token') || query.has('access_token');
     const token = bearerToken(c.req.header('authorization'));
+    const key = queryToken || token === null ? ANONYMOUS_AUTH_KEY : authKeyOf(token);
+    if (isBlocked(key, at)) {
+      return rateLimited();
+    }
+    const reject = (reason: string): Response =>
+      recordFailure(key, at) ? rateLimited() : rejectAuth(log, reason);
+
+    if (queryToken) {
+      return reject('query');
+    }
     if (token === null) {
-      if (recordFailure(at)) {
-        return rateLimited();
-      }
-      return rejectAuth(log, 'missing');
+      return reject('missing');
     }
     if (!MCP_TOKEN_PATTERN.test(token)) {
-      if (recordFailure(at)) {
-        return rateLimited();
-      }
-      return rejectAuth(log, 'invalid');
+      return reject('invalid');
     }
 
     const raw = await c.req.text();
@@ -168,10 +193,7 @@ export function registerMcpRoutes(app: App, { vault, now, version, logger }: Rou
 
     const authenticated = vault.services.mcp.clients.authenticate(token, at);
     if (authenticated === null) {
-      if (recordFailure(at)) {
-        return rateLimited();
-      }
-      return rejectAuth(log, 'unknown');
+      return reject('unknown');
     }
     if (body === undefined) {
       return Response.json(
