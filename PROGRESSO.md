@@ -1,8 +1,10 @@
 # Progresso da Cúpula
 
-Atualizado em 04/12/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 07/12/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fases 10 e 10.5 concluídas; fase 11 (MCP) em construção
+## Estado: fases 10 e 10.5 concluídas; fase 11 (MCP) em construção; rumo novo decidido em 07/12/2026
+
+Em 07/12/2026 o dono mudou o rumo do projeto (decisões 25 a 29): a Cúpula vai virar um **site com contas** (Clerk, Postgres, Vercel), com dois modos (local para desenvolver e testar, online para usar), e ganha uma **IA própria opcional** com RAG, construída devagar, como estudo. O roteiro novo está em "Próximas fases". A fase 11 fecha antes de qualquer coisa nova.
 
 A fase 10.5 teve contrato curto em `docs/contratos/fase-10.5.md`, decidido pelo dono em 01/12/2026: testes sem dependência de data e de ordem, checagens automáticas (layout, acessibilidade, mutação), finanças da Início amarradas ao relatório, pacote do front menor, demonstração pública no GitHub Pages com README em inglês e o processo registrado como skill, `docs/processo.md` e `docs/licoes.md`. A partir dela, toda fase passa por `/code-review high` em sessão separada antes do push.
 
@@ -329,11 +331,16 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 23. (05/12/2026) Fase 11: aceito o contrato `docs/contratos/fase-11.md` com as 14 escolhas da seção 11.2. Entre elas: a IA só acrescenta texto e renomeia notas; evento em calendário do Google vira pedido; senha mestra para criar cliente, ligar escrita, ligar a IA e ligar Finanças, Pessoas e Diário/Revisão; interruptor de módulo valendo por id, com "[pessoa]" quando Pessoas está desligado; clientes, pedidos e registro fora da exportação em claro. Aceitas também a auditoria diária de dependências na `main` e o Prettier no hook de commit (PR #31).
 24. (06/12/2026) Fase 11: aceito o protótipo das telas da IA (`design/prototipos/ia/`) e as quatro recomendações da pista F: "Conectar uma IA" como diálogo; "Aprovar" vermelho para apagar e verde para mandar ao Google; links de Pedidos e Atividade no topo de Configurações › IA; estados de carregamento e erro desenhados na própria pista F.
 
+24. (07/12/2026) **Rumo novo: a Cúpula vira um site com contas.** Sem fins lucrativos e com poucos usuários; cada pessoa se cadastra, cria as próprias cúpulas e convida outras para as compartilhadas. Continuam os dois modos: local, para desenvolver e testar, e online. Pilha: Vercel no plano gratuito, Postgres nos dois modos (substitui o SQLite) e Clerk para login e segundo fator, **sem senha mestra no site**. Antes de qualquer código do Clerk, o orquestrador apresenta um documento explicando como ele funciona e como será implementado, para o aceite do dono. Isolamento entre contas com teste automático obrigatório no CI. Nada vai para a internet antes de uma fase de segurança com revisão completa. O MCP online usa OAuth, para cada pessoa conectar a própria IA à própria conta. Substitui as decisões 1 e 2 e a fase 13.5 no modo online; preços e limites da Vercel, do Postgres gerenciado e do Clerk são conferidos na fase do deploy.
+25. (07/12/2026) **IA própria opcional, desligada por padrão.** A decisão 22 continua valendo para o MCP. Primeiro um chat com RAG sobre a **documentação** da Cúpula, sem dados pessoais (fase 11.5): página `/chat` com atalho no Ctrl+K; toda resposta mostra a fonte, e sem trecho relevante o chat responde que não encontrou; teto de 50 perguntas por dia, configurável, com contador; embeddings guardados no próprio banco e busca por semelhança em TypeScript, sem banco vetorial externo; tudo em TypeScript, no servidor. A chave da API do Google fica no `.env`, colocada pelo dono; só o servidor lê, ela nunca vai ao navegador nem a logs, e os agentes não abrem nem imprimem esse arquivo. Um conjunto de perguntas de teste mede a qualidade antes e depois de cada melhoria. Depois, a IA vira um agente que usa as ferramentas da fase 11 nos dados da pessoa, com as mesmas regras de aprovação (fase 15). O fine-tuning fica para o fim, depois de conferir o que a API do Google oferece.
+26. (07/12/2026) **Ritmo de estudo.** Cada conceito novo (embeddings, busca, RAG, avaliação, agentes, fine-tuning) começa com um documento-aula em `docs/aprendizado/`, com o porquê; o dono lê e pergunta, e só então um passo pequeno é construído. As fases de IA andam no ritmo do dono.
+27. (07/12/2026) **Construtores em Haiku 5.5**, no lugar do DeepSeek V4 Flash (decisão 7). O orquestrador continua em Opus 5.5, e a revisão de cada PR é sempre de um modelo diferente do autor.
+28. (07/12/2026) A demonstração no GitHub Pages sai do plano: o deploy de verdade a substitui. Uma vitrine pública, se um dia existir, usa uma instância separada com dados de exemplo.
+
 ## Depende do dono do produto
 
 - Apagar as pastas `C:\localhost` e `C:\127.0.0.1`, criadas por engano durante a auditoria de segurança da fase 0 (cópias cifradas de um backup de teste, sem dados reais).
 - Decidir se a varredura de segredos (`scripts/scan-secrets.mjs`) pode ignorar valores sem aspas que são identificadores em código (hoje cada falso positivo é marcado com `scan-secrets: allow`). O orquestrador não mexe no scanner sem autorização.
-- Decidir se a demonstração vai ao GitHub Pages, depois da pausa. O build local (`npm run build:demo -w @cupula/web`) está pronto e não foi publicado.
 
 ## Achados abertos e adiados
 
@@ -369,7 +376,16 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 
 ## Próximas fases
 
-9 Quadro dos Sonhos · 10 Início, busca, diário e revisão (concluída) · 10.5 Qualidade, vitrine e processo (concluída) · 11 MCP (em entrevista desde 04/12/2026; sem chat, decisão 22) · 12 Automações e integrações (candidata a receber a importação do Notion e do Obsidian, decidido em 01/12/2026) · 13 Módulos extras e insights · 13.5 Multiusuário e cúpulas compartilhadas · 14 Auditoria final, Tauri e documentação.
+Roteiro decidido em 07/12/2026 (decisões 25 a 29):
+
+- **11** Servidor MCP (em fechamento: PR #38, segurança, revisão de fim, QA e documentação).
+- **11.5** Chat com RAG sobre a documentação, local e como estudo.
+- **12** Contas e banco: Clerk, Postgres nos dois modos e isolamento entre contas.
+- **13** Segurança e deploy na Vercel.
+- **14** MCP online com OAuth.
+- **15** A IA da Cúpula como agente, com as ferramentas da fase 11.
+
+As fases antigas 12 (Automações e integrações, com a importação do Notion e do Obsidian), 13 (Módulos extras e insights), 13.5 (Multiusuário, agora parte da 12) e 14 (Auditoria final, Tauri e documentação) serão reavaliadas depois: algumas mudam de sentido num site.
 
 ## Ideias futuras
 
