@@ -157,20 +157,23 @@ describe('Pedidos da IA: aba Esperando', () => {
       return realFetch(input, init);
     };
 
-    await user.dblClick(button);
+    try {
+      await user.dblClick(button);
 
-    expect(sent).toBe(1);
-    expect(button).toBeDisabled();
-    const card = button.closest('li') as HTMLElement;
-    expect(within(card).getByRole('button', { name: /^Recusar/ })).toBeDisabled();
+      expect(sent).toBe(1);
+      expect(button).toBeDisabled();
+      const card = button.closest('li') as HTMLElement;
+      expect(within(card).getByRole('button', { name: /^Recusar/ })).toBeDisabled();
 
-    await act(async () => {
-      release();
-      await gate;
-    });
-    expect(await screen.findByText('Pedido executado')).toBeInTheDocument();
-    expect(sent).toBe(1);
-    globalThis.fetch = realFetch;
+      await act(async () => {
+        release();
+        await gate;
+      });
+      expect(await screen.findByText('Pedido executado')).toBeInTheDocument();
+      expect(sent).toBe(1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   it('erro do servidor aparece em toast e o cartão continua, com o botão liberado', async () => {

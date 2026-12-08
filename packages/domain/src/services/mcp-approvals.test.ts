@@ -93,6 +93,15 @@ describe('mcp-approvals (2.6)', () => {
     expect(row?.title.startsWith('A IA pediu: Apagar ')).toBe(true);
   });
 
+  it('corta o título por caractere, sem partir um emoji ao meio', () => {
+    createApproval(`Apagar ${'x'.repeat(279)}${'📌'.repeat(20)}`);
+    const [row] = fixture.handle.db.select().from(notifications).all();
+    const title = row?.title ?? '';
+    expect(Array.from(title)).toHaveLength(LIMITS.title);
+    expect(title.endsWith('📌')).toBe(true);
+    expect(() => encodeURIComponent(title)).not.toThrow();
+  });
+
   it('pedido recusado por limite não deixa notificação', () => {
     for (let i = 0; i < MCP_LIMITS.maxPendingApprovalsPerClient; i += 1) createApproval();
     expect(() => createApproval()).toThrow(ValidationError);

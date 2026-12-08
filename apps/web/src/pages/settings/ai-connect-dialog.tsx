@@ -1,4 +1,4 @@
-import type { McpClientScope } from '@cupula/contracts';
+import type { McpClientScope, McpConnection } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import {
   Badge,
@@ -18,33 +18,31 @@ import {
 } from '@cupula/ui';
 import { Copy } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { useCreateAiClient } from '../../api/ai-hooks.ts';
+import { useAiConnection, useCreateAiClient } from '../../api/ai-hooks.ts';
 import { isApiError } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { PasswordInput, formatCountdown } from '../../session/auth-screens.tsx';
+import { LoadError, LoadingRows } from '../query-state.tsx';
 
 type Step = 'name' | 'password' | 'token' | 'recipes';
 
 const STEPS: readonly Step[] = ['name', 'password', 'token', 'recipes'];
-const DEFAULT_PORT = '4317';
-const BRIDGE_PATH = 'C:\\caminho\\para\\cupula\\scripts\\mcp-ponte.ts';
-
-function serverPort(): string {
-  return window.location.port === '' ? DEFAULT_PORT : window.location.port;
+function mcpUrl(port: number): string {
+  return `http://127.0.0.1:${port}/mcp`;
 }
 
-export function claudeCodeCommand(port: string, token: string): string {
-  return `claude mcp add --transport http cupula http://127.0.0.1:${port}/mcp --header "Authorization: Bearer ${token}"`;
+export function claudeCodeCommand(port: number, token: string): string {
+  return `claude mcp add --transport http cupula ${mcpUrl(port)} --header "Authorization: Bearer ${token}"`;
 }
 
-export function claudeDesktopConfig(token: string): string {
+export function claudeDesktopConfig(connection: McpConnection, token: string): string {
   return JSON.stringify(
     {
       mcpServers: {
         cupula: {
           command: 'node',
-          args: [BRIDGE_PATH],
-          env: { CUPULA_MCP_TOKEN: token },
+          args: [connection.bridgePath],
+          env: { CUPULA_MCP_TOKEN: token, CUPULA_MCP_URL: mcpUrl(connection.port) },
         },
       },
     },
@@ -345,6 +343,7 @@ function RecipesStep({
 }) {
   const t = useT();
   const baseId = useId();
+  const connection = useAiConnection();
   const scopeLabel =
     scope === 'write' ? t('ai.settings.modules.scopeWrite') : t('ai.settings.modules.scopeRead');
   return (
@@ -353,38 +352,53 @@ function RecipesStep({
         title={t('ai.settings.connect.recipes.title')}
         description={t('ai.settings.connect.recipes.description')}
       />
-      <Recipe
-        name={t('ai.settings.connect.recipes.claudeCode.name')}
-        kind={t('ai.settings.connect.recipes.claudeCode.kind')}
-        code={claudeCodeCommand(serverPort(), token)}
-        codeLabel={t('ai.settings.connect.recipes.claudeCode.name')}
-        codeId={`${baseId}-code`}
-        warning={t('ai.settings.connect.recipes.claudeCode.warning')}
-        help={t('ai.settings.connect.recipes.claudeCode.help')}
-        copyLabel={t('ai.settings.connect.recipes.claudeCode.copy')}
-        copied={t('ai.settings.connect.recipes.claudeCode.copied')}
-        failed={t('ai.settings.connect.recipes.copyFailed')}
-      />
-      <Recipe
-        name={t('ai.settings.connect.recipes.claudeDesktop.name')}
-        kind={t('ai.settings.connect.recipes.claudeDesktop.kind')}
-        code={claudeDesktopConfig(token)}
-        codeLabel={t('ai.settings.connect.recipes.claudeDesktop.name')}
-        codeId={`${baseId}-desktop`}
-        help={t('ai.settings.connect.recipes.claudeDesktop.help')}
-        copyLabel={t('ai.settings.connect.recipes.claudeDesktop.copy')}
-        copied={t('ai.settings.connect.recipes.claudeDesktop.copied')}
-        failed={t('ai.settings.connect.recipes.copyFailed')}
-        note={
-          <p className="text-sm text-pretty text-ink-2">
-            {t('ai.settings.connect.recipes.claudeDesktop.fileNoteBefore')}{' '}
-            <code className="rounded-sm border border-line bg-code px-1.5 py-0.5 font-mono text-xs text-ink">
-              CUPULA_MCP_TOKEN_FILE
-            </code>{' '}
-            {t('ai.settings.connect.recipes.claudeDesktop.fileNoteAfter')}
-          </p>
-        }
-      />
+      {connection.data === undefined ? (
+        connection.isError ? (
+          <LoadError
+            size="sm"
+            title={t('ai.settings.connect.recipes.loadError')}
+            error={connection.error}
+            onRetry={() => void connection.refetch()}
+          />
+        ) : (
+          <LoadingRows label={t('ai.settings.connect.recipes.loading')} rows={2} />
+        )
+      ) : (
+        <>
+          <Recipe
+            name={t('ai.settings.connect.recipes.claudeCode.name')}
+            kind={t('ai.settings.connect.recipes.claudeCode.kind')}
+            code={claudeCodeCommand(connection.data.port, token)}
+            codeLabel={t('ai.settings.connect.recipes.claudeCode.name')}
+            codeId={`${baseId}-code`}
+            warning={t('ai.settings.connect.recipes.claudeCode.warning')}
+            help={t('ai.settings.connect.recipes.claudeCode.help')}
+            copyLabel={t('ai.settings.connect.recipes.claudeCode.copy')}
+            copied={t('ai.settings.connect.recipes.claudeCode.copied')}
+            failed={t('ai.settings.connect.recipes.copyFailed')}
+          />
+          <Recipe
+            name={t('ai.settings.connect.recipes.claudeDesktop.name')}
+            kind={t('ai.settings.connect.recipes.claudeDesktop.kind')}
+            code={claudeDesktopConfig(connection.data, token)}
+            codeLabel={t('ai.settings.connect.recipes.claudeDesktop.name')}
+            codeId={`${baseId}-desktop`}
+            help={t('ai.settings.connect.recipes.claudeDesktop.help')}
+            copyLabel={t('ai.settings.connect.recipes.claudeDesktop.copy')}
+            copied={t('ai.settings.connect.recipes.claudeDesktop.copied')}
+            failed={t('ai.settings.connect.recipes.copyFailed')}
+            note={
+              <p className="text-sm text-pretty text-ink-2">
+                {t('ai.settings.connect.recipes.claudeDesktop.fileNoteBefore')}{' '}
+                <code className="rounded-sm border border-line bg-code px-1.5 py-0.5 font-mono text-xs text-ink">
+                  CUPULA_MCP_TOKEN_FILE
+                </code>{' '}
+                {t('ai.settings.connect.recipes.claudeDesktop.fileNoteAfter')}
+              </p>
+            }
+          />
+        </>
+      )}
       <DialogFooter className="items-center sm:justify-between">
         <p className="text-sm text-ink-3">
           {t('ai.settings.connect.footer', { scope: scopeLabel })}

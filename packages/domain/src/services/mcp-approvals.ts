@@ -230,7 +230,9 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
             userId: ctx.userId,
             createdAt: now,
             updatedAt: now,
-            title: `${NOTIFICATION_PREFIX}${input.summary}`.slice(0, LIMITS.title),
+            title: Array.from(`${NOTIFICATION_PREFIX}${input.summary}`)
+              .slice(0, LIMITS.title)
+              .join(''),
             body: client.name,
             link: APPROVALS_LINK,
           })

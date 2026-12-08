@@ -7599,11 +7599,13 @@ export const ptBR = {
           title: 'Ligue a IA no seu app',
           description: 'Escolha a receita do cliente que você vai usar.',
           copyFailed: 'Não deu para copiar. Selecione o texto e copie à mão.',
+          loading: 'Carregando as receitas',
+          loadError: 'Não deu para montar as receitas',
           claudeCode: {
             name: 'Claude Code',
             kind: 'HTTP',
             warning:
-              'O comando inteiro fica no histórico do terminal. Em computador compartilhado, prefira o arquivo de token.',
+              'O comando inteiro fica no histórico do terminal. Em computador compartilhado, prefira a ponte com arquivo de token, como na receita do Claude Desktop.',
             copy: 'Copiar comando',
             copied: 'Comando copiado',
             help: 'Rode no terminal, na pasta do projeto.',

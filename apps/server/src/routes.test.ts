@@ -478,6 +478,7 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['post', '/ai/approvals/{id}/approve'],
   ['post', '/ai/approvals/{id}/reject'],
   ['get', '/ai/activity'],
+  ['get', '/ai/connection'],
   ['patch', '/settings'],
   ['get', '/activity'],
   ['post', '/activity/{id}/undo'],

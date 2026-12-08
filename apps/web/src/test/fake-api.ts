@@ -272,6 +272,7 @@ import {
   type McpApproval,
   type McpApprovalStatus,
   type McpClient,
+  type McpConnection,
   type McpClientScope,
   type Notification,
   type PageAncestor,
@@ -2500,6 +2501,7 @@ export class FakeApi {
   aiActivityItems: McpActivityItem[] = [];
   aiApprovalEffects = new Map<string, () => { ok: true } | { ok: false; reason: string }>();
   aiActivityPageSize = 50;
+  aiConnection: McpConnection = { port: 4317, bridgePath: 'C:\Cupula\scripts\mcp-ponte.ts' };
   activity: ActivityEntry[] = [];
   backups: Backup[] = [];
   jobs: Job[] = [];
@@ -10642,6 +10644,10 @@ export class FakeApi {
 
   #ai(method: string, path: string, query: URLSearchParams, body: unknown): Reply | null {
     const route = `${method} ${path}`;
+    if (route === 'GET /ai/connection') {
+      return ok({ ...this.aiConnection });
+    }
+
     if (route === 'GET /ai/clients') {
       return ok({
         items: [...this.aiClients].sort((a, b) => b.createdAt - a.createdAt),
@@ -10694,7 +10700,6 @@ export class FakeApi {
       }
     }
     if (route === 'GET /ai/approvals') {
-      for (const approval of this.aiApprovals) this.#aiApprovalExpire(approval);
       const status = query.get('status');
       const items = this.aiApprovals
         .filter((item) => status === null || item.status === status)
@@ -10722,7 +10727,6 @@ export class FakeApi {
       return ok(approval);
     }
     if (route === 'GET /ai/activity') {
-      for (const approval of this.aiApprovals) this.#aiApprovalExpire(approval);
       const clientId = query.get('clientId');
       const kind = query.get('kind');
       const approvalItems: McpActivityItem[] = this.aiApprovals.map((approval) => ({

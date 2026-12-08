@@ -5,6 +5,7 @@ import {
   mcpClientCreatedSchema,
   mcpClientListSchema,
   mcpClientSchema,
+  mcpConnectionSchema,
   type McpActivityPage,
   type McpActivityQuery,
   type McpApproval,
@@ -15,8 +16,16 @@ import {
   type McpClientCreated,
   type McpClientList,
   type McpClientPatchInput,
+  type McpConnection,
 } from '@cupula/contracts';
 import { apiRequest } from './client.ts';
+
+export const getAiConnection = (signal?: AbortSignal): Promise<McpConnection> =>
+  apiRequest({
+    path: '/ai/connection',
+    schema: mcpConnectionSchema,
+    ...(signal ? { signal } : {}),
+  });
 
 export const listAiClients = (signal?: AbortSignal): Promise<McpClientList> =>
   apiRequest({

@@ -6,7 +6,15 @@ import { renderApp } from '../../test/render-app.tsx';
 
 const TOKEN_PATTERN = /cmcp_[A-Za-z0-9_-]{43}/;
 
-async function openDialog(api = new FakeApi()) {
+const BRIDGE = 'D:\Apps\cupula\scripts\mcp-ponte.ts';
+
+function connectionApi(port = 5123): FakeApi {
+  const api = new FakeApi();
+  api.aiConnection = { port, bridgePath: BRIDGE };
+  return api;
+}
+
+async function openDialog(api = connectionApi()) {
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
   const view = renderApp('/configuracoes/ia', { api });
@@ -139,6 +147,32 @@ describe('diálogo "Conectar uma IA": passo 3, o token uma vez só', () => {
 });
 
 describe('diálogo "Conectar uma IA": passo 4, as duas receitas', () => {
+  it('sem os dados da conexão, mostra o erro em vez de uma receita errada', async () => {
+    const api = connectionApi();
+    api.force('GET /ai/connection', 500, 'internal_error', 'Falha simulada.');
+    const ctx = await openDialog(api);
+    await createClient(ctx);
+    await ctx.user.click(within(ctx.dialog).getByRole('button', { name: 'Continuar' }));
+
+    expect(
+      await within(ctx.dialog).findByText('Não deu para montar as receitas'),
+    ).toBeInTheDocument();
+    expect(within(ctx.dialog).queryByRole('article', { name: 'Claude Code' })).toBeNull();
+  });
+
+  it('usa a porta 80 do servidor sem cair na 4317', async () => {
+    const ctx = await openDialog(connectionApi(80));
+    const token = (await createClient(ctx)).textContent;
+    await ctx.user.click(within(ctx.dialog).getByRole('button', { name: 'Continuar' }));
+
+    const recipe = within(ctx.dialog).getByRole('article', { name: 'Claude Code' });
+    expect(
+      within(recipe).getByText(
+        `claude mcp add --transport http cupula http://127.0.0.1:80/mcp --header "Authorization: Bearer ${token}"`,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('mostra o comando do Claude Code com o token e o aviso do histórico do terminal', async () => {
     const ctx = await openDialog();
     const { user, dialog, writeText } = ctx;
@@ -148,7 +182,7 @@ describe('diálogo "Conectar uma IA": passo 4, as duas receitas', () => {
 
     expect(within(dialog).getByText('Passo 4 de 4')).toBeInTheDocument();
     const recipe = within(dialog).getByRole('article', { name: 'Claude Code' });
-    const expected = `claude mcp add --transport http cupula http://127.0.0.1:${window.location.port || '4317'}/mcp --header "Authorization: Bearer ${token}"`;
+    const expected = `claude mcp add --transport http cupula http://127.0.0.1:5123/mcp --header "Authorization: Bearer ${token}"`;
     expect(within(recipe).getByText(expected)).toBeInTheDocument();
     expect(within(recipe).getByText(/fica no histórico do terminal/)).toBeInTheDocument();
     expect(within(recipe).getByText('HTTP')).toBeInTheDocument();
@@ -173,8 +207,8 @@ describe('diálogo "Conectar uma IA": passo 4, as duas receitas', () => {
       mcpServers: {
         cupula: {
           command: 'node',
-          args: [expect.stringMatching(/mcp-ponte\.ts$/)],
-          env: { CUPULA_MCP_TOKEN: token },
+          args: [BRIDGE],
+          env: { CUPULA_MCP_TOKEN: token, CUPULA_MCP_URL: 'http://127.0.0.1:5123/mcp' },
         },
       },
     });

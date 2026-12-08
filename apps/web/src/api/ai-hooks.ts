@@ -24,6 +24,7 @@ export interface AiActivityFilters {
 export const aiKeys = {
   all: ['ai'] as const,
   clients: ['ai', 'clients'] as const,
+  connection: ['ai', 'connection'] as const,
   approvals: (status?: McpApprovalStatus) => ['ai', 'approvals', status ?? 'all'] as const,
   activity: (filters: AiActivityFilters) => ['ai', 'activity', filters] as const,
 } as const;
@@ -40,6 +41,14 @@ const APPROVAL_KEYS: readonly QueryKey[] = [
   queryKeys.notifications,
   queryKeys.activity,
 ];
+
+export function useAiConnection() {
+  return useQuery({
+    queryKey: aiKeys.connection,
+    queryFn: ({ signal }) => aiApi.getAiConnection(signal),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
 
 export function useAiClients() {
   return useQuery({
@@ -62,6 +71,7 @@ export function usePatchAiClient() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: McpClientPatchInput }) =>
       aiApi.patchAiClient(id, input),
+    gcTime: 0,
     onSuccess: () => invalidate(client, [aiKeys.clients, queryKeys.activity]),
   });
 }
@@ -85,7 +95,7 @@ export function useApproveAiApproval() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => aiApi.approveAiApproval(id),
-    onSuccess: () => client.invalidateQueries(),
+    onSettled: () => client.invalidateQueries(),
   });
 }
 
@@ -93,7 +103,7 @@ export function useRejectAiApproval() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => aiApi.rejectAiApproval(id),
-    onSuccess: () => invalidate(client, APPROVAL_KEYS),
+    onSettled: () => invalidate(client, APPROVAL_KEYS),
   });
 }
 

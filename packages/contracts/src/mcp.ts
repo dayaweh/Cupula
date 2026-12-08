@@ -149,3 +149,9 @@ export type McpActivityQuery = z.infer<typeof mcpActivityQuerySchema>;
 
 export const mcpActivityPageSchema = pageSchema(mcpActivityItemSchema);
 export type McpActivityPage = z.infer<typeof mcpActivityPageSchema>;
+
+export const mcpConnectionSchema = z.object({
+  port: z.number().int().min(1).max(65_535),
+  bridgePath: z.string().min(1),
+});
+export type McpConnection = z.infer<typeof mcpConnectionSchema>;
