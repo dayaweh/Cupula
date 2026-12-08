@@ -4,7 +4,7 @@
 
 A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda anotações, calendário, tarefas, metas e hábitos, finanças, projetos, pessoas, viagens, sonhos, diário e revisão semanal em um banco criptografado, aberto pela sua senha mestra.
 
-**Local-first, na prática:** os dados ficam nesta máquina, cifrados, e não são guardados em servidor nenhum. Há dois tipos de contato com a internet, e nenhum leva o seu conteúdo:
+**Hoje, na prática:** os dados ficam nesta máquina, cifrados, e não são guardados em servidor nenhum. Há dois tipos de contato com a internet, e nenhum leva o seu conteúdo:
 
 - **Google Calendar**, **opcional e desligado por padrão**: nada vai para o Google até você conectar a sua conta. O passo a passo está em [Google Calendar (opcional)](#google-calendar-opcional).
 - **Recursos online**, ligados por padrão e desligáveis em **Configurações** com um interruptor: mapa e busca de lugares das viagens (OpenFreeMap e Nominatim), cotação de moedas (AwesomeAPI e Frankfurter), busca de imagens livres para o Quadro dos Sonhos (Openverse) e clima da Início (Open-Meteo). Quem fala com esses serviços é o servidor local, com endereços fixos, e só sai o mínimo para a resposta (o termo buscado, o par de moedas, a coordenada arredondada da cidade). Com o interruptor desligado, nenhum pedido sai e o app continua funcionando com o que já está guardado. Os detalhes estão em [SECURITY.md](SECURITY.md).
@@ -71,7 +71,7 @@ Os dados das capturas são inventados; nada é salvo.
 </tr>
 </table>
 
-As capturas são geradas por `node e2e/capturas-readme.ts` a partir da demonstração local; a imagem do celular junta as duas capturas de 360 px numa só, para a grade ter tudo no mesmo tamanho.
+As capturas são geradas por `node e2e/capturas-readme.ts` a partir da demonstração local; o mesmo script junta as duas capturas de 360 px em `celular.png`, para a grade ter tudo no mesmo tamanho.
 
 ### Demonstração local
 

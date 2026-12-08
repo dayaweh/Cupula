@@ -185,6 +185,28 @@ function compactar(arquivo: string): void {
   throw new Error(`Não foi possível deixar ${arquivo} abaixo de 300 kB.`);
 }
 
+async function juntarCelular(browser: Browser): Promise<void> {
+  const telas = ['inicio-celular.png', 'calendario-semana-celular.png'].map(
+    (nome) => `data:image/png;base64,${readFileSync(join(SAIDA, nome)).toString('base64')}`,
+  );
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: ALTURA },
+    deviceScaleFactor: 1,
+  });
+  await page.setContent(
+    `<body style="margin:0;height:${ALTURA}px;display:flex;justify-content:center;align-items:center;gap:80px;background:#ece6da">` +
+      telas.map((src) => `<img src="${src}" style="height:740px">`).join('') +
+      '</body>',
+  );
+  await page.waitForFunction(() =>
+    Array.from(document.images).every((imagem) => imagem.complete && imagem.naturalWidth > 0),
+  );
+  const arquivo = join(SAIDA, 'celular.png');
+  await page.screenshot({ path: arquivo });
+  await page.close();
+  compactar(arquivo);
+}
+
 const servidor = createServer((pedido, respostaHttp) => {
   const alvo = resposta(pedido.url ?? '/');
   if (alvo === null) {
@@ -213,6 +235,7 @@ try {
   for (const captura of CAPTURAS) {
     await capturar(browser, `http://127.0.0.1:${endereco.port}`, captura);
   }
+  await juntarCelular(browser);
 } finally {
   await browser.close();
   servidor.close();
