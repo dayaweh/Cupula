@@ -2502,7 +2502,7 @@ export class FakeApi {
   aiActivityItems: McpActivityItem[] = [];
   aiApprovalEffects = new Map<string, () => { ok: true } | { ok: false; reason: string }>();
   aiActivityPageSize = 50;
-  aiConnection: McpConnection = { port: 4317, bridgePath: 'C:\Cupula\scripts\mcp-ponte.ts' };
+  aiConnection: McpConnection = { port: 4317, bridgePath: 'C:/Cupula/scripts/mcp-ponte.ts' };
   activity: ActivityEntry[] = [];
   backups: Backup[] = [];
   jobs: Job[] = [];

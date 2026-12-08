@@ -1,6 +1,12 @@
 import type { McpClientScope, McpConnection } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
   Badge,
   Button,
   Dialog,
@@ -409,7 +415,15 @@ function RecipesStep({
   );
 }
 
-function ConnectBody({ close, setBusy }: { close: () => void; setBusy: (busy: boolean) => void }) {
+function ConnectBody({
+  close,
+  setBusy,
+  onTokenOnScreen,
+}: {
+  close: () => void;
+  setBusy: (busy: boolean) => void;
+  onTokenOnScreen: (visible: boolean) => void;
+}) {
   const t = useT();
   const notifyError = useErrorToast();
   const create = useCreateAiClient();
@@ -422,6 +436,13 @@ function ConnectBody({ close, setBusy }: { close: () => void; setBusy: (busy: bo
   const [token, setToken] = useState<string | null>(null);
 
   useEffect(() => reset, [reset]);
+
+  useEffect(() => {
+    onTokenOnScreen(token !== null);
+    return () => {
+      onTokenOnScreen(false);
+    };
+  }, [token, onTokenOnScreen]);
 
   const submitPassword = (password: string) => {
     setPasswordError(undefined);
@@ -520,23 +541,50 @@ export function AiConnectDialog({
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
+  const [tokenOnScreen, setTokenOnScreen] = useState(false);
+  const [confirmingClose, setConfirmingClose] = useState(false);
+
+  const closeNow = () => {
+    setConfirmingClose(false);
+    setTokenOnScreen(false);
+    onOpenChange(false);
+  };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (busy && !next) return;
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent closeLabel={t('common.close')} size="lg">
-        <ConnectBody
-          close={() => {
-            onOpenChange(false);
-          }}
-          setBusy={setBusy}
-        />
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (busy && !next) return;
+          if (!next && tokenOnScreen) {
+            setConfirmingClose(true);
+            return;
+          }
+          onOpenChange(next);
+        }}
+      >
+        <DialogContent closeLabel={t('common.close')} size="lg">
+          <ConnectBody close={closeNow} setBusy={setBusy} onTokenOnScreen={setTokenOnScreen} />
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={open && confirmingClose} onOpenChange={setConfirmingClose}>
+        <AlertDialogContent>
+          <AlertDialogTitle>{t('ai.settings.connect.closeConfirm.title')}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t('ai.settings.connect.closeConfirm.description')}
+          </AlertDialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            <AlertDialogCancel asChild>
+              <Button variant="secondary">{t('ai.settings.connect.closeConfirm.keep')}</Button>
+            </AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <Button variant="danger" onClick={closeNow}>
+                {t('ai.settings.connect.closeConfirm.confirm')}
+              </Button>
+            </AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

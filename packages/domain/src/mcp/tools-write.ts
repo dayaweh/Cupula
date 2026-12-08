@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import {
   daySchema,
   eventCreateInputSchema,
@@ -21,9 +21,10 @@ import type {
 import { formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
+import { liveDescendantIds } from '../services/mcp-gate.ts';
 import { userTimeZone } from '../services/settings.ts';
 import { weekStartOf } from '../today/week.ts';
-import { habitLogs, newId, pages } from '@cupula/db';
+import { habitLogs, newId } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
 import { markdownToDoc } from './render.ts';
 import {
@@ -265,26 +266,7 @@ function appendMarkdown(
 }
 
 function liveSubpageCount(deps: McpToolDeps, id: string): number {
-  const seen = new Set<string>([id]);
-  let level: string[] = [id];
-  let count = 0;
-  while (level.length > 0) {
-    const rows = deps.core.db
-      .select({ id: pages.id })
-      .from(pages)
-      .where(and(inArray(pages.parentId, level), isNull(pages.deletedAt)))
-      .all();
-    level = [];
-    for (const row of rows) {
-      if (seen.has(row.id)) {
-        continue;
-      }
-      seen.add(row.id);
-      count += 1;
-      level.push(row.id);
-    }
-  }
-  return count;
+  return liveDescendantIds(deps.core.db, id).length;
 }
 
 function noteState(deps: McpToolDeps, ctx: Ctx, id: string): ItemState {
@@ -442,7 +424,7 @@ function editEventSummary(
   const calendarPart =
     source.id === target.id
       ? `calendário ${calendarLabel(source.name)}${isGoogle(source) ? ' (Google)' : ''}`
-      : `calendário ${calendarLabel(source.name)} → ${calendarLabel(target.name)}${isGoogle(target) ? ' (Google)' : ''}`;
+      : `calendário ${calendarLabel(source.name)}${isGoogle(source) ? ' (Google)' : ''} → ${calendarLabel(target.name)}${isGoogle(target) ? ' (Google)' : ''}`;
   return `Editar o evento ${quoted(title)}: ${[...labels, calendarPart].join(', ')}`;
 }
 
@@ -694,17 +676,12 @@ export function writeItemState(
   }
 }
 
-export function isWriteTool(name: string): boolean {
-  return WRITE_TOOLS.some((tool) => tool.name === name);
-}
-
 export const WRITE_TOOLS: readonly McpTool[] = [
   defineTool({
     name: 'criar_nota',
     description: 'Cria uma nota com título, pasta opcional e texto em markdown simples.',
     module: 'notes',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       titulo: titleText('Dê um título à nota.'),
       pastaId: idSchema.optional(),
@@ -720,7 +697,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Acrescenta texto ao fim de uma nota, sem reescrever o que já existe.',
     module: 'notes',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema, texto: textoSchema }),
     run(deps, ctx, args): McpToolOutput {
       return acrescentarNaNota(deps, ctx, args);
@@ -732,7 +708,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Muda o título de uma nota.',
     module: 'notes',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema, titulo: titleText('Dê um título à nota.') }),
     run(deps, ctx, args): McpToolOutput {
       return renomearNota(deps, ctx, args);
@@ -744,7 +719,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Cria uma tarefa com título, projeto, prazo, prioridade e foco opcionais.',
     module: 'projects',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       titulo: titleText('Dê um título à tarefa.'),
       projetoId: idSchema.optional(),
@@ -762,7 +736,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Edita título, projeto, prazo, prioridade, status e foco de uma tarefa.',
     module: 'projects',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z
       .strictObject({
         id: idSchema,
@@ -787,7 +760,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Marca uma tarefa como concluída.',
     module: 'projects',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       return concluirTarefa(deps, ctx, args);
@@ -799,7 +771,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Reabre uma tarefa concluída.',
     module: 'projects',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       return reabrirTarefa(deps, ctx, args);
@@ -811,7 +782,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Cria um evento ou lembrete de agenda; no Google, vira pedido de aprovação.',
     module: 'agenda',
     scope: 'write',
-    requiresApproval: true,
     inputSchema: z.strictObject({
       titulo: titleText('Dê um título ao evento.'),
       calendarioId: idSchema.optional(),
@@ -846,7 +816,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
       'Edita um evento; numa série mexe só na ocorrência pedida e no Google vira pedido.',
     module: 'agenda',
     scope: 'write',
-    requiresApproval: true,
     inputSchema: z
       .strictObject({
         id: idSchema,
@@ -909,7 +878,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Cria um lembrete do sino.',
     module: 'agenda',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       titulo: titleText('Dê um título ao lembrete.'),
       quando: timestampSchema,
@@ -925,7 +893,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Marca ou desmarca um dia de um hábito.',
     module: 'goals',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       id: idSchema,
       dia: daySchema.optional(),
@@ -941,7 +908,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Acrescenta texto ao diário de hoje, criando a nota do dia se faltar.',
     module: 'journal',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({ texto: textoSchema }),
     run(deps, ctx, args): McpToolOutput {
       return escreverNoDiario(deps, ctx, args);
@@ -953,7 +919,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Lança uma despesa ou receita simples numa conta, com categoria obrigatória.',
     module: 'finance',
     scope: 'write',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       tipo: z.enum(['expense', 'income'], 'Use despesa ou receita.'),
       valorCents: z.int().positive('Informe um valor em centavos maior que zero.'),
@@ -972,7 +937,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Manda uma nota para a lixeira; sempre pede aprovação na Cúpula.',
     module: 'notes',
     scope: 'write',
-    requiresApproval: true,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const state = noteState(deps, ctx, args.id);
@@ -993,7 +957,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     description: 'Apaga uma tarefa e as subtarefas; sempre pede aprovação na Cúpula.',
     module: 'projects',
     scope: 'write',
-    requiresApproval: true,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const state = taskState(deps, ctx, args.id);
@@ -1015,7 +978,6 @@ export const WRITE_TOOLS: readonly McpTool[] = [
       'Apaga um evento sem recorrência ou uma ocorrência de série; sempre pede aprovação.',
     module: 'agenda',
     scope: 'write',
-    requiresApproval: true,
     inputSchema: z.strictObject({ id: idSchema, ocorrencia: timestampSchema.optional() }),
     run(deps, ctx, args): McpToolOutput {
       const event = eventToDelete(deps, ctx, args);

@@ -2,11 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { MCP_LIMITS } from '@cupula/contracts';
 import type { McpClient, McpClientScope } from '@cupula/contracts';
-import { mcpClients, newId, scoped, touch } from '@cupula/db';
+import { mcpApprovals, mcpClients, newId, notifications, scoped, touch } from '@cupula/db';
 import type { McpClient as McpClientRow } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
+import { APPROVALS_LINK, approvalNotificationTitle } from './mcp-approvals.ts';
 
 export const MCP_TOKEN_PREFIX = 'cmcp_';
 export const MCP_TOKEN_PATTERN = /^cmcp_[A-Za-z0-9_-]{43}$/;
@@ -37,7 +38,6 @@ export interface McpClientsService {
   setScope(ctx: Ctx, id: string, scope: McpClientScope): McpClient;
   revoke(ctx: Ctx, id: string): McpClient;
   authenticate(token: string, now: number): McpAuthenticatedClient | null;
-  touch(clientId: string, now: number): void;
 }
 
 function hashToken(token: string): string {
@@ -166,6 +166,41 @@ export function createMcpClientsService(core: Core): McpClientsService {
         return toClient(row);
       }
       const now = ctx.now();
+      const pendentes = db
+        .select({ summary: mcpApprovals.summary })
+        .from(mcpApprovals)
+        .where(
+          and(
+            scoped(mcpApprovals, ctx.userId),
+            eq(mcpApprovals.clientId, id),
+            eq(mcpApprovals.status, 'pending'),
+          ),
+        )
+        .all();
+      db.update(mcpApprovals)
+        .set({ status: 'rejected', decidedAt: now, ...touch(now) })
+        .where(
+          and(
+            scoped(mcpApprovals, ctx.userId),
+            eq(mcpApprovals.clientId, id),
+            eq(mcpApprovals.status, 'pending'),
+          ),
+        )
+        .run();
+      for (const pendente of pendentes) {
+        db.update(notifications)
+          .set({ readAt: now, ...touch(now) })
+          .where(
+            and(
+              scoped(notifications, ctx.userId),
+              isNull(notifications.readAt),
+              eq(notifications.title, approvalNotificationTitle(pendente.summary)),
+              eq(notifications.body, row.name),
+              eq(notifications.link, APPROVALS_LINK),
+            ),
+          )
+          .run();
+      }
       db.update(mcpClients)
         .set({ revokedAt: now, ...touch(now) })
         .where(and(scoped(mcpClients, ctx.userId), eq(mcpClients.id, id)))
@@ -193,10 +228,6 @@ export function createMcpClientsService(core: Core): McpClientsService {
       }
       markUsed(row.id, now);
       return { client: toClient(row), userId: row.userId };
-    },
-
-    touch(clientId, now) {
-      markUsed(clientId, now);
     },
   };
 }

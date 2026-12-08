@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { activityLog, calendars, events, financeTransactions, habitLogs, newId } from '@cupula/db';
+import {
+  activityLog,
+  calendars,
+  events,
+  financeTransactions,
+  habitLogs,
+  newId,
+  pages,
+} from '@cupula/db';
+import { eq } from 'drizzle-orm';
 import type { McpModule } from '@cupula/contracts';
 import type { EditorBlock } from '@cupula/contracts';
 import { addDays, formatDay } from '../calendar-time.ts';
@@ -489,5 +498,24 @@ describe('ferramentas de escrita: eventos (2.5)', () => {
     assertNoForbiddenFields(resposta);
     expect((resposta['pedido'] as { status: string }).status).toBe('pending');
     expect(h.services.events.get(h.fixture.ctx, event.id).id).toBe(event.id);
+  });
+});
+
+describe('ferramentas de escrita: subpáginas vivas (achado 5)', () => {
+  it('apagar_nota conta a subpágina viva embaixo de uma subpágina apagada, como o trash', async () => {
+    const h = await open();
+    const ctx = h.fixture.ctx;
+    const casa = h.services.pages.create(ctx, { title: 'Casa' });
+    const meio = h.services.pages.create(ctx, { title: 'Meio', parentId: casa.id });
+    h.services.pages.create(ctx, { title: 'Filha', parentId: meio.id });
+    h.fixture.handle.db
+      .update(pages)
+      .set({ deletedAt: h.fixture.env.clock.now() })
+      .where(eq(pages.id, meio.id))
+      .run();
+    const resposta = h.call('apagar_nota', { id: casa.id }) as {
+      pedido: { resumo: string };
+    };
+    expect(resposta.pedido.resumo).toBe('Apagar a nota "Casa" e 1 subpágina');
   });
 });

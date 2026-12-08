@@ -17,6 +17,7 @@ const REDIRECT_MESSAGE = 'A Cúpula respondeu com um redirecionamento inesperado
 const TOO_LARGE_MESSAGE = 'A resposta da Cúpula passou do limite de 8 MiB.';
 const INPUT_TOO_LARGE_MESSAGE = 'A mensagem da entrada passou do limite de 8 MiB.';
 const EMPTY_RESPONSE_MESSAGE = 'A Cúpula fechou a resposta sem devolver o pedido.';
+const RATE_LIMIT_MESSAGE = 'Muitas falhas de autenticação. Tente de novo em um minuto.';
 
 class BridgeConfigError extends Error {}
 
@@ -102,8 +103,13 @@ function escreverErro(io: BridgeIo, id: unknown, code: number, message: string):
   escrever(io, { jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 }
 
-function temErroRpc(value: unknown): boolean {
-  return isRecord(value) && isRecord(value['error']);
+function ehRespostaJsonRpc(value: unknown): boolean {
+  return isRecord(value) && value['jsonrpc'] === '2.0';
+}
+
+function mensagemDeErroHttp(status: number): string {
+  if (status === 429) return RATE_LIMIT_MESSAGE;
+  return `A Cúpula respondeu com erro (HTTP ${String(status)}).`;
 }
 
 async function repassarSse(
@@ -236,15 +242,15 @@ async function repassarMensagem(
       if (comResposta) escreverErro(io, id, -32000, TOO_LARGE_MESSAGE);
       return;
     }
+    if (!comResposta) return;
+
     if (texto.trim() === '') {
-      if (!response.ok && comResposta) {
-        escreverErro(
-          io,
-          id,
-          -32000,
-          `A Cúpula respondeu com erro (HTTP ${String(response.status)}).`,
-        );
-      }
+      escreverErro(
+        io,
+        id,
+        -32000,
+        response.ok ? EMPTY_RESPONSE_MESSAGE : mensagemDeErroHttp(response.status),
+      );
       return;
     }
 
@@ -252,30 +258,21 @@ async function repassarMensagem(
     try {
       payload = JSON.parse(texto) as unknown;
     } catch {
-      if (comResposta) {
-        escreverErro(
-          io,
-          id,
-          -32000,
-          response.ok
-            ? 'A Cúpula devolveu uma resposta inválida. Tente de novo.'
-            : `A Cúpula respondeu com erro (HTTP ${String(response.status)}).`,
-        );
-      }
-      return;
+      payload = undefined;
     }
 
-    if (comResposta && !response.ok && !temErroRpc(payload)) {
-      escreverErro(
-        io,
-        id,
-        -32000,
-        `A Cúpula respondeu com erro (HTTP ${String(response.status)}).`,
-      );
+    if (ehRespostaJsonRpc(payload)) {
+      escrever(io, payload);
       return;
     }
-
-    if (comResposta) escrever(io, payload);
+    escreverErro(
+      io,
+      id,
+      -32000,
+      response.ok
+        ? 'A Cúpula devolveu uma resposta inválida. Tente de novo.'
+        : mensagemDeErroHttp(response.status),
+    );
   } catch (error) {
     if (comResposta) {
       if (error instanceof RespostaGrandeDemais) {

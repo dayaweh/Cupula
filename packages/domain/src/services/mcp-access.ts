@@ -59,6 +59,12 @@ function readSummary(entityType: string | null): string {
   return entityType === null ? 'Leitura' : `Leitura em ${entityType}`;
 }
 
+function accessSummary(outcome: McpAccessOutcome, tool: string, entityType: string | null): string {
+  if (outcome === 'denied') return `Recusado · ${tool}`;
+  if (outcome === 'error') return `Falhou · ${tool}`;
+  return readSummary(entityType);
+}
+
 function acceptsUndo(
   core: Core,
   row: { entityType: string; undoable: boolean; action: string; undoneAt: number | null },
@@ -140,7 +146,7 @@ export function createMcpAccessService(core: Core): McpAccessService {
             clientId: row.clientId,
             clientName: row.clientName,
             tool: row.tool,
-            summary: readSummary(row.entityType),
+            summary: accessSummary(row.outcome, row.tool, row.entityType),
             entityType: row.entityType,
             entityId: row.entityIdsJson?.[0] ?? null,
             outcome: row.outcome,

@@ -19,6 +19,7 @@ import {
 import { useState } from 'react';
 import { isApiError } from '../api/client.ts';
 import { useErrorToast } from '../api/feedback.ts';
+import { useAiClients } from '../api/ai-hooks.ts';
 import { useActivity, useUndoActivity } from '../api/hooks.ts';
 import { useDocumentTitle } from '../shell/document-title.ts';
 import { LoadError, LoadingRows } from './query-state.tsx';
@@ -173,7 +174,28 @@ const ENTITY_LABELS = {
   task_unfocus: 'activity.entities.taskUnfocus',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
 
-function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
+function actorLabel(
+  entry: ActivityEntry,
+  clientNames: ReadonlyMap<string, string> | null,
+  t: ReturnType<typeof useT>,
+): string {
+  if (entry.actorType !== 'mcp') return t(ACTOR_LABELS[entry.actorType]);
+  if (clientNames === null) return t(ACTOR_LABELS.mcp);
+  const name = entry.actorId === null ? undefined : clientNames.get(entry.actorId);
+  return name === undefined
+    ? t('activity.actors.mcpRemoved')
+    : t('activity.actors.mcpClient', { name });
+}
+
+function ActivityRow({
+  entry,
+  now,
+  clientNames,
+}: {
+  entry: ActivityEntry;
+  now: number;
+  clientNames: ReadonlyMap<string, string> | null;
+}) {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
@@ -190,7 +212,7 @@ function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
       <div className="grid min-w-0 flex-1 basis-48 gap-0.5">
         <p className="text-base text-ink">{entry.summary}</p>
         <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-ink-3">
-          <span>{t(ACTOR_LABELS[entry.actorType])}</span>
+          <span>{actorLabel(entry, clientNames, t)}</span>
           <span aria-hidden="true">·</span>
           <span>{t(ACTION_LABELS[entry.action])}</span>
           <span aria-hidden="true">·</span>
@@ -253,6 +275,10 @@ export function ActivityPage() {
   const activity = useActivity();
   const [now] = useState(() => Date.now());
   const entries = activity.data?.pages.flatMap((page) => page.items) ?? [];
+  const clients = useAiClients();
+  const clientNames = clients.data
+    ? new Map(clients.data.items.map((client) => [client.id, client.name]))
+    : null;
 
   return (
     <>
@@ -284,7 +310,7 @@ export function ActivityPage() {
           <Card padding="none">
             <ol className="divide-y divide-line">
               {entries.map((entry) => (
-                <ActivityRow key={entry.id} entry={entry} now={now} />
+                <ActivityRow key={entry.id} entry={entry} now={now} clientNames={clientNames} />
               ))}
             </ol>
           </Card>

@@ -90,7 +90,9 @@ export function listMcpTools(
 }
 
 function errorOutcome(rpcCode: number): McpAccessOutcome {
-  return rpcCode === MCP_RPC_ERRORS.FORBIDDEN || rpcCode === MCP_RPC_ERRORS.NOT_FOUND
+  return rpcCode === MCP_RPC_ERRORS.FORBIDDEN ||
+    rpcCode === MCP_RPC_ERRORS.NOT_FOUND ||
+    rpcCode === MCP_RPC_ERRORS.MODULE_DISABLED
     ? 'denied'
     : 'error';
 }

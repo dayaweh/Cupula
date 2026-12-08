@@ -19,9 +19,14 @@ import {
   useToast,
 } from '@cupula/ui';
 import { ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { useAiApprovals, useApproveAiApproval, useRejectAiApproval } from '../../api/ai-hooks.ts';
+import {
+  APPROVALS_POLL_MS,
+  useAiApprovals,
+  useApproveAiApproval,
+  useRejectAiApproval,
+} from '../../api/ai-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
@@ -202,11 +207,19 @@ export function AiApprovalsPage() {
   const { toast } = useToast();
   const notifyError = useErrorToast();
   useDocumentTitle(t('ai.approvals.title'));
-  const approvals = useAiApprovals();
+  const approvals = useAiApprovals(undefined, { poll: true });
   const approve = useApproveAiApproval();
   const reject = useRejectAiApproval();
   const [tab, setTab] = useState<Tab>('waiting');
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+    }, APPROVALS_POLL_MS);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, []);
   const busy = approve.isPending || reject.isPending;
 
   const items = approvals.data?.items ?? [];

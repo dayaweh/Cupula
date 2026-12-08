@@ -158,7 +158,7 @@ describe('Atividade da IA: linha do tempo', () => {
     expect(within(row).queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('leitura negada ou com erro leva uma etiqueta própria', async () => {
+  it('leitura negada ou com erro aparece como recusa ou falha, nunca como "Leu"', async () => {
     const api = newApi();
     const code = api.addAiClient('Claude Code');
     api.addAiRead({
@@ -175,10 +175,44 @@ describe('Atividade da IA: linha do tempo', () => {
     });
     openActivity(api);
 
-    expect(await screen.findByText('Negado')).toBeVisible();
-    expect(screen.getByText('Falhou')).toBeVisible();
-    expect(screen.getByText('Leu o diário')).toBeVisible();
-    expect(screen.getByText('Leu pessoas')).toBeVisible();
+    expect(await screen.findByText('Recusado · ler_diario')).toBeVisible();
+    expect(screen.getByText('Falhou · ler_pessoa')).toBeVisible();
+    expect(screen.getByText('Recusa')).toBeVisible();
+    expect(screen.getByText('Falha')).toBeVisible();
+    expect(screen.queryByText('Leu o diário')).not.toBeInTheDocument();
+    expect(screen.queryByText('Leu pessoas')).not.toBeInTheDocument();
+  });
+
+  it('recusa de escrita aparece como "Recusado · ferramenta", nunca como "Leitura · leu"', async () => {
+    const api = newApi();
+    const code = api.addAiClient('Claude Code');
+    api.addAiRead({
+      clientId: code.id,
+      tool: 'criar_tarefa',
+      entityType: 'task',
+      outcome: 'denied',
+    });
+    openActivity(api);
+
+    const row = (await screen.findByText('Recusado · criar_tarefa')).closest('li') as HTMLElement;
+    expect(within(row).getByText('Recusa')).toBeVisible();
+    expect(within(row).queryByText('Leitura')).not.toBeInTheDocument();
+    expect(within(row).queryByText(/Leu tarefas/)).not.toBeInTheDocument();
+  });
+
+  it('falha de escrita aparece como "Falhou · ferramenta"', async () => {
+    const api = newApi();
+    const code = api.addAiClient('Claude Code');
+    api.addAiRead({
+      clientId: code.id,
+      tool: 'editar_nota',
+      entityType: 'page',
+      outcome: 'error',
+    });
+    openActivity(api);
+
+    expect(await screen.findByText('Falhou · editar_nota')).toBeVisible();
+    expect(screen.getByText('Falha')).toBeVisible();
   });
 
   it('pedido: o estado e o link para o pedido', async () => {

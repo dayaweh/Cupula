@@ -35,7 +35,6 @@ export interface McpTool {
   readonly inputSchema: z.ZodType;
   readonly module: McpToolModule;
   readonly scope: McpToolScope;
-  readonly requiresApproval: boolean;
   run(deps: McpToolDeps, ctx: Ctx, args: unknown): McpToolOutput;
 }
 
@@ -45,7 +44,6 @@ export interface McpToolDefinition<S extends z.ZodType> {
   readonly inputSchema: S;
   readonly module: McpToolModule;
   readonly scope: McpToolScope;
-  readonly requiresApproval: boolean;
   run(deps: McpToolDeps, ctx: Ctx, args: z.output<S>): McpToolOutput;
 }
 

@@ -84,10 +84,17 @@ export function useRevokeAiClient() {
   });
 }
 
-export function useAiApprovals(status?: McpApprovalStatus) {
+export const APPROVALS_POLL_MS = 30_000;
+
+export function useAiApprovals(
+  status?: McpApprovalStatus,
+  options: { readonly poll?: boolean } = {},
+) {
   return useQuery({
     queryKey: aiKeys.approvals(status),
     queryFn: ({ signal }) => aiApi.listAiApprovals(status, signal),
+    refetchInterval: options.poll === true ? APPROVALS_POLL_MS : false,
+    refetchIntervalInBackground: false,
   });
 }
 

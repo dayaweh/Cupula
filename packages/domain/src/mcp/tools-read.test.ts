@@ -542,6 +542,36 @@ describe('ferramentas de leitura (2.4)', () => {
 });
 
 describe('correções da revisão do PR #35 (fase 11)', () => {
+  it('ver_agenda devolve ocorrencia e repete, para a IA passar a editar_evento o que é (achado 7)', async () => {
+    const h = await open();
+    const now = h.fixture.env.clock.now();
+    const hoje = formatDay(now, TIME_ZONE);
+    const calendarId = h.services.calendars.ensureDefault(h.ctx).id;
+    h.services.events.create(h.ctx, {
+      calendarId,
+      title: 'Academia em série',
+      allDay: false,
+      startAt: now + 3_600_000,
+      endAt: now + 7_200_000,
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=DAILY;COUNT=3',
+    });
+    h.services.events.create(h.ctx, {
+      calendarId,
+      title: 'Dentista avulso',
+      allDay: false,
+      startAt: now + 10_800_000,
+      endAt: now + 14_400_000,
+      timeZone: TIME_ZONE,
+    });
+    const agenda = h.call('ver_agenda', { de: hoje, ate: hoje });
+    const itens = agenda['itens'] as { titulo: string; ocorrencia: number; repete: boolean }[];
+    const emSerie = itens.find((item) => item.titulo === 'Academia em série');
+    const avulso = itens.find((item) => item.titulo === 'Dentista avulso');
+    expect(emSerie).toMatchObject({ ocorrencia: now + 3_600_000, repete: true });
+    expect(avulso).toMatchObject({ ocorrencia: now + 10_800_000, repete: false });
+  });
+
   it('ver_agenda não expõe idade nem ano de nascimento de Pessoas', async () => {
     const h = await open();
     const s = seed(h);

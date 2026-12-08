@@ -12,7 +12,7 @@ import {
   useToast,
   type BadgeProps,
 } from '@cupula/ui';
-import { Bot, Eye, Pencil, ShieldCheck, Undo2, type LucideIcon } from 'lucide-react';
+import { Bot, Eye, Pencil, ShieldAlert, ShieldCheck, Undo2, type LucideIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useAiActivity, useAiApprovals, useAiClients } from '../../api/ai-hooks.ts';
@@ -88,7 +88,10 @@ function ActivityRow({
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const undo = useUndoActivity();
-  const style = KIND_STYLE[item.kind];
+  const refused = item.kind === 'read' && item.outcome !== 'ok';
+  const style = refused
+    ? { icon: ShieldAlert, seal: 'bg-danger-soft text-danger-ink', tone: 'danger' as const }
+    : KIND_STYLE[item.kind];
   const Icon = style.icon;
   const link = item.kind === 'write' ? entityLink(item.entityType, item.entityId) : null;
   const state = item.kind === 'approval' ? approvalState(approval, now) : null;
@@ -96,6 +99,10 @@ function ActivityRow({
   let text: string;
   if (item.kind === 'write') {
     text = item.summary;
+  } else if (refused) {
+    text = t(item.outcome === 'error' ? 'ai.activity.failed' : 'ai.activity.refused', {
+      tool: item.tool,
+    });
   } else if (item.kind === 'read') {
     text = t('ai.activity.read.verb', { what: t(readTypeKey(item.entityType)) });
   } else {
@@ -112,13 +119,21 @@ function ActivityRow({
       </span>
       <div className="grid min-w-0 flex-1 basis-56 gap-1">
         <p className="flex flex-wrap items-center gap-2 text-base text-ink">
-          <Badge tone={style.tone}>{t(`ai.activity.kinds.${item.kind}`)}</Badge>
+          <Badge tone={style.tone}>
+            {refused
+              ? t(
+                  item.outcome === 'error'
+                    ? 'ai.activity.kinds.failed'
+                    : 'ai.activity.kinds.refused',
+                )
+              : t(`ai.activity.kinds.${item.kind}`)}
+          </Badge>
           <span className="min-w-0 text-pretty">{text}</span>
         </p>
         <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-ink-3">
           <Bot aria-hidden="true" className="size-3.5" />
           <span>{item.clientName}</span>
-          {item.kind === 'read' ? (
+          {item.kind === 'read' && !refused ? (
             <>
               <span aria-hidden="true">·</span>
               <span>{t('ai.activity.noContent')}</span>
@@ -127,12 +142,6 @@ function ActivityRow({
         </p>
       </div>
       <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3 max-sm:w-full max-sm:justify-between">
-        {item.kind === 'read' && item.outcome === 'denied' ? (
-          <Badge tone="danger">{t('ai.activity.read.denied')}</Badge>
-        ) : null}
-        {item.kind === 'read' && item.outcome === 'error' ? (
-          <Badge tone="danger">{t('ai.activity.read.error')}</Badge>
-        ) : null}
         {state === null ? null : (
           <Badge
             tone={state === 'executed' ? 'success' : state === 'failed' ? 'danger' : 'warning'}

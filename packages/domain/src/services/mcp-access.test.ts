@@ -143,6 +143,37 @@ describe('mcp-access (3.1)', () => {
     expect(service.list(fixture.ctx, { kind: 'write', limit: 10 }).items).toHaveLength(1);
   });
 
+  it('mostra recusa e falha de escrita com o nome da ferramenta, nunca como leitura', () => {
+    service.record(fixture.ctx, {
+      clientId,
+      tool: 'criar_tarefa',
+      entityType: 'task',
+      entityIds: null,
+      outcome: 'denied',
+    });
+    service.record(fixture.ctx, {
+      clientId,
+      tool: 'editar_nota',
+      entityType: 'page',
+      entityIds: null,
+      outcome: 'error',
+    });
+    service.record(fixture.ctx, {
+      clientId,
+      tool: 'ler_tarefa',
+      entityType: 'task',
+      entityIds: ['a'],
+      outcome: 'ok',
+    });
+    const items = service.list(fixture.ctx, { kind: 'read', limit: 10 }).items;
+    const porFerramenta = new Map(items.map((item) => [item.tool, item]));
+    expect(porFerramenta.get('criar_tarefa')?.summary).toBe('Recusado · criar_tarefa');
+    expect(porFerramenta.get('criar_tarefa')?.outcome).toBe('denied');
+    expect(porFerramenta.get('editar_nota')?.summary).toBe('Falhou · editar_nota');
+    expect(porFerramenta.get('editar_nota')?.outcome).toBe('error');
+    expect(porFerramenta.get('ler_tarefa')?.summary).toBe('Leitura em task');
+  });
+
   it('ignora escrita de ator que não é mcp', () => {
     insertWrite(fixture.env.clock.now(), 'user');
     expect(service.list(fixture.ctx, { limit: 10 }).items).toEqual([]);

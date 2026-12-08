@@ -172,6 +172,25 @@ describe('revisão do PR #36: argumentos e resumo antes do pedido', () => {
     expect(inside.includes('\uFFFD')).toBe(false);
   });
 
+  it('editar_evento que move do Google para local mostra (Google) na origem (achado 7)', async () => {
+    const h = await open();
+    const googleId = googleCalendar(h, 'Trabalho');
+    const local = h.services.calendars.ensureDefault(h.fixture.ctx);
+    const now = h.fixture.env.clock.now();
+    const evento = h.services.events.create(h.fixture.ctx, {
+      calendarId: googleId,
+      title: 'Reunião do Google',
+      allDay: false,
+      startAt: now + 3_600_000,
+      endAt: now + 7_200_000,
+      timeZone: TIME_ZONE,
+    });
+    const pedido = pedidoOf(h.call('editar_evento', { id: evento.id, calendarioId: local.id }));
+    expect(pedido.resumo).toBe(
+      'Editar o evento "Reunião do Google": calendário Trabalho (Google) → Pessoal',
+    );
+  });
+
   it('editar_evento que vira pedido lista os campos e o calendário de origem e destino', async () => {
     const h = await open();
     const id = localEvent(h, 'Reunião');

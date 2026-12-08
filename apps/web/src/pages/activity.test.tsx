@@ -210,3 +210,32 @@ describe('Atividades: rótulos do diário, da revisão e do foco (fase 10, 2.16)
     }
   });
 });
+
+describe('Atividades: ator da IA conectada (fase 11, 2.10)', () => {
+  it('mostra "MCP · nome do cliente" quando o cliente existe', async () => {
+    const api = new FakeApi().install();
+    const cliente = api.addAiClient('Claude Desktop', 'write');
+    const entrada = api.log('create', 'task', 'tarefa-1', 'Tarefa criada pela IA');
+    entrada.actorType = 'mcp';
+    entrada.actorId = cliente.id;
+    renderActivity(api);
+
+    await waitFor(() => {
+      expect(screen.getByText('MCP · Claude Desktop')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Integração')).not.toBeInTheDocument();
+  });
+
+  it('mostra "MCP · cliente removido" quando o cliente não existe mais', async () => {
+    const api = new FakeApi().install();
+    const entrada = api.log('update', 'task', 'tarefa-2', 'Tarefa alterada pela IA');
+    entrada.actorType = 'mcp';
+    entrada.actorId = 'cliente-apagado';
+    renderActivity(api);
+
+    await waitFor(() => {
+      expect(screen.getByText('MCP · cliente removido')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Integração')).not.toBeInTheDocument();
+  });
+});

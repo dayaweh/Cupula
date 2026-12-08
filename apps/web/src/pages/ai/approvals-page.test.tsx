@@ -1,7 +1,7 @@
 import { MCP_LIMITS } from '@cupula/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { FIXED_NOW } from '../../../../../test-support/clock.ts';
@@ -415,5 +415,55 @@ describe('Pedidos da IA: aba Histórico', () => {
     expect(
       await screen.findByRole('heading', { name: 'Nenhum pedido no histórico' }),
     ).toBeVisible();
+  });
+});
+
+describe('Pedidos: atualização sozinha (achado 9)', () => {
+  it('o relógio anda a cada 30 s: um pedido que chega ao prazo sai de Esperando', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(FIXED_NOW);
+    try {
+      const api = newApi();
+      const client = api.addAiClient('Claude Code', 'write');
+      api.addAiApproval({
+        clientId: client.id,
+        tool: 'apagar_nota',
+        summary: 'Apagar a nota “Quase vencida”',
+        createdAt: FIXED_NOW - MCP_LIMITS.approvalTtlMs + 45_000,
+      });
+      renderApp('/ia/pedidos', { api });
+
+      expect(await screen.findByRole('tab', { name: 'Esperando (1)' })).toBeVisible();
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(await screen.findByRole('tab', { name: 'Esperando (0)' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('busca os pedidos de novo a cada 30 s com a aba visível', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(FIXED_NOW);
+    try {
+      const api = newApi();
+      const client = api.addAiClient('Claude Code', 'write');
+      renderApp('/ia/pedidos', { api });
+
+      expect(await screen.findByRole('tab', { name: 'Esperando (0)' })).toBeVisible();
+      api.addAiApproval({
+        clientId: client.id,
+        tool: 'apagar_nota',
+        summary: 'Apagar a nota “Chegou depois”',
+        createdAt: FIXED_NOW,
+      });
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(await screen.findByRole('tab', { name: 'Esperando (1)' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

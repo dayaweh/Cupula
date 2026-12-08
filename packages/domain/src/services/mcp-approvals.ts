@@ -10,8 +10,12 @@ import { approvalPreview } from '../mcp/approval-preview.ts';
 
 export const MCP_APPROVAL_PENDING_LIMIT_MESSAGE = 'Há pedidos demais esperando aprovação';
 const MISSING_MESSAGE = 'Pedido da IA não encontrado.';
-const APPROVALS_LINK = '/ia/pedidos';
+export const APPROVALS_LINK = '/ia/pedidos';
 const NOTIFICATION_PREFIX = 'A IA pediu: ';
+
+export function approvalNotificationTitle(summary: string): string {
+  return Array.from(`${NOTIFICATION_PREFIX}${summary}`).slice(0, LIMITS.title).join('');
+}
 
 export interface McpApprovalCreateInput {
   readonly clientId: string;
@@ -237,9 +241,7 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
             userId: ctx.userId,
             createdAt: now,
             updatedAt: now,
-            title: Array.from(`${NOTIFICATION_PREFIX}${input.summary}`)
-              .slice(0, LIMITS.title)
-              .join(''),
+            title: approvalNotificationTitle(input.summary),
             body: client.name,
             link: APPROVALS_LINK,
           })

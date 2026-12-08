@@ -454,6 +454,8 @@ export const ptBR = {
       user: 'Você',
       agent: 'Assistente',
       mcp: 'Integração',
+      mcpClient: 'MCP · {name}',
+      mcpRemoved: 'MCP · cliente removido',
       system: 'Sistema',
       sync: 'Sincronização',
     },
@@ -7559,6 +7561,12 @@ export const ptBR = {
       },
       connect: {
         title: 'Conectar uma IA',
+        closeConfirm: {
+          title: 'O token não vai aparecer de novo. Fechar mesmo assim?',
+          description: 'Se fechar agora, será preciso criar outro cliente para conectar esta IA.',
+          keep: 'Voltar',
+          confirm: 'Fechar mesmo assim',
+        },
         description: 'Dê um nome, confirme a senha mestra e copie a receita do seu app.',
         step: 'Passo {step} de {total}',
         once: 'Token uma vez só',
@@ -7732,7 +7740,15 @@ export const ptBR = {
         count: { one: '{count} registro', other: '{count} registros' },
         countMore: { one: '{count}+ registro', other: '{count}+ registros' },
       },
-      kinds: { write: 'Escrita', read: 'Leitura', approval: 'Pedido' },
+      kinds: {
+        write: 'Escrita',
+        read: 'Leitura',
+        approval: 'Pedido',
+        refused: 'Recusa',
+        failed: 'Falha',
+      },
+      refused: 'Recusado · {tool}',
+      failed: 'Falhou · {tool}',
       today: 'Hoje',
       yesterday: 'Ontem',
       dayLabel: 'Atividade de {day}',
@@ -7740,8 +7756,6 @@ export const ptBR = {
       noContent: 'sem conteúdo guardado',
       read: {
         verb: 'Leu {what}',
-        denied: 'Negado',
-        error: 'Falhou',
         types: {
           search: 'uma busca',
           page: 'notas',
