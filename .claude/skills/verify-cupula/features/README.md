@@ -73,3 +73,6 @@ estado necessário, comandos e prova observável.
 - [Projetos](./projetos.md) cobre cúpulas, status, projeto com nota, quadro, lista, detalhe,
   tarefas por marco, calendário com bloco, meta, sino, Início, Ctrl+K, apagar/desfazer, papéis,
   360 e tema; lista o que segue sem fluxo.
+- [IA conectada (MCP)](./ia.md) cobre ligar a IA, criar o cliente com o token mascarado, a ponte,
+  pedidos no sino com aprovar e recusar, Atividade com filtros e Desfazer, bloqueio, revogar,
+  Ctrl+K e as telas em 1280/360; roda pelo `scripts/flows/ia-drive.mjs`.
