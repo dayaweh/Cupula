@@ -7685,6 +7685,7 @@ export const ptBR = {
       },
       preview: {
         heading: 'Como fica o evento',
+        changed: 'novo',
         fields: {
           titulo: 'Título',
           calendario: 'Calendário',

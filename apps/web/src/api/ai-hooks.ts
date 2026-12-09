@@ -80,7 +80,14 @@ export function useRevokeAiClient() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => aiApi.revokeAiClient(id),
-    onSuccess: () => invalidate(client, [aiKeys.clients, ['ai', 'activity'], queryKeys.activity]),
+    onSuccess: () =>
+      invalidate(client, [
+        aiKeys.clients,
+        ['ai', 'approvals'],
+        ['ai', 'activity'],
+        queryKeys.activity,
+        queryKeys.notifications,
+      ]),
   });
 }
 

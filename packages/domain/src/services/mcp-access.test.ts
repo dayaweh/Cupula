@@ -143,7 +143,7 @@ describe('mcp-access (3.1)', () => {
     expect(service.list(fixture.ctx, { kind: 'write', limit: 10 }).items).toHaveLength(1);
   });
 
-  it('mostra recusa e falha de escrita com o nome da ferramenta, nunca como leitura', () => {
+  it('recusa e falha de escrita aparecem no filtro Escrita, nunca em Leitura', () => {
     service.record(fixture.ctx, {
       clientId,
       tool: 'criar_tarefa',
@@ -153,8 +153,8 @@ describe('mcp-access (3.1)', () => {
     });
     service.record(fixture.ctx, {
       clientId,
-      tool: 'editar_nota',
-      entityType: 'page',
+      tool: 'editar_tarefa',
+      entityType: 'task',
       entityIds: null,
       outcome: 'error',
     });
@@ -165,13 +165,25 @@ describe('mcp-access (3.1)', () => {
       entityIds: ['a'],
       outcome: 'ok',
     });
-    const items = service.list(fixture.ctx, { kind: 'read', limit: 10 }).items;
-    const porFerramenta = new Map(items.map((item) => [item.tool, item]));
-    expect(porFerramenta.get('criar_tarefa')?.summary).toBe('Recusado · criar_tarefa');
-    expect(porFerramenta.get('criar_tarefa')?.outcome).toBe('denied');
-    expect(porFerramenta.get('editar_nota')?.summary).toBe('Falhou · editar_nota');
-    expect(porFerramenta.get('editar_nota')?.outcome).toBe('error');
-    expect(porFerramenta.get('ler_tarefa')?.summary).toBe('Leitura em task');
+    const leitura = service.list(fixture.ctx, { kind: 'read', limit: 10 }).items;
+    expect(leitura.map((item) => item.tool)).toEqual(['ler_tarefa']);
+    expect(leitura[0]?.summary).toBe('Leitura em task');
+    const escrita = service.list(fixture.ctx, { kind: 'write', limit: 10 }).items;
+    const porFerramenta = new Map(escrita.map((item) => [item.tool, item]));
+    expect(escrita).toHaveLength(2);
+    expect(porFerramenta.get('criar_tarefa')).toMatchObject({
+      kind: 'write',
+      summary: 'Recusado · criar_tarefa',
+      outcome: 'denied',
+      undoable: false,
+    });
+    expect(porFerramenta.get('editar_tarefa')).toMatchObject({
+      kind: 'write',
+      summary: 'Falhou · editar_tarefa',
+      outcome: 'error',
+    });
+    const todas = service.list(fixture.ctx, { limit: 10 }).items.map((item) => item.tool);
+    expect(todas.sort()).toEqual(['criar_tarefa', 'editar_tarefa', 'ler_tarefa'].sort());
   });
 
   it('ignora escrita de ator que não é mcp', () => {

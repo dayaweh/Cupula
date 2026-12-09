@@ -58,7 +58,7 @@ function NotificationRow({ notification, onNavigate }: NotificationRowProps) {
           time: formatTime(notification.createdAt),
         })}
       </time>
-      {notification.link === APPROVALS_LINK ? (
+      {notification.link?.split('?')[0] === APPROVALS_LINK ? (
         <span className="text-sm font-medium text-action-ink">
           {t('ai.notifications.viewApproval')}
         </span>

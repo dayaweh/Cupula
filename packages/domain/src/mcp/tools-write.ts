@@ -23,6 +23,7 @@ import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
 import { liveDescendantIds } from '../services/mcp-gate.ts';
 import { userTimeZone } from '../services/settings.ts';
+import { dateTimeLabel, dayLabel } from './approval-preview.ts';
 import { weekStartOf } from '../today/week.ts';
 import { habitLogs, newId } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
@@ -126,32 +127,16 @@ const textoDaNotaSchema = z
   )
   .default('');
 
+const INVISIBLE_TEXT_MESSAGE = 'O texto tem caracteres invisíveis.';
+const semInvisiveis = (value: string): boolean =>
+  !/[\p{Cc}\p{Cf}]/u.test(value.replace(/[\r\n\t]/gu, ''));
+
 const compactText = (value: string): string =>
   value
     .replace(/\s+/gu, ' ')
     .replace(/[\p{Cc}\p{Cf}]/gu, '')
     .replace(/"/gu, "'")
     .trim();
-
-function dateTimeLabel(at: number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('pt-BR', {
-    timeZone,
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(at);
-  const part = (type: Intl.DateTimeFormatPartTypes): string =>
-    parts.find((candidate) => candidate.type === type)?.value ?? '';
-  return `${part('day')}/${part('month')}/${part('year')} ${part('hour')}:${part('minute')}`;
-}
-
-function dayLabel(day: string): string {
-  const [year, month, date] = day.split('-');
-  return `${date ?? ''}/${month ?? ''}/${year ?? ''}`;
-}
 
 function whenLabel(
   input: {
@@ -783,10 +768,10 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     module: 'agenda',
     scope: 'write',
     inputSchema: z.strictObject({
-      titulo: titleText('Dê um título ao evento.'),
+      titulo: titleText('Dê um título ao evento.').refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE),
       calendarioId: idSchema.optional(),
-      descricao: z.string().max(2_000).optional(),
-      local: z.string().max(300).optional(),
+      descricao: z.string().max(2_000).refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE).optional(),
+      local: z.string().max(300).refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE).optional(),
       diaInteiro: z.boolean().default(false),
       inicio: timestampSchema.optional(),
       fim: timestampSchema.optional(),
@@ -821,9 +806,11 @@ export const WRITE_TOOLS: readonly McpTool[] = [
         id: idSchema,
         ocorrencia: timestampSchema.optional(),
         calendarioId: idSchema.optional(),
-        titulo: titleText('Dê um título ao evento.').optional(),
-        descricao: z.string().max(2_000).optional(),
-        local: z.string().max(300).optional(),
+        titulo: titleText('Dê um título ao evento.')
+          .refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE)
+          .optional(),
+        descricao: z.string().max(2_000).refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE).optional(),
+        local: z.string().max(300).refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE).optional(),
         diaInteiro: z.boolean().optional(),
         inicio: timestampSchema.optional(),
         fim: timestampSchema.optional(),

@@ -228,7 +228,7 @@ describe('cliente da IA: pedidos (2.6)', () => {
     expect(pending.items[0]?.expiresAt).toBe(fresh.createdAt + MCP_LIMITS.approvalTtlMs);
   });
 
-  it('cada criação de pedido gera uma notificação com o link /ia/pedidos', () => {
+  it('cada criação de pedido gera uma notificação com o link do pedido', () => {
     const api = new FakeApi().install();
     const client = api.addAiClient('Claude Code', 'write');
 
@@ -242,7 +242,7 @@ describe('cliente da IA: pedidos (2.6)', () => {
     expect(api.notifications[0]).toMatchObject({
       title: 'A IA pediu: Apagar a tarefa “Pagar IPTU” e 2 subtarefas',
       body: 'Claude Code',
-      link: '/ia/pedidos',
+      link: `/ia/pedidos?pedido=${api.aiApprovals[0]?.id ?? ''}`,
       readAt: null,
     });
   });

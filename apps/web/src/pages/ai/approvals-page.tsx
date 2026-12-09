@@ -70,7 +70,14 @@ function PreviewFields({ preview }: { preview: McpApprovalPreview }) {
         {preview.fields.map((field) => (
           <div key={field.key} className="grid gap-0.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-3">
             <dt className="text-sm text-ink-3">{t(PREVIEW_LABELS[field.key])}</dt>
-            <dd className="text-md break-words whitespace-pre-line text-ink">{field.value}</dd>
+            <dd className="text-md break-words whitespace-pre-line text-ink">
+              {field.value}
+              {field.changed === true ? (
+                <Badge tone="action" className="ml-2 align-middle">
+                  {t('ai.approvals.preview.changed')}
+                </Badge>
+              ) : null}
+            </dd>
           </div>
         ))}
       </dl>

@@ -162,3 +162,60 @@ describe('mcp-clients (2.2)', () => {
     expect(() => service.revoke(other, client.id)).toThrow();
   });
 });
+
+describe('revogar casa a notificação pelo pedido, não pelo nome (PR #41, R3)', () => {
+  it('cliente renomeado depois do pedido: revogar marca a notificação como lida', () => {
+    const approvals = createMcpApprovalsService(fixture.core);
+    const cliente = service.create(fixture.ctx, { name: 'Claude Code', scope: 'write' });
+    const agora = fixture.env.clock.now();
+    const pedido = approvals.create(fixture.ctx, {
+      clientId: cliente.client.id,
+      tool: 'apagar_nota',
+      args: { id: 'nota-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: agora,
+    });
+    service.rename(fixture.ctx, cliente.client.id, 'Claude Desktop');
+    service.revoke(fixture.ctx, cliente.client.id);
+    const notificacao = fixture.handle.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(eq(notifications.link, `/ia/pedidos?pedido=${pedido.id}`))
+      .get();
+    expect(notificacao?.readAt).toBe(agora);
+  });
+
+  it('dois clientes com o mesmo nome: revogar um não mexe na notificação do outro', () => {
+    const approvals = createMcpApprovalsService(fixture.core);
+    const primeiro = service.create(fixture.ctx, { name: 'Claude Code', scope: 'write' });
+    const segundo = service.create(fixture.ctx, { name: 'Claude Code', scope: 'write' });
+    const agora = fixture.env.clock.now();
+    const pedidoDoPrimeiro = approvals.create(fixture.ctx, {
+      clientId: primeiro.client.id,
+      tool: 'apagar_nota',
+      args: { id: 'nota-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: agora,
+    });
+    const pedidoDoSegundo = approvals.create(fixture.ctx, {
+      clientId: segundo.client.id,
+      tool: 'apagar_nota',
+      args: { id: 'nota-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: agora,
+    });
+    service.revoke(fixture.ctx, primeiro.client.id);
+    const lidaDoPrimeiro = fixture.handle.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(eq(notifications.link, `/ia/pedidos?pedido=${pedidoDoPrimeiro.id}`))
+      .get();
+    const naoLidaDoSegundo = fixture.handle.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(eq(notifications.link, `/ia/pedidos?pedido=${pedidoDoSegundo.id}`))
+      .get();
+    expect(lidaDoPrimeiro?.readAt).toBe(agora);
+    expect(naoLidaDoSegundo?.readAt).toBeNull();
+  });
+});

@@ -2358,3 +2358,29 @@ describe('feed do fake no dia local do usuário (America/Sao_Paulo)', () => {
     expect(items[0]?.allDay).toBe(true);
   });
 });
+
+describe('fake-api: revogar cliente recusa os pedidos pendentes dele (PR #41, R3)', () => {
+  it('pedido pendente do cliente revogado vira rejected; o de outro cliente continua pendente', async () => {
+    const api = new FakeApi().install();
+    const quem = api.addAiClient('Claude Code', 'write');
+    const outro = api.addAiClient('Outro cliente', 'write');
+    const pedidoDoQuem = api.addAiApproval({
+      clientId: quem.id,
+      tool: 'apagar_nota',
+      summary: 'Apagar a nota "Lista"',
+    });
+    const pedidoDoOutro = api.addAiApproval({
+      clientId: outro.id,
+      tool: 'apagar_nota',
+      summary: 'Apagar a nota "Outra"',
+    });
+    const revogado = await request('POST', `/ai/clients/${quem.id}/revoke`);
+    expect(revogado.ok).toBe(true);
+    const lista = (await (await request('GET', '/ai/approvals')).json()) as {
+      items: { id: string; status: string }[];
+    };
+    const status = new Map(lista.items.map((item) => [item.id, item.status]));
+    expect(status.get(pedidoDoQuem.id)).toBe('rejected');
+    expect(status.get(pedidoDoOutro.id)).toBe('pending');
+  });
+});

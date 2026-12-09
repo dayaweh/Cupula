@@ -2810,7 +2810,7 @@ export class FakeApi {
       reminderId: null,
       title: `A IA pediu: ${init.summary}`.slice(0, LIMITS.title),
       body: approval.clientName,
-      link: '/ia/pedidos',
+      link: `/ia/pedidos?pedido=${approval.id}`,
       readAt: null,
       createdAt,
     });
@@ -10680,7 +10680,15 @@ export class FakeApi {
       const client = this.aiClients.find((item) => item.id === clientMatch[1]);
       if (clientMatch[2] === '/revoke' && method === 'POST') {
         if (!client) return fail(404, 'not_found', 'Cliente da IA não encontrado.');
-        if (client.revokedAt === null) client.revokedAt = this.now;
+        if (client.revokedAt === null) {
+          client.revokedAt = this.now;
+          for (const approval of this.aiApprovals) {
+            if (approval.clientId === client.id && approval.status === 'pending') {
+              approval.status = 'rejected';
+              approval.decidedAt = this.now;
+            }
+          }
+        }
         return ok(client);
       }
       if (clientMatch[2] === undefined && method === 'PATCH') {

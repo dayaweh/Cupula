@@ -114,6 +114,7 @@ export const mcpApprovalPreviewSchema = z.object({
     z.object({
       key: mcpApprovalPreviewFieldKeySchema,
       value: z.string(),
+      changed: z.boolean().optional(),
     }),
   ),
 });

@@ -315,6 +315,31 @@ ${'Detalhe longo da pauta. '.repeat(12)}FIM`;
     ).toBeVisible();
     expect(within(card).getByText('10 min antes, 30 min antes')).toBeVisible();
   });
+
+  it('marca com "novo" só os campos que mudaram em relação ao evento atual', async () => {
+    const api = newApi();
+    const writer = api.addAiClient('Claude Code', 'write');
+    api.addAiApproval({
+      clientId: writer.id,
+      tool: 'editar_evento',
+      summary: 'Editar o evento "Consulta": local, calendário Pessoal → Trabalho (Google)',
+      createdAt: api.now - HOUR,
+      preview: {
+        fields: [
+          { key: 'titulo', value: 'Consulta' },
+          { key: 'calendario', value: 'Pessoal → Trabalho (Google)', changed: true },
+          { key: 'local', value: 'Sala 4', changed: true },
+          { key: 'descricao', value: 'senha do portão 1234', changed: false },
+        ],
+      },
+    });
+    openApprovals(api);
+
+    const list = await screen.findByRole('list', { name: 'Pedidos esperando' });
+    const card = within(list).getByRole('listitem');
+    expect(within(card).getAllByText('novo')).toHaveLength(2);
+    expect(within(card).getByText('senha do portão 1234')).toBeVisible();
+  });
 });
 
 describe('Pedidos da IA: aba Histórico', () => {
