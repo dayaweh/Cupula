@@ -25,8 +25,8 @@ O QA não corrigiu o app. Cada defeito virou achado.
   fluxo, para a prova começar de um cofre limpo.
 - Dados fictícios: a nota "Receita de pão de fermentação QA" (marcador `QA-PAO-77`) e as tarefas
   "Regar as plantas da varanda QA" e "Trocar o filtro do ar QA".
-- O token da instância de teste ficou só num arquivo temporário fora do repositório, apagado no
-  fim junto com os dois `mcp-config`. Nas capturas e nas árvores ARIA, ele aparece como `cmcp_…`,
+- O token da instância de teste ficou só num arquivo temporário fora do repositório, apagado à mão
+  no fim junto com os dois `mcp-config` (depois deste QA, `ia-drive.mjs --limpar` faz isso). Nas capturas e nas árvores ARIA, ele aparece como `cmcp_…`,
   e o caminho da ponte no disco aparece como `<caminho>`.
 
 ## Como rodar
@@ -64,7 +64,7 @@ O QA não corrigiu o app. Cada defeito virou achado.
 |   8 | Ctrl+K                                | ok: com "MCP", aparecem "Pedidos da IA" e "Atividade da IA" (`13`). O primeiro leva a `/ia/pedidos` e o segundo, com Enter, a `/ia/atividade`.                                                                                                                                                                                                                                                                                                                                                                                                    |
 |   9 | Telas 1280/360, claro/escuro, teclado | ok: Configurações › IA conectada, o diálogo, Pedidos (Esperando e Histórico) e Atividade nos quatro modos, com **0 px** de rolagem lateral nas 17 medidas (`17`–`24`). As receitas foram capturadas mascaradas em 360 e 1280 (`19`, `05`). O teclado foi usado no diálogo, em Aprovar/Recusar, nas abas, no Desfazer, no Revogar e no Ctrl+K. Todos os fluxos finais terminaram com zero erro de console, zero CSP e zero `pageerror`.                                                                                                            |
 |  10 | Bloqueio e app encerrado              | ok: "Bloquear agora" (menu "Sessão") levou à tela "Sessão bloqueada" (`14`). A ponte respondeu `-32002` "A Cúpula está bloqueada. Desbloqueie o app para a IA continuar.". Depois de desbloquear pela tela, a ponte voltou a responder. Com o app encerrado (só o PID da skill, pelo `cleanup`), a ponte respondeu `-32000` "A Cúpula não está rodando. Abra o app e tente de novo.".                                                                                                                                                             |
-|  11 | Encerrar                              | ok: o `cleanup` encerrou o PID 18000, liberou a porta 4460 e apagou a pasta de dados. A evidência ficou preservada. O arquivo do token, os dois `mcp-config` e o estado da sessão foram apagados do temporário.                                                                                                                                                                                                                                                                                                                                   |
+|  11 | Encerrar                              | ok: o `cleanup` encerrou o PID 18000, liberou a porta 4460 e apagou a pasta de dados. A evidência ficou preservada. O arquivo do token, os dois `mcp-config` e o estado da sessão foram apagados do temporário à mão, e o orquestrador conferiu que não sobrou nenhum.                                                                                                                                                                                                                                                                            |
 
 ## O que funcionou com o Claude Code real
 

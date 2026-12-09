@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { REPO_ROOT } from '../lib.mjs';
@@ -25,6 +25,25 @@ export function tokenFile() {
 
 export function sessionFile(runId) {
   return path.join(scratchDir(), `sessao-${runId}.json`);
+}
+
+export function knownSecrets() {
+  const file = tokenFile();
+  if (!existsSync(file)) return [];
+  const token = readFileSync(file, 'utf8').trim();
+  return token === '' ? [] : [token];
+}
+
+export function forgetSecrets() {
+  const dir = scratchDir();
+  const removed = [];
+  for (const name of readdirSync(dir)) {
+    if (name === 'cupula-token.txt' || /^sessao-.+\.json$/u.test(name)) {
+      rmSync(path.join(dir, name), { force: true });
+      removed.push(name);
+    }
+  }
+  return removed;
 }
 
 export function readToken() {

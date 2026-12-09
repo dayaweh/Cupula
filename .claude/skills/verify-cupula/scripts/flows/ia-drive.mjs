@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { assert, distInfo, loadRun, parseArgs, pidAlive, say, warn, writeJson } from '../lib.mjs';
 import { api, apiExpect, relative } from './common.mjs';
-import { sessionFile } from './ia-comum.mjs';
+import { forgetSecrets, knownSecrets, maskPage, maskText, sessionFile } from './ia-comum.mjs';
 
 const FLOWS = {
   ia: () => import('./ia.mjs'),
@@ -18,6 +18,11 @@ const FLOWS = {
 const flags = parseArgs(process.argv.slice(2));
 
 async function main() {
+  if (flags.limpar === true) {
+    const removed = forgetSecrets();
+    say(`Token e sessões da IA apagados do temporário: ${removed.length} arquivo(s).`);
+    return;
+  }
   const flowName = typeof flags.flow === 'string' ? flags.flow : '';
   if (!Object.hasOwn(FLOWS, flowName)) {
     say(`Fluxos da IA conectada: ${Object.keys(FLOWS).join(', ')}`);
@@ -92,9 +97,14 @@ async function main() {
   } catch (error) {
     failure = error;
     try {
+      await maskPage(page);
       await page.screenshot({ path: path.join(flowDir, 'falha.png'), fullPage: true });
       const aria = await page.locator('body').ariaSnapshot();
-      writeFileSync(path.join(flowDir, 'falha.aria.txt'), `${aria}\n`, 'utf8');
+      writeFileSync(
+        path.join(flowDir, 'falha.aria.txt'),
+        `${maskText(aria, knownSecrets())}\n`,
+        'utf8',
+      );
     } catch {}
   } finally {
     try {
@@ -120,7 +130,10 @@ async function main() {
     cspViolations,
     failure: failure === null ? null : { message: failure.message },
   };
-  writeJson(path.join(flowDir, 'summary.json'), summary);
+  writeJson(
+    path.join(flowDir, 'summary.json'),
+    JSON.parse(maskText(JSON.stringify(summary), knownSecrets())),
+  );
   if (failure === null) {
     say(`Fluxo "${flowName}" PASSOU (${runId}).`);
     if (outcome?.summary !== undefined) say(`  resultado: ${JSON.stringify(outcome.summary)}`);

@@ -41,7 +41,7 @@ Preconditions:
   sessão em `CUPULA_QA_SCRATCH/sessao-<run>.json` e o reaproveita (o `drive.mjs` ainda não lista
   estes fluxos).
 - Defina `CUPULA_QA_SCRATCH` com uma pasta temporária fora do repositório: ali ficam o token
-  (`cupula-token.txt`) e a sessão. Apague a pasta no fim.
+  (`cupula-token.txt`) e a sessão. No fim, rode `node .claude/skills/verify-cupula/scripts/flows/ia-drive.mjs --limpar`, que apaga o token e as sessões (o `cleanup.mjs` não apaga essa pasta). Em caso de falha, `falha.png`, `falha.aria.txt` e `summary.json` saem mascarados.
 - A ordem importa: `ia` primeiro; os pedidos vêm de fora do navegador (Claude Code ou a ponte).
 
 - **Ligar e criar o cliente:** `node .claude/skills/verify-cupula/scripts/flows/ia-drive.mjs
