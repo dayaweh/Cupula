@@ -304,10 +304,15 @@ function timeZoneOf(db: CupulaDatabase, userId: string, args: JsonObject): strin
 function occurrenceFieldOf(
   occurrence: number | undefined,
   timeZone: string,
+  allDay: boolean,
 ): PreviewField | undefined {
-  return occurrence === undefined
-    ? undefined
-    : { key: 'ocorrencia', value: dateTimeLabel(occurrence, timeZone) };
+  if (occurrence === undefined) {
+    return undefined;
+  }
+  return {
+    key: 'ocorrencia',
+    value: allDay ? dayLabel(formatDay(occurrence, timeZone)) : dateTimeLabel(occurrence, timeZone),
+  };
 }
 
 export function approvalPreview(
@@ -332,7 +337,7 @@ export function approvalPreview(
         requestedValues(args, timeZone),
         null,
         targetField(),
-        occurrenceFieldOf(occurrence, timeZone),
+        occurrenceFieldOf(occurrence, timeZone, false),
       ),
     };
   }
@@ -346,7 +351,7 @@ export function approvalPreview(
         requestedValues(args, timeZone),
         null,
         targetField(),
-        occurrenceFieldOf(occurrence, timeZone),
+        occurrenceFieldOf(occurrence, timeZone, false),
       ),
     };
   }
@@ -372,7 +377,7 @@ export function approvalPreview(
       resultingValues(state, args),
       resultingValues(state, {}),
       calendarField,
-      occurrenceFieldOf(occurrence, timeZone),
+      occurrenceFieldOf(occurrence, timeZone, state.allDay),
     ),
   };
 }

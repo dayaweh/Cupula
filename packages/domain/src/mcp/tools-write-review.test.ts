@@ -555,7 +555,7 @@ describe('reavaliação do PR #36: o resumo mostra quando e limpa invisíveis', 
   it('o resumo tira caracteres invisíveis e de inversão de texto', async () => {
     const h = await open();
     const page = h.services.pages.create(h.fixture.ctx, { title: 'Base' });
-    h.call('renomear_nota', { id: page.id, titulo: 'Con‮trato​\u0007 novo' });
+    h.call('renomear_nota', { id: page.id, titulo: 'Con\u202Etrato\u200B\u0007 novo' });
     const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
     expect(pedido.resumo).toBe('Apagar a nota "Contrato novo"');
   });
@@ -974,5 +974,36 @@ describe('revisão do PR #41 (R4): prévia da ocorrência, série e lembretes', 
     }).id;
     const pedido = pedidoOf(h.call('editar_evento', { id, titulo: 'Consulta nova' }));
     expect(campos(h, pedido.id)['local']).toBe('Sala 4');
+  });
+
+  it('editar_evento numa ocorrência apagada responde -32602 e não cria pedido (I2)', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = serieNoGoogle(h, calendarId);
+    h.services.events.delete(h.fixture.ctx, id, { scope: 'this', occurrence: START + SEMANA });
+    expectRpc(
+      () => h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it('a ocorrência de uma série de dia inteiro mostra só a data no pedido (S-b)', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Feriado',
+      allDay: true,
+      startDate: '2031-03-10',
+      endDate: '2031-03-10',
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=WEEKLY;COUNT=4',
+    }).id;
+    const inicio = h.services.events.get(h.fixture.ctx, id).startAt;
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: inicio + SEMANA, titulo: 'Feriado local' }),
+    );
+    expect(campos(h, pedido.id)['ocorrencia']).toBe('17/03/2031');
   });
 });

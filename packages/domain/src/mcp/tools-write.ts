@@ -22,6 +22,7 @@ import { formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
 import { liveDescendantIds } from '../services/mcp-gate.ts';
+import { findLiveException } from '../services/events-occurrences.ts';
 import { userTimeZone } from '../services/settings.ts';
 import { dateTimeLabel, dayLabel } from './approval-preview.ts';
 import { hasHiddenChars } from './hidden-text.ts';
@@ -353,11 +354,20 @@ function planEventUpdate(
       'Numa série, a IA muda só uma ocorrência; calendário, repetição e lembretes se mudam no app.',
     );
   }
+  if (
+    scope === 'this' &&
+    args.ocorrencia !== undefined &&
+    findLiveException(deps.core.db, ctx.userId, args.id, args.ocorrencia)?.kind === 'cancelled'
+  ) {
+    throw new ValidationError('Essa ocorrência foi apagada; para trazê-la de volta, use o app.');
+  }
   const candidate = {
     baseRevision: detail.revision,
     scope,
     ...(args.ocorrencia === undefined ? {} : { occurrence: args.ocorrencia }),
-    ...(args.calendarioId === undefined ? {} : { calendarId: args.calendarioId }),
+    ...(args.calendarioId === undefined || scope === 'this'
+      ? {}
+      : { calendarId: args.calendarioId }),
     ...(args.titulo === undefined ? {} : { title: args.titulo }),
     ...(args.descricao === undefined ? {} : { description: args.descricao }),
     ...(args.local === undefined ? {} : { location: args.local }),
