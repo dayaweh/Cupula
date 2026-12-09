@@ -298,3 +298,51 @@ describe('mcp-approvals (2.6)', () => {
     );
   });
 });
+
+describe('notificação do pedido ao decidir (QA-11-03)', () => {
+  function notificationOf(id: string) {
+    return fixture.handle.db
+      .select()
+      .from(notifications)
+      .all()
+      .find((row) => row.link === `/ia/pedidos?pedido=${id}`);
+  }
+
+  it('aprovar marca como lida a notificação do pedido e deixa a de outro pedido não lida', () => {
+    const id = createApproval('Aprovar');
+    const other = createApproval('Outro');
+    service.approve(fixture.ctx, id, () => ({ ok: true as const, result: {} }));
+    expect(notificationOf(id)?.readAt).toBe(fixture.env.clock.now());
+    expect(notificationOf(other)?.readAt).toBeNull();
+  });
+
+  it('recusar marca como lida a notificação do pedido', () => {
+    const id = createApproval('Recusar');
+    const other = createApproval('Outro');
+    service.reject(fixture.ctx, id);
+    expect(notificationOf(id)?.readAt).toBe(fixture.env.clock.now());
+    expect(notificationOf(other)?.readAt).toBeNull();
+  });
+
+  it('decidir um pedido já vencido marca a notificação como lida', () => {
+    const id = createApproval('Vencido');
+    fixture.env.clock.advance(MCP_LIMITS.approvalTtlMs + 1);
+    service.approve(fixture.ctx, id, () => ({ ok: true as const, result: {} }));
+    expect(notificationOf(id)?.readAt).toBe(fixture.env.clock.now());
+  });
+
+  it('a varredura de expiração marca como lida a notificação dos pedidos vencidos', () => {
+    const expired = createApproval('Expirar');
+    const alsoExpired = createApproval('Também vencido');
+    fixture.env.clock.advance(MCP_LIMITS.approvalTtlMs + 1);
+    service.expire(fixture.env.clock.now());
+    expect(notificationOf(expired)?.readAt).toBe(fixture.env.clock.now());
+    expect(notificationOf(alsoExpired)?.readAt).toBe(fixture.env.clock.now());
+  });
+
+  it('a varredura não mexe na notificação de pedido que ainda vale', () => {
+    const pending = createApproval('Ainda vale');
+    service.expire(fixture.env.clock.now());
+    expect(notificationOf(pending)?.readAt).toBeNull();
+  });
+});

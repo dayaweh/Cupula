@@ -256,6 +256,8 @@ function TokenStep({ token, onNext }: { token: string; onNext: () => void }) {
         </code>
         <Button
           variant="secondary"
+          autoFocus
+          data-step-focus=""
           iconStart={<Copy aria-hidden="true" />}
           onClick={() => {
             copy(
@@ -293,6 +295,7 @@ function Recipe({
   copied,
   failed,
   note,
+  primary = false,
 }: {
   name: string;
   kind: string;
@@ -305,6 +308,7 @@ function Recipe({
   copied: string;
   failed: string;
   note?: ReactNode;
+  primary?: boolean;
 }) {
   const copy = useCopy();
   return (
@@ -325,6 +329,8 @@ function Recipe({
         <Button
           variant="secondary"
           size="sm"
+          autoFocus={primary}
+          data-step-focus={primary ? '' : undefined}
           iconStart={<Copy aria-hidden="true" />}
           onClick={() => {
             copy(code, copied, failed);
@@ -382,6 +388,7 @@ function RecipesStep({
             copyLabel={t('ai.settings.connect.recipes.claudeCode.copy')}
             copied={t('ai.settings.connect.recipes.claudeCode.copied')}
             failed={t('ai.settings.connect.recipes.copyFailed')}
+            primary
           />
           <Recipe
             name={t('ai.settings.connect.recipes.claudeDesktop.name')}
@@ -543,6 +550,7 @@ export function AiConnectDialog({
   const [busy, setBusy] = useState(false);
   const [tokenOnScreen, setTokenOnScreen] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const closeNow = () => {
     setConfirmingClose(false);
@@ -563,12 +571,18 @@ export function AiConnectDialog({
           onOpenChange(next);
         }}
       >
-        <DialogContent closeLabel={t('common.close')} size="lg">
+        <DialogContent ref={contentRef} closeLabel={t('common.close')} size="lg">
           <ConnectBody close={closeNow} setBusy={setBusy} onTokenOnScreen={setTokenOnScreen} />
         </DialogContent>
       </Dialog>
       <AlertDialog open={open && confirmingClose} onOpenChange={setConfirmingClose}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const step = contentRef.current?.querySelector<HTMLElement>('[data-step-focus]');
+            (step ?? contentRef.current)?.focus();
+          }}
+        >
           <AlertDialogTitle>{t('ai.settings.connect.closeConfirm.title')}</AlertDialogTitle>
           <AlertDialogDescription>
             {t('ai.settings.connect.closeConfirm.description')}

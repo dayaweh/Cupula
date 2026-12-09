@@ -93,12 +93,17 @@ function ActivityRow({
     ? { icon: ShieldAlert, seal: 'bg-danger-soft text-danger-ink', tone: 'danger' as const }
     : KIND_STYLE[item.kind];
   const Icon = style.icon;
-  const link = item.kind === 'write' ? entityLink(item.entityType, item.entityId) : null;
+  const link =
+    item.kind === 'write' && item.linkable ? entityLink(item.entityType, item.entityId) : null;
   const state = item.kind === 'approval' ? approvalState(approval, now) : null;
+  const label =
+    item.title === null
+      ? item.summary
+      : t('ai.activity.titled', { summary: item.summary, title: item.title });
 
   let text: string;
   if (item.kind === 'write') {
-    text = item.summary;
+    text = label;
   } else if (refused) {
     text = t(item.outcome === 'error' ? 'ai.activity.failed' : 'ai.activity.refused', {
       tool: item.tool,
@@ -128,7 +133,7 @@ function ActivityRow({
                 )
               : t(`ai.activity.kinds.${item.kind}`)}
           </Badge>
-          <span className="min-w-0 text-pretty">{text}</span>
+          <span className="min-w-0 text-pretty break-words">{text}</span>
         </p>
         <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-ink-3">
           <Bot aria-hidden="true" className="size-3.5" />
@@ -152,7 +157,7 @@ function ActivityRow({
         {link === null ? null : (
           <Link
             to={link.to}
-            aria-label={t('ai.activity.linkOf', { label: t(link.label), summary: item.summary })}
+            aria-label={t('ai.activity.linkOf', { label: t(link.label), summary: label })}
             className="text-sm font-medium text-action-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             {t(link.label)}
@@ -176,14 +181,14 @@ function ActivityRow({
             size="sm"
             loading={undo.isPending}
             iconStart={<Undo2 aria-hidden="true" />}
-            aria-label={t('ai.activity.undoOf', { summary: item.summary })}
+            aria-label={t('ai.activity.undoOf', { summary: label })}
             onClick={() => {
               undo.mutate(item.id, {
                 onSuccess: () => {
                   toast({
                     tone: 'success',
                     title: t('ai.activity.undoDone'),
-                    description: item.summary,
+                    description: label,
                   });
                 },
                 onError: (error) => {

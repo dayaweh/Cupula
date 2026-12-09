@@ -7,6 +7,7 @@ import type {
   McpApprovalStatus,
 } from '@cupula/contracts';
 import { activityLog, mcpAccessLog, mcpApprovals, mcpClients, newId, scoped } from '@cupula/db';
+import type { JsonObject } from '@cupula/db';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
@@ -81,6 +82,25 @@ function acceptsUndo(
     (core.registry.find(row.entityType)?.undoable === true ||
       core.registry.findUndoHandler(row.entityType) !== undefined)
   );
+}
+
+function titleOfWrite(after: JsonObject | null, before: JsonObject | null): string | null {
+  for (const snapshot of [after, before]) {
+    const title = snapshot?.['title'];
+    if (typeof title === 'string' && title.trim() !== '') {
+      return title;
+    }
+  }
+  return null;
+}
+
+function isLive(core: Core, entityType: string, entityId: string): boolean {
+  const definition = core.registry.find(entityType);
+  if (definition === undefined) {
+    return false;
+  }
+  const row = core.registry.rawRow(core.db, definition, entityId);
+  return row !== null && (row['deletedAt'] ?? null) === null;
 }
 
 export function createMcpAccessService(core: Core): McpAccessService {
@@ -166,8 +186,10 @@ export function createMcpAccessService(core: Core): McpAccessService {
             clientName: row.clientName,
             tool: row.tool,
             summary: accessSummary(row.outcome, row.tool, row.entityType),
+            title: null,
             entityType: row.entityType,
             entityId: row.entityIdsJson?.[0] ?? null,
+            linkable: false,
             outcome: row.outcome,
             undoable: false,
             createdAt: row.createdAt,
@@ -205,8 +227,10 @@ export function createMcpAccessService(core: Core): McpAccessService {
             clientName: row.clientName,
             tool: row.tool,
             summary: row.summary,
+            title: null,
             entityType: null,
             entityId: null,
+            linkable: false,
             outcome: null,
             undoable: false,
             createdAt: row.createdAt,
@@ -227,6 +251,8 @@ export function createMcpAccessService(core: Core): McpAccessService {
             undoable: activityLog.undoable,
             undoneAt: activityLog.undoneAt,
             action: activityLog.action,
+            beforeJson: activityLog.beforeJson,
+            afterJson: activityLog.afterJson,
           })
           .from(activityLog)
           .innerJoin(mcpClients, eq(mcpClients.id, activityLog.actorId))
@@ -253,8 +279,10 @@ export function createMcpAccessService(core: Core): McpAccessService {
             clientName: row.clientName,
             tool: row.entityType,
             summary: row.summary,
+            title: titleOfWrite(row.afterJson, row.beforeJson),
             entityType: row.entityType,
             entityId: row.entityId,
+            linkable: row.undoneAt === null && isLive(core, row.entityType, row.entityId),
             outcome: null,
             undoable: acceptsUndo(core, row),
             createdAt: row.createdAt,

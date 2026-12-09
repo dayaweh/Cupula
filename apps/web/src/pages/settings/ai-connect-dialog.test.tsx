@@ -314,3 +314,55 @@ describe('diálogo "Conectar uma IA": confirmação ao fechar com o token na tel
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });
+
+describe('diálogo "Conectar uma IA": foco (QA-11-01 e QA-11-02)', () => {
+  it('no passo 3, o foco vai para o botão "Copiar" do token', async () => {
+    const ctx = await openDialog();
+    await createClient(ctx);
+
+    expect(within(ctx.dialog).getByRole('button', { name: 'Copiar' })).toHaveFocus();
+  });
+
+  it('no passo 4, o foco vai para o primeiro "Copiar comando"', async () => {
+    const ctx = await openDialog();
+    await createClient(ctx);
+    await ctx.user.click(within(ctx.dialog).getByRole('button', { name: 'Continuar' }));
+
+    const recipe = await within(ctx.dialog).findByRole('article', { name: 'Claude Code' });
+    expect(within(recipe).getByRole('button', { name: 'Copiar comando' })).toHaveFocus();
+  });
+
+  it('depois de Esc e "Voltar", o foco volta para dentro do diálogo, no botão do passo', async () => {
+    const ctx = await openDialog();
+    await createClient(ctx);
+    const copy = within(ctx.dialog).getByRole('button', { name: 'Copiar' });
+    copy.blur();
+
+    await ctx.user.keyboard('{Escape}');
+    const pergunta = await screen.findByRole('alertdialog');
+    await ctx.user.click(within(pergunta).getByRole('button', { name: 'Voltar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    expect(copy).toHaveFocus();
+  });
+
+  it('depois de "Voltar" no passo 4, o foco volta ao primeiro "Copiar comando"', async () => {
+    const ctx = await openDialog();
+    await createClient(ctx);
+    await ctx.user.click(within(ctx.dialog).getByRole('button', { name: 'Continuar' }));
+    const recipe = await within(ctx.dialog).findByRole('article', { name: 'Claude Code' });
+    const copy = within(recipe).getByRole('button', { name: 'Copiar comando' });
+    copy.blur();
+
+    await ctx.user.keyboard('{Escape}');
+    const pergunta = await screen.findByRole('alertdialog');
+    await ctx.user.click(within(pergunta).getByRole('button', { name: 'Voltar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    expect(copy).toHaveFocus();
+  });
+});

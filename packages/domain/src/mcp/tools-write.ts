@@ -199,6 +199,7 @@ function approvalOutput(deps: McpToolDeps, ctx: Ctx, input: RequestInput): McpTo
     entityType: 'mcp_approval',
     entityIds: [approval.id],
     data: {
+      mensagem: 'Aguardando aprovação na tela da Cúpula.',
       pedido: {
         id: approval.id,
         status: 'pending',
