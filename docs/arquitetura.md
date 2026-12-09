@@ -1696,6 +1696,107 @@ Onde os dois divergem, vale o código (e o registro; a lista também está na 11
 - **Leitor de tela real, Firefox/Edge/Safari, papéis editor/leitor no navegador (até a 13.5), o arrastar do recorte da exportação e o Open-Meteo real** não foram exercitados; a acessibilidade foi conferida por árvore ARIA, papéis, nomes e teclado, a matriz 404/403 é coberta por teste de rota e o clima, pelo fake.
 - **O e2e e as baselines da fase 10 são da F6 e do Q**: `e2e/tests/hoje.spec.ts` (jornada do critério de pronto, zero CSP, zero erro de console e zero requisição externa) e `100-regressao-visual-hoje.spec.ts` (**36 baselines**: 9 telas × 2 temas × 1280 e 360 px), com 28 baselines antigas regravadas pela Início em grade, pelas seções novas dos Ajustes, pelas atividades novas, pela lupa e pelo filtro de foco.
 
+## Servidor MCP (fase 11)
+
+Contrato em `docs/contratos/fase-11.md` (as decisões do dono estão na seção 11.1, as escolhas do contrato na 11.2 e o ajuste do fechamento na 2.1); segurança em `docs/seguranca/fase-11.md`; a revisão de fim de fase está nos comentários do PR #41 (rodadas R3 a R5); as decisões estruturais estão no ADR 0019. O QA no Chrome com o Claude Code conectado ainda está pendente, e a fase segue em fechamento.
+
+**O MCP é a única porta de IA do app.** Não há chat, chave de API nem modelo dentro da Cúpula (decisão 22). A IA do usuário entra pelo servidor MCP, que chama os mesmos serviços de domínio da interface, passa pelo mesmo portão e grava nos mesmos registros.
+
+### Fluxo de uma chamada
+
+**Ponte ou HTTP → rota → autenticação → portão → ferramenta → pedido ou efeito → registro.**
+
+1. **Entrada.** O Claude Desktop fala com a ponte `scripts/mcp-ponte.ts` (stdio), que repassa cada linha JSON-RPC como `POST /mcp` com `Authorization: Bearer`. O Claude Code fala com a rota por HTTP direto.
+2. **Rota** (`apps/server/src/routes/mcp.ts`). Antes de tudo, o token é contado no limite de falhas, pelo SHA-256. Depois: o token precisa ter o formato `cmcp_` (um token com formato inválido ou na query string vira falha); com o cofre selado a resposta é `-32001`, mesmo para um token bem formado e desconhecido; o token é procurado pelo hash e marca `last_used_at` no máximo uma vez por minuto; com as sessões do dono bloqueadas, `-32002`; `tools/list` e `tools/call` com a IA desligada, `-32003`.
+3. **SDK.** O `McpServer` do SDK oficial despacha `tools/list` e `tools/call` pelo transporte Web Standard, sem estado de sessão e com resposta em JSON.
+4. **Portão** (`packages/domain/src/services/mcp-gate.ts`). Confere cofre e sessão (`Vault.hasUsableSession`, que não renova nada), o interruptor do módulo da ferramenta e o limite de 120 chamadas por minuto por cliente. `tools/list` também conta.
+5. **Ferramenta** (`packages/domain/src/mcp/tools.ts`, `callMcpTool`). Confere se a ferramenta existe e se o módulo está ligado, depois o escopo do cliente (`-32006`) e a validação dos argumentos com zod (`-32602`). Só então chama `run`.
+6. **Pedido ou efeito.** Leitura responde na hora, com no máximo 50 itens por lista. Escrita de baixo risco chama o serviço. Apagar e mandar ao Google não executam: criam um pedido em `mcp_approvals` e a ferramenta responde "aguardando aprovação" com o id. A aprovação, pela rota `/api/v1/ai/approvals/:id/approve` (sessão e CSRF, sem senha), executa com o papel atual do dono.
+7. **Registro.** Escrita bem-sucedida entra no `activity_log` como "MCP · nome do cliente", com o desfazer. Leitura, recusa e falha entram em `mcp_access_log`.
+
+### Modelo das 3 tabelas
+
+A migração `packages/db/drizzle/0018_mcp.sql` cria as tabelas com `baseColumns()`, os `CHECK` das listas fechadas e os índices descritos abaixo. A última migração anterior era a `0017_today.sql`.
+
+- **`mcp_clients`** guarda `name` (1 a 60), `token_hash` (único, SHA-256 do token), `scope` (`read` por padrão ou `write`), `last_used_at` e `revoked_at`. Nunca guarda o token. O índice de `user_id` serve a lista do dono.
+- **`mcp_approvals`** guarda `client_id`, `tool`, `args_json` (os argumentos validados), `summary` (o texto que o pedido mostra), `status` (`pending`, `approved`, `rejected`, `expired`, `executed` ou `failed`), `result_json`, `expires_at` (24 horas), `decided_at`. Os índices `(user_id, status)` e o parcial de pendentes por vencimento sustentam a aba de pedidos e o job de expiração.
+- **`mcp_access_log`** guarda `client_id`, `tool`, `entity_type`, `entity_ids_json` (até 50 ids), `outcome` (`ok`, `denied` ou `error`) e `created_at`. Os índices `(user_id, client_id, created_at)` e `created_at` sustentam a tela de Atividade e a purga.
+
+As três tabelas ficam **fora da exportação em claro** (`EXPORT_EXCLUDED_TABLES` e `IMPORT_EXCLUDED_TABLES` em `packages/db/src/export.ts`), e entram no backup cifrado. Importar numa pasta nova começa sem clientes, pedidos nem registro.
+
+Jobs: `mcpExpireApprovals` a cada 5 minutos marca os pedidos vencidos como `expired`; `mcpPurge` uma vez por dia apaga o registro de acesso e os pedidos finais com mais de 90 dias.
+
+### Prévia de aprovação
+
+`packages/domain/src/mcp/approval-preview.ts` monta a prévia para `criar_evento` e `editar_evento`. As outras ferramentas de aprovação (apagar nota, tarefa e evento) mostram só o resumo do pedido.
+
+- A prévia tem campos fechados (`MCP_APPROVAL_PREVIEW_KEYS`): título, calendário, ocorrência, início, fim, dia inteiro, fuso, local, descrição, repetição e lembretes. Quando o calendário de destino é ligado ao Google, o nome sai com "(Google)", e o campo de calendário mostra a troca de origem e de destino.
+- Em `editar_evento`, a prévia mostra o **evento resultante inteiro**. Os campos que mudam em relação ao estado atual recebem `changed`, e o cartão marca como "novo".
+- **Ocorrência de série.** Quando o pedido traz `ocorrencia`, a prévia parte do instante dessa ocorrência, com a duração da série e a exceção já existente aplicada (`findLiveException` e `applyExceptionRow`). O campo "Ocorrência" mostra a data e a hora, ou só a data no dia inteiro. Repetição, lembretes ou troca de calendário numa ocorrência são recusados já no pedido (`-32602`), e a série inteira fica fora do MCP.
+- Um campo de texto com caractere invisível indevido é recusado antes da prévia (`hidden-text.ts`). A prévia também limpa o que sobra de um texto que veio do banco, e troca tabulação por espaço.
+
+### Limites (`MCP_LIMITS` e constantes da rota)
+
+| Limite                                    | Valor                                                                                                            | Onde                                       |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Clientes ativos por usuário               | 10                                                                                                               | `packages/contracts/src/mcp.ts`            |
+| Pedidos pendentes por cliente             | 20                                                                                                               | `MCP_LIMITS.maxPendingApprovalsPerClient`  |
+| Chamadas por minuto por cliente           | 120 (janela de 60 s)                                                                                             | `MCP_LIMITS.callsPerMinute`, `mcp-gate.ts` |
+| Itens por resposta                        | 50                                                                                                               | `MCP_LIMITS.maxItemsPerResponse`           |
+| Texto de nota por item                    | 8.000 caracteres, com aviso de corte                                                                             | `MCP_LIMITS.maxNoteChars`                  |
+| Texto escrito por chamada                 | 64 KiB                                                                                                           | `MCP_LIMITS.maxWriteBytes`                 |
+| Corpo da requisição em `/mcp`             | 256 KiB                                                                                                          | `MCP_LIMITS.maxBodyBytes`                  |
+| Validade do pedido                        | 24 h                                                                                                             | `MCP_LIMITS.approvalTtlMs`                 |
+| Retenção do registro e dos pedidos finais | 90 dias                                                                                                          | `MCP_LIMITS.retentionDays`                 |
+| Falhas de autenticação por token          | mais de 20 por minuto: bloqueio de 60 s só para o token (chave: SHA-256)                                         | `routes/mcp.ts`                            |
+| Falhas de autenticação somadas            | mais de 200 por minuto: bloqueio de 60 s para todos, com exceção para tokens que autenticaram nos últimos 10 min | `routes/mcp.ts`                            |
+| Gravação de `last_used_at`                | no máximo uma vez por minuto                                                                                     | `mcp-clients.ts`                           |
+
+### Registro de acesso
+
+`mcp_access_log` guarda **leituras, recusas e falhas**, sem conteúdo: a ferramenta, o tipo e os ids lidos (até 50), e o desfecho (`ok`, `denied` ou `error`). Recusa por escopo, por papel, por módulo desligado por id ou por item de outro usuário entra como `denied`; argumento inválido e falha interna entram como `error`.
+
+**Escrita bem-sucedida não entra nele.** Ela já está no `activity_log`, com o nome do cliente e o desfazer. Por isso a tela de Atividade junta as duas fontes. Os bloqueios do portão (cofre, sessão, interruptor geral e limite por minuto) acontecem antes da ferramenta e **não** são gravados no registro.
+
+### Limitações conhecidas da fase 11
+
+- **RRULE crua no cartão de aprovação.** Quando a repetição vem da série, o cartão mostra o texto da regra como ela está guardada, e não uma frase em português.
+- **Textos fixos no domínio, fora do i18n.** A prévia usa "Sim", "Não", "Sem repetição", "Sem lembretes" e "min antes" como constantes de `approval-preview.ts`. Eles não passam pelo `packages/i18n`.
+- **`tools/list` em lote com a IA desligada** devolve lista vazia, e não o erro `-32003` que a chamada única devolve. A rota só checa o interruptor quando o método é `tools/list` ou `tools/call` no corpo único.
+- **`buscar` pode devolver menos itens que o limite de 50.**
+- **`ver_agenda` faz um `events.get` por item** do intervalo. Com 62 dias cheios, isso são muitas leituras no banco. O custo não foi medido.
+- **Ocorrência de dia inteiro num dia de 23 horas.** Num dia de 23 horas (horário de verão), a prévia pode mostrar o Fim um dia depois. É só a exibição: o que vai ao Google sai certo. A correção exigiria a linha completa do evento e o instante "agora", que a prévia não tem.
+- **Rótulo de ocorrência de dia inteiro com outro fuso.** Quando o pedido traz `fuso` diferente do da série, o rótulo mostra a data no fuso do pedido, e não no da série.
+- **Ocorrência fora da regra.** A prévia mostra valores para uma ocorrência que não está na regra da série, mas a aprovação falha. A revisão (R4) aceitou esse limite.
+- **Pedidos de série já pendentes** com lembretes ou repetição falham ao aprovar, com a mensagem nova (R4, limite aceito).
+- **Notificações antigas na revogação.** A revogação marca como lidas as notificações que apontam para o pedido pelo link `/ia/pedidos?pedido=<id>`. Notificações criadas antes desse link, sem o id, não são marcadas.
+- **O link `/ia/pedidos?pedido=<id>` abre a lista, mas não destaca o pedido.** A tela de Pedidos não lê o parâmetro.
+- **Canal invisível de baixa capacidade.** ZWNJ e hífen suave entre letras, e ZWJ entre pictogramas, continuam permitidos. Ver o ADR 0019, "Riscos aceitos".
+- **Teste de tempo instável.** `recurrence.test.ts`, "SEG-2-01", tem limite de 25 ms. Sob a carga da suíte completa, falhou na rodada R5; isolado, passou 71 de 71.
+- **Subida pelas páginas de cima.** A checagem de diário, revisão, pessoa, viagem e sonho sobe pelas páginas de cima com uma consulta por item. No SQLite local é aceitável; na troca para Postgres deve virar uma consulta em lote. O custo não foi medido.
+- **Cúpula compartilhada.** Uma página especial de outro membro, dentro de uma página de cúpula, não foi testada. Hoje uma página de cúpula não tem filhas, então o caso não acontece. Ele volta a valer na fase 12.
+- **Clique duplo pela rota.** Quem conta as execuções é o teste de domínio. O teste de rota não prova a contagem sozinho (`docs/seguranca/fase-11.md`, "Limites conhecidos").
+- **Testes de exceção de middleware e de ferramenta** cobrem os casos da seção 6.2 do contrato, mas nem todas as defesas têm mutação própria. O mapa completo está em `docs/seguranca/fase-11.md`.
+- **Cliente real não conferido.** O QA no Chrome com o Claude Code e o Claude Desktop conectados de verdade ainda não foi feito; os testes usam o servidor em memória e a ponte contra um servidor falso.
+
+### Divergências entre o contrato e o código
+
+- **Endereço da ponte** (contrato 2.1). O contrato dizia `http://127.0.0.1:<CUPULA_PORT>/mcp`. O código lê a URL completa de `CUPULA_MCP_URL`, com padrão `http://127.0.0.1:4317/mcp`. Corrigido no contrato com o "Ajuste do fechamento (09/12/2026)".
+- **Mensagem de conexão recusada** (contrato 2.1). O contrato previa "A Cúpula não está aberta neste computador". O código responde "A Cúpula não está rodando. Abra o app e tente de novo." O texto do código vale; o contrato não foi alterado nisso.
+- **Token da ponte** (contrato 1). O contrato diz que a ponte lê `CUPULA_MCP_TOKEN`. O código também lê `CUPULA_MCP_TOKEN_FILE` (contrato 2.2), e quando ela está definida vale no lugar da variável de token.
+- **Módulo desligado** (contrato 5.3). O contrato lista `-32004` para módulo desligado. Ao chamar diretamente uma ferramenta de módulo desligado, o código responde `-32007` ("Ferramenta não encontrada ou desligada nas Configurações"), e o `-32004` vale para item protegido por id (contrato 2.8).
+
+### Configuração da ponte
+
+| Variável                | Padrão                      | Para que serve                                                                                        |
+| ----------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `CUPULA_MCP_TOKEN`      | sem padrão                  | Token `cmcp_` de 43 caracteres base64url. Obrigatória sem `CUPULA_MCP_TOKEN_FILE`.                    |
+| `CUPULA_MCP_TOKEN_FILE` | sem padrão                  | Caminho de um arquivo com o token; quando definida, vale no lugar de `CUPULA_MCP_TOKEN`.              |
+| `CUPULA_MCP_URL`        | `http://127.0.0.1:4317/mcp` | URL completa da rota; aceita só `http`, os hosts `127.0.0.1` e `cupula.localhost` e o caminho `/mcp`. |
+| `CUPULA_MCP_TIMEOUT_MS` | `60000`                     | Espera máxima por resposta; acima de `600000` ou inválido volta ao padrão.                            |
+
+Erros de conexão viram erro JSON-RPC `-32000` com a mensagem da ponte. Um `401` do servidor vira "Token inválido ou revogado". Resposta acima de 8 MiB é recusada.
+
 ## Desenvolvimento
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.
