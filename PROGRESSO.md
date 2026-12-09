@@ -1,6 +1,6 @@
 # Progresso da Cúpula
 
-Atualizado em 07/12/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 09/12/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
 ## Estado: fases 10 e 10.5 concluídas; fase 11 (MCP) em fechamento, falta o QA; rumo novo decidido em 07/12/2026
 

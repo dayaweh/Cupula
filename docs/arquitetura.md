@@ -1716,13 +1716,13 @@ Contrato em `docs/contratos/fase-11.md` (as decisões do dono estão na seção 
 
 ### Modelo das 3 tabelas
 
-A migração `packages/db/drizzle/0018_mcp.sql` cria as tabelas com `baseColumns()`, os `CHECK` das listas fechadas e os índices descritos abaixo. A última migração anterior era a `0017_today.sql`.
+A migração `packages/db/drizzle/0018_mcp.sql` cria as tabelas com `baseColumns()` (o registro usa só parte delas, ver abaixo), os `CHECK` das listas fechadas e os índices descritos abaixo. A última migração anterior era a `0017_today.sql`.
 
 - **`mcp_clients`** guarda `name` (1 a 60), `token_hash` (único, SHA-256 do token), `scope` (`read` por padrão ou `write`), `last_used_at` e `revoked_at`. Nunca guarda o token. O índice de `user_id` serve a lista do dono.
 - **`mcp_approvals`** guarda `client_id`, `tool`, `args_json` (os argumentos validados), `summary` (o texto que o pedido mostra), `status` (`pending`, `approved`, `rejected`, `expired`, `executed` ou `failed`), `result_json`, `expires_at` (24 horas), `decided_at`. Os índices `(user_id, status)` e o parcial de pendentes por vencimento sustentam a aba de pedidos e o job de expiração.
-- **`mcp_access_log`** guarda `client_id`, `tool`, `entity_type`, `entity_ids_json` (até 50 ids), `outcome` (`ok`, `denied` ou `error`) e `created_at`. Os índices `(user_id, client_id, created_at)` e `created_at` sustentam a tela de Atividade e a purga.
+- **`mcp_access_log`** guarda `client_id`, `tool`, `entity_type`, `entity_ids_json` (até 50 ids), `outcome` (`ok`, `denied` ou `error`) e `created_at`. Usa só parte das colunas-base (`id`, `user_id` e `created_at`): não tem `updated_at` nem `deleted_at`. Os índices `(user_id, client_id, created_at)` e `created_at` sustentam a tela de Atividade e a purga.
 
-As três tabelas ficam **fora da exportação em claro** (`EXPORT_EXCLUDED_TABLES` e `IMPORT_EXCLUDED_TABLES` em `packages/db/src/export.ts`), e entram no backup cifrado. Importar numa pasta nova começa sem clientes, pedidos nem registro.
+As três tabelas ficam **fora da exportação em claro** (`EXPORT_EXCLUDED_TABLES` e `IMPORT_EXCLUDED_TABLES` em `packages/domain/src/services/exporter.ts`; `NOT_EXPORTED_TABLES` em `packages/db/src/export.ts` também as deixa de fora de `listTables`). O contrato (3.3) diz que entram no backup cifrado; não conferi se o backup passa por `listTables`. Importar numa pasta nova começa sem clientes, pedidos nem registro.
 
 Jobs: `mcpExpireApprovals` a cada 5 minutos marca os pedidos vencidos como `expired`; `mcpPurge` uma vez por dia apaga o registro de acesso e os pedidos finais com mais de 90 dias.
 
@@ -1756,22 +1756,23 @@ Jobs: `mcpExpireApprovals` a cada 5 minutos marca os pedidos vencidos como `expi
 
 `mcp_access_log` guarda **leituras, recusas e falhas**, sem conteúdo: a ferramenta, o tipo e os ids lidos (até 50), e o desfecho (`ok`, `denied` ou `error`). Recusa por escopo, por papel, por módulo desligado por id ou por item de outro usuário entra como `denied`; argumento inválido e falha interna entram como `error`.
 
-**Escrita bem-sucedida não entra nele.** Ela já está no `activity_log`, com o nome do cliente e o desfazer. Por isso a tela de Atividade junta as duas fontes. Os bloqueios do portão (cofre, sessão, interruptor geral e limite por minuto) acontecem antes da ferramenta e **não** são gravados no registro.
+**Escrita bem-sucedida não entra nele.** Ela já está no `activity_log`, com o nome do cliente e o desfazer. Por isso a tela de Atividade junta as duas fontes. Os bloqueios do portão (cofre, sessão, interruptor geral e limite por minuto) acontecem antes da ferramenta e **não** são gravados no registro. Ferramenta inexistente ou de módulo desligado (`-32007`) também não entra, porque a checagem para antes do registro.
 
 ### Limitações conhecidas da fase 11
 
 - **RRULE crua no cartão de aprovação.** Quando a repetição vem da série, o cartão mostra o texto da regra como ela está guardada, e não uma frase em português.
 - **Textos fixos no domínio, fora do i18n.** A prévia usa "Sim", "Não", "Sem repetição", "Sem lembretes" e "min antes" como constantes de `approval-preview.ts`. Eles não passam pelo `packages/i18n`.
+- **Texto da tela de Pessoas incompleto.** A descrição de Pessoas em `packages/i18n/src/locales/pt-BR.ts` (`ai.settings.modules.items.people.description`) não cita apelido nem "como nos conhecemos", que a IA lê. A correção é de código e fica para depois.
 - **`tools/list` em lote com a IA desligada** devolve lista vazia, e não o erro `-32003` que a chamada única devolve. A rota só checa o interruptor quando o método é `tools/list` ou `tools/call` no corpo único.
-- **`buscar` pode devolver menos itens que o limite de 50.**
-- **`ver_agenda` faz um `events.get` por item** do intervalo. Com 62 dias cheios, isso são muitas leituras no banco. O custo não foi medido.
+- **`buscar` pode devolver menos itens que o limite de 50.** A ferramenta pede ao serviço de busca até `limite` resultados e só depois filtra por módulo ligado, página protegida e pessoa. O que sai do filtro não é reposto.
+- **`ver_agenda` faz um `events.get` por item** da resposta, para saber se o evento repete. São até 50 leituras extras por chamada; o custo não foi medido.
 - **Ocorrência de dia inteiro num dia de 23 horas.** Num dia de 23 horas (horário de verão), a prévia pode mostrar o Fim um dia depois. É só a exibição: o que vai ao Google sai certo. A correção exigiria a linha completa do evento e o instante "agora", que a prévia não tem.
 - **Rótulo de ocorrência de dia inteiro com outro fuso.** Quando o pedido traz `fuso` diferente do da série, o rótulo mostra a data no fuso do pedido, e não no da série.
 - **Ocorrência fora da regra.** A prévia mostra valores para uma ocorrência que não está na regra da série, mas a aprovação falha. A revisão (R4) aceitou esse limite.
 - **Pedidos de série já pendentes** com lembretes ou repetição falham ao aprovar, com a mensagem nova (R4, limite aceito).
 - **Notificações antigas na revogação.** A revogação marca como lidas as notificações que apontam para o pedido pelo link `/ia/pedidos?pedido=<id>`. Notificações criadas antes desse link, sem o id, não são marcadas.
 - **O link `/ia/pedidos?pedido=<id>` abre a lista, mas não destaca o pedido.** A tela de Pedidos não lê o parâmetro.
-- **Canal invisível de baixa capacidade.** ZWNJ e hífen suave entre letras, e ZWJ entre pictogramas, continuam permitidos. Ver o ADR 0019, "Riscos aceitos".
+- **Canal invisível de baixa capacidade.** ZWNJ e hífen suave entre letras, e ZWJ entre pictogramas, continuam permitidos no que vai ao Google (eventos). Nos textos locais não há checagem. A capacidade não foi medida. Ver o ADR 0019, "Riscos aceitos".
 - **Teste de tempo instável.** `recurrence.test.ts`, "SEG-2-01", tem limite de 25 ms. Sob a carga da suíte completa, falhou na rodada R5; isolado, passou 71 de 71.
 - **Subida pelas páginas de cima.** A checagem de diário, revisão, pessoa, viagem e sonho sobe pelas páginas de cima com uma consulta por item. No SQLite local é aceitável; na troca para Postgres deve virar uma consulta em lote. O custo não foi medido.
 - **Cúpula compartilhada.** Uma página especial de outro membro, dentro de uma página de cúpula, não foi testada. Hoje uma página de cúpula não tem filhas, então o caso não acontece. Ele volta a valer na fase 12.
@@ -1782,18 +1783,17 @@ Jobs: `mcpExpireApprovals` a cada 5 minutos marca os pedidos vencidos como `expi
 ### Divergências entre o contrato e o código
 
 - **Endereço da ponte** (contrato 2.1). O contrato dizia `http://127.0.0.1:<CUPULA_PORT>/mcp`. O código lê a URL completa de `CUPULA_MCP_URL`, com padrão `http://127.0.0.1:4317/mcp`. Corrigido no contrato com o "Ajuste do fechamento (09/12/2026)".
-- **Mensagem de conexão recusada** (contrato 2.1). O contrato previa "A Cúpula não está aberta neste computador". O código responde "A Cúpula não está rodando. Abra o app e tente de novo." O texto do código vale; o contrato não foi alterado nisso.
-- **Token da ponte** (contrato 1). O contrato diz que a ponte lê `CUPULA_MCP_TOKEN`. O código também lê `CUPULA_MCP_TOKEN_FILE` (contrato 2.2), e quando ela está definida vale no lugar da variável de token.
+- **Token da ponte** (contrato 1). O contrato 1 cita só `CUPULA_MCP_TOKEN`, mas a 2.2 já prevê `CUPULA_MCP_TOKEN_FILE`. Não há divergência, só texto incompleto na seção 1.
 - **Módulo desligado** (contrato 5.3). O contrato lista `-32004` para módulo desligado. Ao chamar diretamente uma ferramenta de módulo desligado, o código responde `-32007` ("Ferramenta não encontrada ou desligada nas Configurações"), e o `-32004` vale para item protegido por id (contrato 2.8).
 
 ### Configuração da ponte
 
-| Variável                | Padrão                      | Para que serve                                                                                        |
-| ----------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `CUPULA_MCP_TOKEN`      | sem padrão                  | Token `cmcp_` de 43 caracteres base64url. Obrigatória sem `CUPULA_MCP_TOKEN_FILE`.                    |
-| `CUPULA_MCP_TOKEN_FILE` | sem padrão                  | Caminho de um arquivo com o token; quando definida, vale no lugar de `CUPULA_MCP_TOKEN`.              |
-| `CUPULA_MCP_URL`        | `http://127.0.0.1:4317/mcp` | URL completa da rota; aceita só `http`, os hosts `127.0.0.1` e `cupula.localhost` e o caminho `/mcp`. |
-| `CUPULA_MCP_TIMEOUT_MS` | `60000`                     | Espera máxima por resposta; acima de `600000` ou inválido volta ao padrão.                            |
+| Variável                | Padrão                      | Para que serve                                                                                          |
+| ----------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `CUPULA_MCP_TOKEN`      | sem padrão                  | Token começado em `cmcp_`, seguido de 43 caracteres base64url. Obrigatória sem `CUPULA_MCP_TOKEN_FILE`. |
+| `CUPULA_MCP_TOKEN_FILE` | sem padrão                  | Caminho de um arquivo com o token; quando definida, vale no lugar de `CUPULA_MCP_TOKEN`.                |
+| `CUPULA_MCP_URL`        | `http://127.0.0.1:4317/mcp` | URL completa da rota; aceita só `http`, os hosts `127.0.0.1` e `cupula.localhost` e o caminho `/mcp`.   |
+| `CUPULA_MCP_TIMEOUT_MS` | `60000`                     | Espera máxima por resposta; acima de `600000` ou inválido volta ao padrão.                              |
 
 Erros de conexão viram erro JSON-RPC `-32000` com a mensagem da ponte. Um `401` do servidor vira "Token inválido ou revogado". Resposta acima de 8 MiB é recusada.
 

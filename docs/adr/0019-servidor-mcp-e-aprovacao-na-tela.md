@@ -44,7 +44,7 @@ Cada chamada passa por um portão antes de chegar à ferramenta (`packages/domai
 - **Cofre e sessão:** com o cofre selado, `-32001`. Com o cofre aberto e todas as sessões do dono bloqueadas ou vencidas, `-32002`. O portão pergunta ao cofre com `Vault.hasUsableSession`, que não renova sessão nem grava `locked_at`. Chamada MCP não toca `last_seen_at`.
 - **Interruptores:** o geral "IA conectada" começa desligado, e os módulos seguem a regra da decisão do dono. Finanças, Pessoas e Diário/Revisão só se ligam por escolha explícita. O interruptor de módulo vale também **por id**: nota de diário, de revisão, de pessoa, de viagem ou de sonho é recusada com o módulo dono desligado, e subpáginas são verificadas subindo pelas páginas de cima.
 - **Pessoas:** com o módulo desligado, menções e participantes saem como "[pessoa]", sem nome nem id.
-- **Papel:** a IA age com o papel **do dono do token** e nunca acima dele. Numa cúpula em que o dono é leitor, as escritas recusam. Quem não é membro não vê o item (`404`, como nas rotas).
+- **Papel:** a IA age com o papel **do dono do token** e nunca acima dele. Numa cúpula em que o dono é leitor, as escritas recusam. Quem não é membro não vê o item (`-32007`, o equivalente ao `404` das rotas).
 - **Diário e revisão:** continuam sempre pessoais (ADR 0018). Clientes, pedidos e registro de acesso também são sempre pessoais: nenhum membro de cúpula vê os de outro.
 - **Limite por minuto:** 120 chamadas por cliente. `tools/list` conta no mesmo limite.
 
@@ -53,7 +53,7 @@ Cada chamada passa por um portão antes de chegar à ferramenta (`packages/domai
 - Apagar nota, apagar tarefa e apagar evento, além de criar ou editar evento em calendário ligado ao Google, não executam na hora. A ferramenta cria um **pedido** (`mcp_approvals`) e responde "aguardando aprovação" com o id.
 - O pedido aparece no sino e na tela `/ia/pedidos`, com aprovar e recusar. Expira em 24 horas. Um job marca os vencidos a cada 5 minutos, e a aprovação também confere o prazo, para que um pedido vencido não execute mesmo antes do job.
 - A aprovação é uma transição atômica (`UPDATE ... WHERE status = 'pending' AND expires_at > agora`). Clique duplo executa uma vez só.
-- A execução acontece na hora da aprovação, com o papel **atual** do dono, e confere o item. Se o `updated_at` mudou desde o pedido, se o número de subtarefas mudou ou se o item sumiu, o pedido vira `failed` com o motivo, e nada é apagado.
+- A execução acontece na hora da aprovação, com o papel **atual** do dono, e confere o item. Ela também falha se o cliente foi revogado ou rebaixado para leitura depois do pedido, ou se a IA ou o módulo foram desligados (`approvals-exec.ts`). Se o `updated_at` mudou desde o pedido, se o número de subtarefas mudou ou se o item sumiu, o pedido vira `failed` com o motivo, e nada é apagado.
 - `apagar_nota` manda à lixeira e é recusado quando alguma página viva abaixo dela está protegida, porque a lixeira leva a árvore inteira.
 - `apagar_evento` só vale para evento simples ou para uma ocorrência de série. Série inteira e "daqui para frente" ficam fora do MCP.
 - `consultar_pedido` diz à IA o que aconteceu com o pedido, sem repetir o conteúdo.
@@ -66,8 +66,9 @@ Cada chamada passa por um portão antes de chegar à ferramenta (`packages/domai
 
 ### 7. Texto invisível é recusado; um canal residual fica aceito
 
-- Título, descrição e local recusam caracteres de controle e de formatação (`-32602`, "O texto tem caracteres invisíveis."), com exceção de quebra de linha e tabulação.
+- Em `criar_evento` e `editar_evento`, título, descrição e local recusam caracteres de controle e de formatação (`-32602`, "O texto tem caracteres invisíveis."), com exceção de quebra de linha e tabulação. Notas, tarefas, diário e lançamentos não passam por essa checagem.
 - Caracteres invisíveis que compõem texto legítimo continuam permitidos: ZWJ entre pictogramas, ZWNJ e hífen suave entre letras, e as bandeiras exatas de Inglaterra, Escócia e País de Gales. Qualquer outra sequência de tags é recusada.
+- No que vai ao Google, sobram ZWNJ e hífen suave entre letras e ZWJ entre pictogramas. Nos textos de notas, tarefas, diário e lançamentos, nenhum caractere invisível é recusado. A capacidade desse canal não foi medida.
 - Esse é um limite aceito, não uma defesa completa (ver "Riscos aceitos").
 
 ### 8. Limites e contagem de falhas por token
@@ -101,7 +102,7 @@ Cada chamada passa por um portão antes de chegar à ferramenta (`packages/domai
 
 ## Riscos aceitos
 
-- **Canal invisível de baixa capacidade.** Os caracteres de formatação que sobram (ZWNJ e hífen suave entre letras, ZWJ entre pictogramas) permitem guardar uma pequena quantidade de informação oculta no texto, que a tela não mostra. A capacidade é baixa. Recusar todo caractere de formatação evitaria o canal, mas quebraria textos legítimos em português e emoji compostos. O risco fica registrado, e a revisão da fase o aceitou como limite conhecido.
+- **Canal invisível de baixa capacidade.** No que vai ao Google, sobram caracteres de formatação (ZWNJ e hífen suave entre letras, ZWJ entre pictogramas) que permitem guardar uma pequena quantidade de informação oculta. Nos textos locais não há checagem. A capacidade não foi medida. Recusar todo caractere de formatação evitaria o canal, mas quebraria textos legítimos em português e emoji compostos.
 - **Injeção de prompt sem solução completa.** O desenho limita o estrago: escrita desfazível, nada destrutivo sem aprovação na tela, nada sensível exposto, conteúdo sempre marcado como dado nas respostas. Um modelo que obedeça a uma nota maliciosa continua podendo pedir, mas não consegue executar.
 - **Restauração de backup antigo** traz de volta tokens que tinham sido revogados depois daquele backup. Quem restaura precisa revogar de novo os clientes que não devem existir (ver Consequências).
-- **Campos e texto livre.** A garantia de que telefone, e-mail, foto e interações de Pessoas não saem vale para os campos. Um telefone escrito à mão numa nota ou no apelido é texto livre, e sai como o resto do texto quando o módulo de Notas está ligado.
+- **Campos e texto livre.** A garantia de que telefone, e-mail, foto e interações de Pessoas não saem vale para os campos. A IA lê apelido, "como nos conhecemos" e o título da nota da pessoa; um telefone escrito à mão nesses campos ou numa nota sai como o resto do texto quando os módulos correspondentes estão ligados.
