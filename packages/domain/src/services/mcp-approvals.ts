@@ -394,7 +394,7 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
     expire(now) {
       return core.transaction(() => {
         const due = db
-          .select({ id: mcpApprovals.id })
+          .select({ id: mcpApprovals.id, userId: mcpApprovals.userId })
           .from(mcpApprovals)
           .where(
             and(
@@ -415,11 +415,8 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
             ),
           )
           .run().changes;
-        for (const { id } of due) {
-          db.update(notifications)
-            .set({ readAt: now, ...touch(now) })
-            .where(unreadNotificationOf(id))
-            .run();
+        for (const { id, userId } of due) {
+          readNotification(userId, id, now);
         }
         return changes;
       });

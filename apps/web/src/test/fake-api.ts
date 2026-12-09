@@ -13274,7 +13274,10 @@ export class FakeApi {
       if (entry.undoneAt !== null) return fail(409, 'conflict', 'Esta ação já foi desfeita.');
       entry.undoneAt = this.now;
       const aiWrite = this.aiActivityItems.find((item) => item.id === entry.id);
-      if (aiWrite !== undefined) aiWrite.undoable = false;
+      if (aiWrite !== undefined) {
+        aiWrite.undoable = false;
+        aiWrite.linkable = false;
+      }
       const personRestore = this.#personUndo.get(entry.id);
       if (personRestore !== undefined) personRestore();
       if (entry.action === 'create' && entry.entityType === 'reminder') {

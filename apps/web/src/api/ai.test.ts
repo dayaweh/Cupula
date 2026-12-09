@@ -1,6 +1,7 @@
 import { MCP_LIMITS } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
 import { FAKE_PASSWORD, FakeApi } from '../test/fake-api.ts';
+import { undoActivity } from './resources.ts';
 import {
   approveAiApproval,
   createAiClient,
@@ -394,5 +395,20 @@ describe('cliente da IA: atividade (2.10)', () => {
       outcome: null,
     });
     expect(api.activity.find((entry) => entry.id === write.id)?.actorType).toBe('mcp');
+  });
+
+  it('desfazer uma escrita tira o link do item, como o domínio', async () => {
+    const api = new FakeApi().install();
+    const client = api.addAiClient('Claude Code', 'write');
+    const write = api.addAiWrite({
+      clientId: client.id,
+      summary: 'Página criada',
+      entityType: 'page',
+    });
+
+    await undoActivity(write.id);
+    const page = await listAiActivity({ kind: 'write' });
+
+    expect(page.items[0]).toMatchObject({ id: write.id, undoable: false, linkable: false });
   });
 });

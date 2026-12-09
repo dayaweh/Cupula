@@ -133,7 +133,7 @@ function ActivityRow({
                 )
               : t(`ai.activity.kinds.${item.kind}`)}
           </Badge>
-          <span className="min-w-0 text-pretty">{text}</span>
+          <span className="min-w-0 text-pretty break-words">{text}</span>
         </p>
         <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-ink-3">
           <Bot aria-hidden="true" className="size-3.5" />

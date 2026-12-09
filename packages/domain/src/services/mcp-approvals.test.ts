@@ -333,11 +333,11 @@ describe('notificação do pedido ao decidir (QA-11-03)', () => {
 
   it('a varredura de expiração marca como lida a notificação dos pedidos vencidos', () => {
     const expired = createApproval('Expirar');
-    const pending = createApproval('Ainda vale');
+    const alsoExpired = createApproval('Também vencido');
     fixture.env.clock.advance(MCP_LIMITS.approvalTtlMs + 1);
     service.expire(fixture.env.clock.now());
     expect(notificationOf(expired)?.readAt).toBe(fixture.env.clock.now());
-    expect(notificationOf(pending)?.readAt).toBe(fixture.env.clock.now());
+    expect(notificationOf(alsoExpired)?.readAt).toBe(fixture.env.clock.now());
   });
 
   it('a varredura não mexe na notificação de pedido que ainda vale', () => {
