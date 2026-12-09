@@ -6,11 +6,66 @@ import type { JsonObject } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { DomainError, NotFoundError, ValidationError } from '../errors.ts';
+import { approvalPreview } from '../mcp/approval-preview.ts';
 
 export const MCP_APPROVAL_PENDING_LIMIT_MESSAGE = 'Há pedidos demais esperando aprovação';
 const MISSING_MESSAGE = 'Pedido da IA não encontrado.';
-const APPROVALS_LINK = '/ia/pedidos';
+export const APPROVALS_LINK = '/ia/pedidos';
 const NOTIFICATION_PREFIX = 'A IA pediu: ';
+
+export function approvalNotificationTitle(summary: string): string {
+  return Array.from(`${NOTIFICATION_PREFIX}${summary}`).slice(0, LIMITS.title).join('');
+}
+
+export function approvalLinkOf(id: string): string {
+  return `${APPROVALS_LINK}?pedido=${id}`;
+}
+
+export function revokeClientApprovals(
+  core: Core,
+  ctx: Ctx,
+  clientId: string,
+  revokeClient: () => void,
+): void {
+  const { db } = core;
+  const now = ctx.now();
+  core.transaction(() => {
+    const pendentes = db
+      .select({ id: mcpApprovals.id })
+      .from(mcpApprovals)
+      .where(
+        and(
+          scoped(mcpApprovals, ctx.userId),
+          eq(mcpApprovals.clientId, clientId),
+          eq(mcpApprovals.status, 'pending'),
+        ),
+      )
+      .all();
+    db.update(mcpApprovals)
+      .set({ status: 'rejected', decidedAt: now, ...touch(now) })
+      .where(
+        and(
+          scoped(mcpApprovals, ctx.userId),
+          eq(mcpApprovals.clientId, clientId),
+          eq(mcpApprovals.status, 'pending'),
+        ),
+      )
+      .run();
+    for (const pendente of pendentes) {
+      db.update(notifications)
+        .set({ readAt: now, ...touch(now) })
+        .where(
+          and(
+            scoped(notifications, ctx.userId),
+            isNull(notifications.readAt),
+            eq(notifications.link, approvalLinkOf(pendente.id)),
+          ),
+        )
+        .run();
+    }
+    revokeClient();
+  });
+}
 
 export interface McpApprovalCreateInput {
   readonly clientId: string;
@@ -143,6 +198,15 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
     decidedAt: mcpApprovals.decidedAt,
   };
 
+  function present(row: ApprovalRow): McpApproval {
+    const approval = toApproval(row);
+    const preview =
+      row.status === 'pending'
+        ? approvalPreview(db, row.userId, row.tool, readArgs(row).args)
+        : undefined;
+    return preview === undefined ? approval : { ...approval, preview };
+  }
+
   function ownRow(ctx: Ctx, id: string): ApprovalRow {
     const row = db
       .select(columns)
@@ -230,15 +294,13 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
             userId: ctx.userId,
             createdAt: now,
             updatedAt: now,
-            title: Array.from(`${NOTIFICATION_PREFIX}${input.summary}`)
-              .slice(0, LIMITS.title)
-              .join(''),
+            title: approvalNotificationTitle(input.summary),
             body: client.name,
-            link: APPROVALS_LINK,
+            link: approvalLinkOf(id),
           })
           .run();
       });
-      return toApproval(ownRow(ctx, id));
+      return present(ownRow(ctx, id));
     },
 
     list(ctx, query) {
@@ -254,11 +316,11 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
         )
         .orderBy(desc(mcpApprovals.createdAt), desc(mcpApprovals.id))
         .all();
-      return { items: rows.map(toApproval) };
+      return { items: rows.map(present) };
     },
 
     get(ctx, id) {
-      return toApproval(ownRow(ctx, id));
+      return present(ownRow(ctx, id));
     },
 
     approve(ctx, id, execute) {
@@ -279,7 +341,7 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
           .run();
         if (transition.changes === 0) {
           expireIfDue(ctx, id, now);
-          return toApproval(ownRow(ctx, id));
+          return present(ownRow(ctx, id));
         }
         const row = ownRow(ctx, id);
         try {
@@ -298,7 +360,7 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
               : 'Falha ao executar o pedido.';
           finish(id, now, 'failed', { reason });
         }
-        return toApproval(ownRow(ctx, id));
+        return present(ownRow(ctx, id));
       });
     },
 
@@ -316,7 +378,7 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
           ),
         )
         .run();
-      return toApproval(ownRow(ctx, id));
+      return present(ownRow(ctx, id));
     },
 
     expire(now) {

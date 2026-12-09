@@ -542,6 +542,36 @@ describe('ferramentas de leitura (2.4)', () => {
 });
 
 describe('correções da revisão do PR #35 (fase 11)', () => {
+  it('ver_agenda devolve ocorrencia e repete, para a IA passar a editar_evento o que é (achado 7)', async () => {
+    const h = await open();
+    const now = h.fixture.env.clock.now();
+    const hoje = formatDay(now, TIME_ZONE);
+    const calendarId = h.services.calendars.ensureDefault(h.ctx).id;
+    h.services.events.create(h.ctx, {
+      calendarId,
+      title: 'Academia em série',
+      allDay: false,
+      startAt: now + 3_600_000,
+      endAt: now + 7_200_000,
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=DAILY;COUNT=3',
+    });
+    h.services.events.create(h.ctx, {
+      calendarId,
+      title: 'Dentista avulso',
+      allDay: false,
+      startAt: now + 10_800_000,
+      endAt: now + 14_400_000,
+      timeZone: TIME_ZONE,
+    });
+    const agenda = h.call('ver_agenda', { de: hoje, ate: hoje });
+    const itens = agenda['itens'] as { titulo: string; ocorrencia: number; repete: boolean }[];
+    const emSerie = itens.find((item) => item.titulo === 'Academia em série');
+    const avulso = itens.find((item) => item.titulo === 'Dentista avulso');
+    expect(emSerie).toMatchObject({ ocorrencia: now + 3_600_000, repete: true });
+    expect(avulso).toMatchObject({ ocorrencia: now + 10_800_000, repete: false });
+  });
+
   it('ver_agenda não expõe idade nem ano de nascimento de Pessoas', async () => {
     const h = await open();
     const s = seed(h);
@@ -747,5 +777,52 @@ describe('correções da revisão do PR #35 (fase 11)', () => {
     });
     expectRpc(() => h.call('ler_projeto', { id: projeto.id }), MCP_RPC_ERRORS.NOT_FOUND);
     expectRpc(() => h.call('ler_tarefa', { id: tarefa.id }), MCP_RPC_ERRORS.NOT_FOUND);
+  });
+});
+
+describe('busca de pessoas pela IA só por nome (I1)', () => {
+  function criarAna(h: ToolsHarness) {
+    return h.services.people.create(h.ctx, {
+      name: 'Ana Souza',
+      nickname: 'Aninha',
+      company: 'Estúdio Norte',
+      role: 'Designer',
+      phones: [{ label: 'Celular', number: '11998887766' }],
+      emails: [{ label: 'Casa', address: 'ana@exemplo.com' }],
+    });
+  }
+
+  it('listar_pessoas não casa com telefone nem e-mail, mas casa com nome', async () => {
+    const h = await open();
+    const ana = criarAna(h);
+    const ids = (texto: string) =>
+      (h.call('listar_pessoas', { texto })['itens'] as { id: string }[]).map((item) => item.id);
+    expect(ids('1199')).not.toContain(ana.id);
+    expect(ids('11998887766')).not.toContain(ana.id);
+    expect(ids('exemplo.com')).not.toContain(ana.id);
+    expect(ids('Ana')).toContain(ana.id);
+    expect(ids('Aninha')).toContain(ana.id);
+    expect(ids('Norte')).toContain(ana.id);
+    expect(ids('Designer')).toContain(ana.id);
+  });
+
+  it('buscar não devolve pessoa por telefone nem e-mail, mas devolve pelo nome', async () => {
+    const h = await open();
+    const ana = criarAna(h);
+    const ids = (texto: string) =>
+      (h.call('buscar', { texto, tipos: ['person'] })['itens'] as { id: string }[]).map(
+        (item) => item.id,
+      );
+    expect(ids('1199')).not.toContain(ana.id);
+    expect(ids('exemplo.com')).not.toContain(ana.id);
+    expect(ids('Ana')).toContain(ana.id);
+  });
+
+  it('a busca da interface (ator usuário) continua achando por telefone', async () => {
+    const h = await open();
+    const ana = criarAna(h);
+    const ctxUsuario = userCtx(h.ctx.userId, 'req-ui', h.fixture.env.clock.now);
+    const achados = h.services.people.list(ctxUsuario, { q: '1199', limit: 50, sort: 'name' });
+    expect(achados.items.map((item) => item.id)).toContain(ana.id);
   });
 });

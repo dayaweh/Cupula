@@ -270,6 +270,7 @@ import {
   type NoteTemplateDetail,
   type McpActivityItem,
   type McpApproval,
+  type McpApprovalPreview,
   type McpApprovalStatus,
   type McpClient,
   type McpConnection,
@@ -379,6 +380,15 @@ interface Reply {
 
 function ok(body: unknown, status = 200): Reply {
   return { status, body };
+}
+
+function semPrevia(approval: McpApproval): McpApproval {
+  if (approval.status === 'pending' || approval.preview === undefined) {
+    return approval;
+  }
+  const semPreview = { ...approval };
+  delete semPreview.preview;
+  return semPreview;
 }
 
 function fail(
@@ -2501,7 +2511,7 @@ export class FakeApi {
   aiActivityItems: McpActivityItem[] = [];
   aiApprovalEffects = new Map<string, () => { ok: true } | { ok: false; reason: string }>();
   aiActivityPageSize = 50;
-  aiConnection: McpConnection = { port: 4317, bridgePath: 'C:\Cupula\scripts\mcp-ponte.ts' };
+  aiConnection: McpConnection = { port: 4317, bridgePath: 'C:/Cupula/scripts/mcp-ponte.ts' };
   activity: ActivityEntry[] = [];
   backups: Backup[] = [];
   jobs: Job[] = [];
@@ -2785,6 +2795,7 @@ export class FakeApi {
     createdAt?: number;
     result?: unknown;
     decidedAt?: number | null;
+    preview?: McpApprovalPreview;
   }): McpApproval {
     const client = this.aiClients.find((item) => item.id === init.clientId);
     const createdAt = init.createdAt ?? this.now;
@@ -2795,6 +2806,7 @@ export class FakeApi {
       clientName: client?.name ?? '',
       tool: init.tool,
       summary: init.summary,
+      ...(init.preview === undefined ? {} : { preview: init.preview }),
       status,
       result: init.result ?? null,
       createdAt,
@@ -2807,7 +2819,7 @@ export class FakeApi {
       reminderId: null,
       title: `A IA pediu: ${init.summary}`.slice(0, LIMITS.title),
       body: approval.clientName,
-      link: '/ia/pedidos',
+      link: `/ia/pedidos?pedido=${approval.id}`,
       readAt: null,
       createdAt,
     });
@@ -10677,7 +10689,23 @@ export class FakeApi {
       const client = this.aiClients.find((item) => item.id === clientMatch[1]);
       if (clientMatch[2] === '/revoke' && method === 'POST') {
         if (!client) return fail(404, 'not_found', 'Cliente da IA não encontrado.');
-        if (client.revokedAt === null) client.revokedAt = this.now;
+        if (client.revokedAt === null) {
+          client.revokedAt = this.now;
+          for (const approval of this.aiApprovals) {
+            if (approval.clientId === client.id && approval.status === 'pending') {
+              approval.status = 'rejected';
+              approval.decidedAt = this.now;
+              for (const notification of this.notifications) {
+                if (
+                  notification.link === `/ia/pedidos?pedido=${approval.id}` &&
+                  notification.readAt === null
+                ) {
+                  notification.readAt = this.now;
+                }
+              }
+            }
+          }
+        }
         return ok(client);
       }
       if (clientMatch[2] === undefined && method === 'PATCH') {
@@ -10703,18 +10731,20 @@ export class FakeApi {
       const status = query.get('status');
       const items = this.aiApprovals
         .filter((item) => status === null || item.status === status)
-        .sort((a, b) => b.createdAt - a.createdAt);
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((item) => semPrevia(item));
       return ok({ items });
     }
     const approvalMatch = /^\/ai\/approvals\/([^/]+)\/(approve|reject)$/.exec(path);
     if (approvalMatch !== null && method === 'POST') {
       const approval = this.aiApprovals.find((item) => item.id === approvalMatch[1]);
       if (!approval) return fail(404, 'not_found', 'Pedido da IA não encontrado.');
-      if (this.#aiApprovalExpire(approval) || approval.status !== 'pending') return ok(approval);
+      if (this.#aiApprovalExpire(approval) || approval.status !== 'pending')
+        return ok(semPrevia(approval));
       approval.decidedAt = this.now;
       if (approvalMatch[2] === 'reject') {
         approval.status = 'rejected';
-        return ok(approval);
+        return ok(semPrevia(approval));
       }
       const outcome = this.aiApprovalEffects.get(approval.id)?.() ?? { ok: true as const };
       if (outcome.ok) {
@@ -10724,7 +10754,7 @@ export class FakeApi {
         approval.status = 'failed';
         approval.result = { reason: outcome.reason };
       }
-      return ok(approval);
+      return ok(semPrevia(approval));
     }
     if (route === 'GET /ai/activity') {
       const clientId = query.get('clientId');

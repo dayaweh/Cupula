@@ -80,14 +80,28 @@ export function useRevokeAiClient() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => aiApi.revokeAiClient(id),
-    onSuccess: () => invalidate(client, [aiKeys.clients, ['ai', 'activity'], queryKeys.activity]),
+    onSuccess: () =>
+      invalidate(client, [
+        aiKeys.clients,
+        ['ai', 'approvals'],
+        ['ai', 'activity'],
+        queryKeys.activity,
+        queryKeys.notifications,
+      ]),
   });
 }
 
-export function useAiApprovals(status?: McpApprovalStatus) {
+export const APPROVALS_POLL_MS = 30_000;
+
+export function useAiApprovals(
+  status?: McpApprovalStatus,
+  options: { readonly poll?: boolean } = {},
+) {
   return useQuery({
     queryKey: aiKeys.approvals(status),
     queryFn: ({ signal }) => aiApi.listAiApprovals(status, signal),
+    refetchInterval: options.poll === true ? APPROVALS_POLL_MS : false,
+    refetchIntervalInBackground: false,
   });
 }
 

@@ -6,7 +6,7 @@ import { renderApp } from '../../test/render-app.tsx';
 
 const TOKEN_PATTERN = /cmcp_[A-Za-z0-9_-]{43}/;
 
-const BRIDGE = 'D:\Apps\cupula\scripts\mcp-ponte.ts';
+const BRIDGE = 'D:/Apps/cupula/scripts/mcp-ponte.ts';
 
 function connectionApi(port = 5123): FakeApi {
   const api = new FakeApi();
@@ -257,6 +257,7 @@ describe('diálogo "Conectar uma IA": fechar apaga o token da tela', () => {
     const token = (await createClient(ctx)).textContent;
 
     await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    await user.click(await screen.findByRole('button', { name: 'Fechar mesmo assim' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
@@ -268,5 +269,48 @@ describe('diálogo "Conectar uma IA": fechar apaga o token da tela', () => {
     expect(within(reopened).getByText('Passo 1 de 4')).toBeInTheDocument();
     expect(within(reopened).getByLabelText(/Nome do cliente/)).toHaveValue('');
     expect(document.body.textContent).not.toContain(token);
+  });
+});
+
+describe('diálogo "Conectar uma IA": confirmação ao fechar com o token na tela (achado 10)', () => {
+  it('Esc, clique fora e o X pedem confirmação enquanto o token está na tela', async () => {
+    const ctx = await openDialog();
+    const { user, dialog } = ctx;
+    const token = (await createClient(ctx)).textContent;
+
+    await user.keyboard('{Escape}');
+    const pergunta = await screen.findByRole('alertdialog');
+    expect(
+      within(pergunta).getByText('O token não vai aparecer de novo. Fechar mesmo assim?'),
+    ).toBeVisible();
+    expect(dialog).toBeInTheDocument();
+    expect(document.body.textContent).toContain(token);
+
+    await user.click(within(pergunta).getByRole('button', { name: 'Voltar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    expect(within(dialog).getByLabelText('Token do cliente')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    expect(await screen.findByRole('alertdialog')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Fechar mesmo assim' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(document.body.textContent).not.toContain(token);
+  });
+
+  it('"Concluir" fecha sem perguntar, porque o usuário já terminou', async () => {
+    const ctx = await openDialog();
+    const { user, dialog } = ctx;
+    await createClient(ctx);
+    await user.click(within(dialog).getByRole('button', { name: 'Continuar' }));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Concluir' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });

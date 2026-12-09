@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import {
   activityLog,
   calendars,
+  eventExceptions,
   events,
   mcpApprovals,
   mcpClients,
@@ -581,5 +582,39 @@ describe('reavaliação do PR #36: apagar_nota exige a contagem de subpáginas',
     const failed = approve(h, pedido.id);
     expect(failed.status).toBe('failed');
     expect(trashedIds(h)).not.toContain(page.id);
+  });
+});
+
+describe('revisão do PR #41 (R4): aprovar a edição de uma ocorrência do Google', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+  const SEMANA = 7 * 24 * 60 * 60 * 1_000;
+
+  it('aprovar o título de uma ocorrência de série do Google grava a exceção na ocorrência', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Aula',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=WEEKLY;COUNT=4',
+    }).id;
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+    );
+    const approved = approve(h, pedido.id);
+    expect(approved.status).toBe('executed');
+    const excecoes = h.fixture.handle.db
+      .select()
+      .from(eventExceptions)
+      .all()
+      .filter((row) => row.eventId === id);
+    expect(excecoes).toHaveLength(1);
+    expect(excecoes[0]?.kind).toBe('override');
+    expect(excecoes[0]?.recurrenceAt).toBe(START + SEMANA);
+    expect(excecoes[0]?.title).toBe('Aula especial');
   });
 });

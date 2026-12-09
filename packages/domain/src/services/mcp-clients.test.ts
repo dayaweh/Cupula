@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newId, users } from '@cupula/db';
+import { mcpApprovals, newId, notifications, users } from '@cupula/db';
+import { eq } from 'drizzle-orm';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
 import { openMcpFixture } from '../test-support/mcp-fixture.ts';
 import type { McpFixture } from '../test-support/mcp-fixture.ts';
+import { createMcpApprovalsService } from './mcp-approvals.ts';
 import { createMcpClientsService } from './mcp-clients.ts';
 import type { McpClientsService } from './mcp-clients.ts';
 
@@ -94,15 +96,62 @@ describe('mcp-clients (2.2)', () => {
     expect(next.client.revokedAt).toBeNull();
   });
 
-  it('o touch grava last_used_at no máximo uma vez por minuto', () => {
-    const { client } = service.create(fixture.ctx, { name: 'Claude Code', scope: 'read' });
+  it('revogar rejeita os pedidos pendentes do cliente e marca as notificações deles como lidas (2.9)', () => {
+    const approvals = createMcpApprovalsService(fixture.core);
+    const quem = service.create(fixture.ctx, { name: 'Claude Code', scope: 'write' });
+    const outro = service.create(fixture.ctx, { name: 'Outro cliente', scope: 'write' });
+    const agora = fixture.env.clock.now();
+    const pedidoDoCliente = approvals.create(fixture.ctx, {
+      clientId: quem.client.id,
+      tool: 'apagar_nota',
+      args: { id: 'nota-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: agora,
+    });
+    const pedidoDoOutro = approvals.create(fixture.ctx, {
+      clientId: outro.client.id,
+      tool: 'apagar_nota',
+      args: { id: 'nota-2' },
+      summary: 'Apagar a nota "Outra"',
+      itemUpdatedAt: agora,
+    });
+    service.revoke(fixture.ctx, quem.client.id);
+
+    const pedidos = new Map(
+      fixture.handle.db
+        .select({ id: mcpApprovals.id, status: mcpApprovals.status })
+        .from(mcpApprovals)
+        .all()
+        .map((row) => [row.id, row.status]),
+    );
+    expect(pedidos.get(pedidoDoCliente.id)).toBe('rejected');
+    expect(pedidos.get(pedidoDoOutro.id)).toBe('pending');
+
+    const notificacoes = fixture.handle.db
+      .select({
+        title: notifications.title,
+        readAt: notifications.readAt,
+        body: notifications.body,
+      })
+      .from(notifications)
+      .where(eq(notifications.userId, fixture.ctx.userId))
+      .all();
+    const deQuem = notificacoes.find((item) => item.body === 'Claude Code');
+    const deOutro = notificacoes.find((item) => item.body === 'Outro cliente');
+    expect(deQuem?.readAt).toBe(agora);
+    expect(deOutro?.readAt).toBeNull();
+  });
+
+  it('autenticar grava last_used_at no máximo uma vez por minuto', () => {
+    const { token, client } = service.create(fixture.ctx, { name: 'Claude Code', scope: 'read' });
     const now = fixture.env.clock.now();
-    service.touch(client.id, now);
+    service.authenticate(token, now);
     expect(service.list(fixture.ctx).items[0]?.lastUsedAt).toBe(now);
-    service.touch(client.id, now + 30_000);
+    service.authenticate(token, now + 30_000);
     expect(service.list(fixture.ctx).items[0]?.lastUsedAt).toBe(now);
-    service.touch(client.id, now + 60_000);
+    service.authenticate(token, now + 60_000);
     expect(service.list(fixture.ctx).items[0]?.lastUsedAt).toBe(now + 60_000);
+    expect(service.list(fixture.ctx).items[0]?.id).toBe(client.id);
   });
 
   it('cliente de outro usuário dá NotFoundError', () => {
@@ -111,5 +160,62 @@ describe('mcp-clients (2.2)', () => {
     expect(() => service.rename(other, client.id, 'Outro')).toThrow();
     expect(() => service.setScope(other, client.id, 'write')).toThrow();
     expect(() => service.revoke(other, client.id)).toThrow();
+  });
+});
+
+describe('revogar casa a notificação pelo pedido, não pelo nome (PR #41, R3)', () => {
+  it('cliente renomeado depois do pedido: revogar marca a notificação como lida', () => {
+    const approvals = createMcpApprovalsService(fixture.core);
+    const cliente = service.create(fixture.ctx, { name: 'Claude Code', scope: 'write' });
+    const agora = fixture.env.clock.now();
+    const pedido = approvals.create(fixture.ctx, {
+      clientId: cliente.client.id,
+      tool: 'apagar_nota',
+      args: { id: 'nota-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: agora,
+    });
+    service.rename(fixture.ctx, cliente.client.id, 'Claude Desktop');
+    service.revoke(fixture.ctx, cliente.client.id);
+    const notificacao = fixture.handle.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(eq(notifications.link, `/ia/pedidos?pedido=${pedido.id}`))
+      .get();
+    expect(notificacao?.readAt).toBe(agora);
+  });
+
+  it('dois clientes com o mesmo nome: revogar um não mexe na notificação do outro', () => {
+    const approvals = createMcpApprovalsService(fixture.core);
+    const primeiro = service.create(fixture.ctx, { name: 'Claude Code', scope: 'write' });
+    const segundo = service.create(fixture.ctx, { name: 'Claude Code', scope: 'write' });
+    const agora = fixture.env.clock.now();
+    const pedidoDoPrimeiro = approvals.create(fixture.ctx, {
+      clientId: primeiro.client.id,
+      tool: 'apagar_nota',
+      args: { id: 'nota-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: agora,
+    });
+    const pedidoDoSegundo = approvals.create(fixture.ctx, {
+      clientId: segundo.client.id,
+      tool: 'apagar_nota',
+      args: { id: 'nota-1' },
+      summary: 'Apagar a nota "Lista"',
+      itemUpdatedAt: agora,
+    });
+    service.revoke(fixture.ctx, primeiro.client.id);
+    const lidaDoPrimeiro = fixture.handle.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(eq(notifications.link, `/ia/pedidos?pedido=${pedidoDoPrimeiro.id}`))
+      .get();
+    const naoLidaDoSegundo = fixture.handle.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(eq(notifications.link, `/ia/pedidos?pedido=${pedidoDoSegundo.id}`))
+      .get();
+    expect(lidaDoPrimeiro?.readAt).toBe(agora);
+    expect(naoLidaDoSegundo?.readAt).toBeNull();
   });
 });

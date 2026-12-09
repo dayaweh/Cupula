@@ -42,6 +42,7 @@ import type {
   EditorDoc,
 } from '@cupula/contracts';
 import type { JsonObject } from '@cupula/db';
+import { personNameKey } from '@cupula/db';
 import { addDays, dayStartMs, formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
@@ -235,16 +236,22 @@ function agendaTitle(item: AgendaOccurrence): string {
   return item.meta.personName ?? item.title.replace(/ · .*$/u, '');
 }
 
-function agendaData(item: AgendaOccurrence): JsonObject {
+function agendaData(item: AgendaOccurrence, repete: boolean): JsonObject {
   return {
     tipo: item.kind,
     id: item.id,
     titulo: agendaTitle(item),
+    ocorrencia: item.occurrenceAt,
     inicio: item.start,
     fim: item.end,
     diaInteiro: item.allDay,
     fonte: item.sourceId,
+    repete,
   };
+}
+
+function agendaRepeats(deps: McpToolDeps, ctx: Ctx, item: AgendaOccurrence): boolean {
+  return item.kind === 'event' && deps.services.events.get(ctx, item.id).rrule !== null;
 }
 
 function habitData(habit: Habit, streak: JsonObject, period: JsonObject): JsonObject {
@@ -313,6 +320,14 @@ function personData(person: PersonSummary, tags: ReadonlyMap<string, string>): J
     aniversario:
       person.birthday === null ? null : { mes: person.birthday.month, dia: person.birthday.day },
   };
+}
+
+function personNameMatches(deps: McpToolDeps, ctx: Ctx, id: string, texto: string): boolean {
+  const term = personNameKey(texto);
+  const person = deps.services.people.get(ctx, id);
+  return [person.name, person.nickname, person.company, person.role].some(
+    (value) => value !== null && personNameKey(value).includes(term),
+  );
 }
 
 function personDetailData(detail: PersonDetail, tags: ReadonlyMap<string, string>): JsonObject {
@@ -438,7 +453,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Busca textual nas áreas ligadas, com filtro por tipo, área e data.',
     module: 'always',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       texto: z
         .string()
@@ -478,6 +492,9 @@ export const READ_TOOLS: readonly McpTool[] = [
         if (module === null || !modules[module]) {
           return false;
         }
+        if (hit.entityType === 'person') {
+          return personNameMatches(deps, ctx, hit.entityId, args.texto);
+        }
         return hit.entityType !== 'page' || pageAllowed(deps, ctx.userId, hit.entityId);
       });
       const hidePageSnippet = !modules.people || !modules.dreams;
@@ -510,7 +527,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista as notas de uma pasta das Notas.',
     module: 'notes',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       pastaId: idSchema.optional(),
       limite: limitSchema,
@@ -548,7 +564,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê uma nota das Notas em markdown simples.',
     module: 'notes',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       deps.gate.assertPageAllowed(ctx.userId, args.id);
@@ -575,7 +590,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista tarefas por projeto, prazo, status e foco da semana.',
     module: 'projects',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       projetoId: idSchema.optional(),
       visao: z.enum(['todas', 'hoje', 'proximas', 'atrasadas', 'sem_data']).default('todas'),
@@ -619,7 +633,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê uma tarefa, suas subtarefas e os participantes.',
     module: 'projects',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const detail = deps.services.tasks.get(ctx, args.id);
@@ -637,7 +650,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista projetos e cúpulas visíveis.',
     module: 'projects',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       cupolaId: idSchema.optional(),
       status: projectStatusKindSchema.optional(),
@@ -678,7 +690,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê um projeto, seus marcos e o progresso.',
     module: 'projects',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const detail = deps.services.projects.get(ctx, args.id);
@@ -694,10 +705,10 @@ export const READ_TOOLS: readonly McpTool[] = [
 
   defineTool({
     name: 'ver_agenda',
-    description: 'Mostra eventos, rotinas e lembretes num intervalo de até 62 dias.',
+    description:
+      'Mostra eventos, rotinas e lembretes num intervalo de até 62 dias. Cada item traz ocorrencia (o instante da ocorrência, para editar_evento) e repete (true quando o evento é uma série).',
     module: 'agenda',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       de: daySchema,
       ate: daySchema,
@@ -738,7 +749,7 @@ export const READ_TOOLS: readonly McpTool[] = [
         entityType: 'agenda',
         entityIds: kept.map((item) => item.id),
         data: {
-          itens: page.itens.map(agendaData),
+          itens: page.itens.map((item) => agendaData(item, agendaRepeats(deps, ctx, item))),
           truncado: page.truncado,
         },
       };
@@ -750,7 +761,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista hábitos com progresso e sequência.',
     module: 'goals',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       arquivados: z.boolean().default(false),
       limite: limitSchema,
@@ -794,7 +804,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista metas com progresso.',
     module: 'goals',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       status: goalStatusSchema.optional(),
       arquivadas: z.boolean().default(false),
@@ -823,7 +832,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê uma meta, seus marcos e check-ins.',
     module: 'goals',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const detail = deps.services.goals.get(ctx, args.id);
@@ -840,7 +848,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Resumo do mês nas Finanças: patrimônio, receitas, despesas e orçamentos.',
     module: 'finance',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ mes: monthSchema.optional() }),
     run(deps, ctx, args): McpToolOutput {
       const overview = deps.services.financeReports.overview(
@@ -882,7 +889,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista lançamentos das Finanças com filtro.',
     module: 'finance',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       de: daySchema,
       ate: daySchema,
@@ -933,7 +939,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista pessoas sem telefone, e-mail, foto nem interações.',
     module: 'people',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       texto: z.string().trim().min(1).max(200).optional(),
       circuloId: idSchema.optional(),
@@ -967,7 +972,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê uma pessoa sem telefone, e-mail, foto nem interações.',
     module: 'people',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const detail = deps.services.people.get(ctx, args.id);
@@ -987,7 +991,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista viagens, paradas e orçamento.',
     module: 'travel',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       status: travelStatusSchema.optional(),
       ano: z.coerce.number().int().min(2_000).max(2_100).optional(),
@@ -1018,7 +1021,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê uma viagem, suas paradas e o roteiro.',
     module: 'travel',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const detail = deps.services.travelTrips.get(ctx, args.id);
@@ -1037,7 +1039,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lista sonhos e o progresso do quadro.',
     module: 'dreams',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({
       status: dreamStatusSchema.optional(),
       texto: z.string().trim().min(1).max(200).optional(),
@@ -1068,7 +1069,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê um sonho e os quadros a que ele pertence.',
     module: 'dreams',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const detail = deps.services.dreams.get(ctx, args.id);
@@ -1085,7 +1085,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê o diário de um dia do próprio dono.',
     module: 'journal',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ dia: daySchema }),
     run(deps, ctx, args): McpToolOutput {
       const day: JournalDay = deps.services.journal.get(ctx, args.dia);
@@ -1110,7 +1109,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Lê a revisão de uma semana do próprio dono.',
     module: 'journal',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ semana: daySchema }),
     run(deps, ctx, args): McpToolOutput {
       const review: WeeklyReview = deps.services.weeklyReviews.get(ctx, args.semana);
@@ -1135,7 +1133,6 @@ export const READ_TOOLS: readonly McpTool[] = [
     description: 'Consulta o estado de um pedido de aprovação da IA.',
     module: 'always',
     scope: 'read',
-    requiresApproval: false,
     inputSchema: z.strictObject({ id: idSchema }),
     run(deps, ctx, args): McpToolOutput {
       const approval: McpApproval = deps.approvals.get(ctx, args.id);

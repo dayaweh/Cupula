@@ -316,7 +316,7 @@ export function listExceptionRowsForEvents(
   return grouped;
 }
 
-function findLiveException(
+export function findLiveException(
   db: CupulaDatabase,
   userId: string,
   eventId: string,
@@ -638,7 +638,7 @@ export function effectiveOccurrence(
   return exception === undefined ? base : applyExceptionRow(base, exception, row.timeZone);
 }
 
-function applyExceptionRow(
+export function applyExceptionRow(
   base: Occurrence,
   exception: EventExceptionRow,
   seriesTimeZone: string,

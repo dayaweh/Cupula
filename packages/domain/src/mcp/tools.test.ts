@@ -41,7 +41,6 @@ const fakeWriteTool: McpTool = {
   inputSchema: z.strictObject({}),
   module: 'always',
   scope: 'write',
-  requiresApproval: false,
   run: () => ({ entityType: null, entityIds: [], data: { ok: true } }),
 };
 
@@ -155,6 +154,14 @@ describe('callMcpTool: códigos (2.3, 2.8 e 5.3)', () => {
     expect(denied?.outcome).toBe('denied');
   });
 
+  it('um criar_nota pelo MCP não gera linha de leitura na atividade da IA', async () => {
+    await reset({ scope: 'write' });
+    harness.call('criar_nota', { titulo: 'Ideia da semana', texto: 'Comprar café' });
+    const rows = harness.fixture.handle.db.select().from(mcpAccessLog).all();
+    expect(rows.filter((row) => row.tool === 'criar_nota')).toHaveLength(0);
+    expect(rows).toHaveLength(0);
+  });
+
   it('argumentos inválidos respondem -32602 com mensagem em pt-BR', () => {
     try {
       harness.call('ler_nota', { id: 'não-é-uuid' });
@@ -206,6 +213,20 @@ describe('callMcpTool: registro de acesso (3.1)', () => {
       outcome: 'ok',
     });
     expect(JSON.stringify(rows[0])).not.toContain('Segredo do bolo');
+  });
+
+  it('recusa por id com módulo desligado (-32004) grava denied, não error (achado 7)', async () => {
+    await reset({ modules: { journal: false } });
+    const day = formatDay(harness.fixture.env.clock.now(), 'America/Sao_Paulo');
+    const opened = harness.services.journal.open(harness.ctx, day);
+    expectRpc(
+      () => harness.call('ler_nota', { id: opened.pageId }),
+      MCP_RPC_ERRORS.MODULE_DISABLED,
+    );
+    const rows = harness.fixture.handle.db.select().from(mcpAccessLog).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.tool).toBe('ler_nota');
+    expect(rows[0]?.outcome).toBe('denied');
   });
 
   it('grava error quando os argumentos são inválidos', () => {

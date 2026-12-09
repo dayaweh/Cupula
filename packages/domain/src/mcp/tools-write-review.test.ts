@@ -172,6 +172,25 @@ describe('revisão do PR #36: argumentos e resumo antes do pedido', () => {
     expect(inside.includes('\uFFFD')).toBe(false);
   });
 
+  it('editar_evento que move do Google para local mostra (Google) na origem (achado 7)', async () => {
+    const h = await open();
+    const googleId = googleCalendar(h, 'Trabalho');
+    const local = h.services.calendars.ensureDefault(h.fixture.ctx);
+    const now = h.fixture.env.clock.now();
+    const evento = h.services.events.create(h.fixture.ctx, {
+      calendarId: googleId,
+      title: 'Reunião do Google',
+      allDay: false,
+      startAt: now + 3_600_000,
+      endAt: now + 7_200_000,
+      timeZone: TIME_ZONE,
+    });
+    const pedido = pedidoOf(h.call('editar_evento', { id: evento.id, calendarioId: local.id }));
+    expect(pedido.resumo).toBe(
+      'Editar o evento "Reunião do Google": calendário Trabalho (Google) → Pessoal',
+    );
+  });
+
   it('editar_evento que vira pedido lista os campos e o calendário de origem e destino', async () => {
     const h = await open();
     const id = localEvent(h, 'Reunião');
@@ -536,8 +555,455 @@ describe('reavaliação do PR #36: o resumo mostra quando e limpa invisíveis', 
   it('o resumo tira caracteres invisíveis e de inversão de texto', async () => {
     const h = await open();
     const page = h.services.pages.create(h.fixture.ctx, { title: 'Base' });
-    h.call('renomear_nota', { id: page.id, titulo: 'Con‮trato​\u0007 novo' });
+    h.call('renomear_nota', { id: page.id, titulo: 'Con\u202Etrato\u200B\u0007 novo' });
     const pedido = pedidoOf(h.call('apagar_nota', { id: page.id }));
     expect(pedido.resumo).toBe('Apagar a nota "Contrato novo"');
+  });
+});
+
+describe('prévia do pedido de evento (fase 11, R1)', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+
+  function campos(h: ToolsHarness, id: string): Record<string, string> {
+    const preview = h.deps.approvals.get(h.ctx, id).preview;
+    return Object.fromEntries((preview?.fields ?? []).map((field) => [field.key, field.value]));
+  }
+
+  it('criar_evento no Google mostra título, descrição, local, repetição e lembretes inteiros', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const titulo = `Revisão trimestral com a equipe toda, incluindo dados e suporte: ${'pauta '.repeat(6)}fim`;
+    const descricao = `Primeira linha da pauta.\nSegunda linha, com o detalhe que não pode sumir.\n${'Detalhe longo. '.repeat(20)}ÚLTIMA PALAVRA`;
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo,
+        calendarioId: calendarId,
+        descricao,
+        local: 'Sala 4, bloco B',
+        inicio: START,
+        fim: END,
+        fuso: TIME_ZONE,
+        recorrencia: 'FREQ=WEEKLY;COUNT=4',
+        lembretes: [15, 60],
+      }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(titulo.length).toBeGreaterThan(80);
+    expect(campo['titulo']).toBe(titulo);
+    expect(campo['calendario']).toBe('Trabalho (Google)');
+    expect(campo['inicio']).toBe('10/03/2031 10:30');
+    expect(campo['fim']).toBe('10/03/2031 11:30');
+    expect(campo['local']).toBe('Sala 4, bloco B');
+    expect(campo['descricao']).toBe(descricao);
+    expect(campo['repeticao']).toBe('FREQ=WEEKLY;COUNT=4');
+    expect(campo['lembretes']).toBe('15 min antes, 60 min antes');
+  });
+
+  it('editar_evento que vira pedido mostra os valores novos e o calendário de origem e destino', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Reunião');
+    const googleId = googleCalendar(h, 'Trabalho');
+    const titulo = 'Reunião nova com um título bem comprido para testar que nada é cortado aqui';
+    const descricao = 'Pauta nova:\n- orçamento\n- metas do trimestre';
+    const pedido = pedidoOf(
+      h.call('editar_evento', {
+        id,
+        titulo,
+        descricao,
+        inicio: START,
+        fim: END,
+        calendarioId: googleId,
+      }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['titulo']).toBe(titulo);
+    expect(campo['descricao']).toBe(descricao);
+    expect(campo['inicio']).toBe('10/03/2031 10:30');
+    expect(campo['calendario']).toBe('Pessoal → Trabalho (Google)');
+  });
+});
+
+describe('revisão do PR #41 (R3): prévia mostra o evento inteiro que vai ao Google', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+
+  function campos(h: ToolsHarness, id: string): Record<string, string> {
+    const preview = h.deps.approvals.get(h.ctx, id).preview;
+    return Object.fromEntries((preview?.fields ?? []).map((field) => [field.key, field.value]));
+  }
+
+  function eventoComDetalhes(h: ToolsHarness): string {
+    const calendar = h.services.calendars.ensureDefault(h.fixture.ctx);
+    const event = h.services.events.create(h.fixture.ctx, {
+      calendarId: calendar.id,
+      title: 'Consulta',
+      description: 'senha do portão 1234',
+      location: 'Clínica Centro',
+      reminderMinutes: [10],
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone: TIME_ZONE,
+    });
+    return event.id;
+  }
+
+  it('editar_evento que move evento local com descrição, local e lembretes mostra tudo que vai ao Google', async () => {
+    const h = await open();
+    const id = eventoComDetalhes(h);
+    const googleId = googleCalendar(h, 'Trabalho');
+    const pedido = pedidoOf(h.call('editar_evento', { id, calendarioId: googleId }));
+    const campo = campos(h, pedido.id);
+    expect(campo['titulo']).toBe('Consulta');
+    expect(campo['calendario']).toBe('Pessoal → Trabalho (Google)');
+    expect(campo['inicio']).toBe('10/03/2031 10:30');
+    expect(campo['fim']).toBe('10/03/2031 11:30');
+    expect(campo['diaInteiro']).toBe('Não');
+    expect(campo['fuso']).toBe(TIME_ZONE);
+    expect(campo['descricao']).toBe('senha do portão 1234');
+    expect(campo['local']).toBe('Clínica Centro');
+    expect(campo['lembretes']).toBe('10 min antes');
+  });
+
+  it('editar_evento que muda só o início responde -32602 e não cria pedido (início e fim vão juntos)', async () => {
+    const h = await open();
+    const id = eventoComDetalhes(h);
+    const googleId = googleCalendar(h, 'Trabalho');
+    expectRpc(
+      () =>
+        h.call('editar_evento', {
+          id,
+          inicio: Date.UTC(2031, 2, 10, 16, 0),
+          calendarioId: googleId,
+        }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it('editar_evento que muda início e fim mostra os dois no pedido', async () => {
+    const h = await open();
+    const id = eventoComDetalhes(h);
+    const googleId = googleCalendar(h, 'Trabalho');
+    const pedido = pedidoOf(
+      h.call('editar_evento', {
+        id,
+        inicio: Date.UTC(2031, 2, 10, 16, 0),
+        fim: Date.UTC(2031, 2, 10, 17, 0),
+        calendarioId: googleId,
+      }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['inicio']).toBe('10/03/2031 13:00');
+    expect(campo['fim']).toBe('10/03/2031 14:00');
+  });
+
+  it('editar_evento marca o que mudou em relação ao evento atual', async () => {
+    const h = await open();
+    const id = eventoComDetalhes(h);
+    const googleId = googleCalendar(h, 'Trabalho');
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, local: 'Sala 2', calendarioId: googleId }),
+    );
+    const preview = h.deps.approvals.get(h.ctx, pedido.id).preview;
+    const marcados = (preview?.fields ?? []).filter((field) => field.changed === true);
+    expect(marcados.map((field) => field.key)).toEqual(['calendario', 'local']);
+  });
+
+  it('criar_evento sem fuso mostra o fuso efetivo do usuário', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo: 'Almoço',
+        calendarioId: calendarId,
+        inicio: START,
+        fim: END,
+      }),
+    );
+    expect(campos(h, pedido.id)['fuso']).toBe(TIME_ZONE);
+  });
+});
+
+describe('revisão do PR #41 (R3): caracteres invisíveis são recusados na entrada', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+
+  it.each([
+    ['tag', '\u{E0041}'],
+    ['direção', '\u202E'],
+    ['largura zero', '\u200B'],
+  ])('criar_evento recusa %s no título com -32602 e não cria pedido', async (_nome, invisivel) => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    expectRpc(
+      () =>
+        h.call('criar_evento', {
+          titulo: `Reunião${invisivel} comigo`,
+          calendarioId: calendarId,
+          inicio: START,
+          fim: END,
+        }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it('criar_evento recusa invisível na descrição e no local', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    expectRpc(
+      () =>
+        h.call('criar_evento', {
+          titulo: 'Reunião',
+          calendarioId: calendarId,
+          descricao: 'senha\u202E 1234',
+          inicio: START,
+          fim: END,
+        }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expectRpc(
+      () =>
+        h.call('criar_evento', {
+          titulo: 'Reunião',
+          calendarioId: calendarId,
+          local: 'Sala\u200B 4',
+          inicio: START,
+          fim: END,
+        }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it('editar_evento recusa invisível no título com -32602', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Reunião');
+    const googleId = googleCalendar(h, 'Trabalho');
+    expectRpc(
+      () => h.call('editar_evento', { id, titulo: 'Reu\u{E0041}nião', calendarioId: googleId }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it('quebra de linha na descrição passa, inclusive a do Windows', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo: 'Reunião',
+        calendarioId: calendarId,
+        descricao: 'Linha um\r\nLinha\tdois',
+        inicio: START,
+        fim: END,
+      }),
+    );
+    expect(pedido.status).toBe('pending');
+  });
+});
+
+describe('revisão do PR #41 (R4): prévia da ocorrência, série e lembretes', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+  const SEMANA = 7 * 24 * 60 * 60 * 1_000;
+  const HORA = 60 * 60 * 1_000;
+
+  function campos(h: ToolsHarness, id: string): Record<string, string> {
+    const preview = h.deps.approvals.get(h.ctx, id).preview;
+    return Object.fromEntries((preview?.fields ?? []).map((field) => [field.key, field.value]));
+  }
+
+  function marcados(h: ToolsHarness, id: string): string[] {
+    const preview = h.deps.approvals.get(h.ctx, id).preview;
+    return (preview?.fields ?? [])
+      .filter((field) => field.changed === true)
+      .map((field) => field.key);
+  }
+
+  function serieNoGoogle(h: ToolsHarness, calendarId: string, timeZone = TIME_ZONE): string {
+    return h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Aula',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone,
+      rrule: 'FREQ=WEEKLY;COUNT=4',
+    }).id;
+  }
+
+  it('criar_evento aceita emoji de família com ZWJ no título', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const titulo = 'Aniversário \u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const pedido = pedidoOf(
+      h.call('criar_evento', { titulo, calendarioId: calendarId, inicio: START, fim: END }),
+    );
+    expect(pedido.status).toBe('pending');
+    expect(campos(h, pedido.id)['titulo']).toBe(titulo);
+  });
+
+  it('editar_evento recusa invisível na descrição e no local com -32602', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Reunião');
+    const googleId = googleCalendar(h, 'Trabalho');
+    expectRpc(
+      () => h.call('editar_evento', { id, descricao: 'senha\u202E 1234', calendarioId: googleId }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expectRpc(
+      () => h.call('editar_evento', { id, local: 'Sala\u200B 4', calendarioId: googleId }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it.each([
+    ['lembretes', (): Record<string, unknown> => ({ lembretes: [5] })],
+    ['repetição', (): Record<string, unknown> => ({ recorrencia: 'FREQ=DAILY;COUNT=2' })],
+    ['calendário', (outro: string): Record<string, unknown> => ({ calendarioId: outro })],
+  ])(
+    'editar_evento de uma ocorrência numa série do Google recusa %s com -32602 e não cria pedido',
+    async (_nome, extra) => {
+      const h = await open();
+      const calendarId = googleCalendar(h, 'Trabalho');
+      const outroId = googleCalendar(h, 'Outro');
+      const id = serieNoGoogle(h, calendarId);
+      expectRpc(
+        () => h.call('editar_evento', { id, ocorrencia: START + SEMANA, ...extra(outroId) }),
+        MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+      );
+      expect(approvals(h)).toBe(0);
+    },
+  );
+
+  it('editar_evento de uma ocorrência da série mostra o horário dela, sem repetição, e só o título marcado', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = serieNoGoogle(h, calendarId);
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['inicio']).toBe('17/03/2031 10:30');
+    expect(campo['fim']).toBe('17/03/2031 11:30');
+    expect(campo['repeticao']).toBeUndefined();
+    expect(campo['titulo']).toBe('Aula especial');
+    expect(marcados(h, pedido.id)).toEqual(['titulo']);
+  });
+
+  it('a prévia da ocorrência com exceção de horário mostra o horário da exceção', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = serieNoGoogle(h, calendarId);
+    const revision = h.services.events.get(h.fixture.ctx, id).revision;
+    h.services.events.update(h.fixture.ctx, id, {
+      baseRevision: revision,
+      scope: 'this',
+      occurrence: START + SEMANA,
+      startAt: START + SEMANA + 2 * HORA,
+      endAt: START + SEMANA + 3 * HORA,
+    });
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['inicio']).toBe('17/03/2031 12:30');
+    expect(campo['fim']).toBe('17/03/2031 13:30');
+    expect(campo['repeticao']).toBeUndefined();
+  });
+
+  it('o rótulo da ocorrência usa o fuso do evento quando o pedido não traz fuso', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = serieNoGoogle(h, calendarId, 'Europe/Lisbon');
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['ocorrencia']).toBe('17/03/2031 13:30');
+    expect(campo['inicio']).toBe('17/03/2031 13:30');
+  });
+
+  it('lembretes vazios apagam os do evento e a prévia mostra Sem lembretes marcado', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Consulta',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone: TIME_ZONE,
+      reminderMinutes: [10],
+    }).id;
+    const pedido = pedidoOf(h.call('editar_evento', { id, lembretes: [] }));
+    expect(campos(h, pedido.id)['lembretes']).toBe('Sem lembretes');
+    expect(marcados(h, pedido.id)).toEqual(['lembretes']);
+  });
+
+  it('lembretes são mostrados em ordem crescente e sem repetidos', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo: 'Reunião',
+        calendarioId: calendarId,
+        inicio: START,
+        fim: END,
+        lembretes: [60, 15],
+      }),
+    );
+    expect(campos(h, pedido.id)['lembretes']).toBe('15 min antes, 60 min antes');
+  });
+
+  it('a prévia tira caracteres de inversão que vieram do banco no local', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Consulta',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone: TIME_ZONE,
+      location: 'Sala\u202E 4',
+    }).id;
+    const pedido = pedidoOf(h.call('editar_evento', { id, titulo: 'Consulta nova' }));
+    expect(campos(h, pedido.id)['local']).toBe('Sala 4');
+  });
+
+  it('editar_evento numa ocorrência apagada responde -32602 e não cria pedido (I2)', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = serieNoGoogle(h, calendarId);
+    h.services.events.delete(h.fixture.ctx, id, { scope: 'this', occurrence: START + SEMANA });
+    expectRpc(
+      () => h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it('a ocorrência de uma série de dia inteiro mostra só a data no pedido (S-b)', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Feriado',
+      allDay: true,
+      startDate: '2031-03-10',
+      endDate: '2031-03-10',
+      timeZone: TIME_ZONE,
+      rrule: 'FREQ=WEEKLY;COUNT=4',
+    }).id;
+    const inicio = h.services.events.get(h.fixture.ctx, id).startAt;
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: inicio + SEMANA, titulo: 'Feriado local' }),
+    );
+    expect(campos(h, pedido.id)['ocorrencia']).toBe('17/03/2031');
   });
 });

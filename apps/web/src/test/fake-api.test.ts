@@ -2358,3 +2358,98 @@ describe('feed do fake no dia local do usuário (America/Sao_Paulo)', () => {
     expect(items[0]?.allDay).toBe(true);
   });
 });
+
+describe('fake-api: revogar cliente recusa os pedidos pendentes dele (PR #41, R3)', () => {
+  it('pedido pendente do cliente revogado vira rejected; o de outro cliente continua pendente', async () => {
+    const api = new FakeApi().install();
+    const quem = api.addAiClient('Claude Code', 'write');
+    const outro = api.addAiClient('Outro cliente', 'write');
+    const pedidoDoQuem = api.addAiApproval({
+      clientId: quem.id,
+      tool: 'apagar_nota',
+      summary: 'Apagar a nota "Lista"',
+    });
+    const pedidoDoOutro = api.addAiApproval({
+      clientId: outro.id,
+      tool: 'apagar_nota',
+      summary: 'Apagar a nota "Outra"',
+    });
+    const revogado = await request('POST', `/ai/clients/${quem.id}/revoke`);
+    expect(revogado.ok).toBe(true);
+    const lista = (await (await request('GET', '/ai/approvals')).json()) as {
+      items: { id: string; status: string }[];
+    };
+    const status = new Map(lista.items.map((item) => [item.id, item.status]));
+    expect(status.get(pedidoDoQuem.id)).toBe('rejected');
+    expect(status.get(pedidoDoOutro.id)).toBe('pending');
+  });
+});
+
+describe('fake-api: revogar cliente lê as notificações dos pedidos recusados e some com a prévia (PR #41, R4)', () => {
+  it('revogar marca como lidas as notificações dos pedidos recusados e deixa as outras não lidas', async () => {
+    const api = new FakeApi().install();
+    const quem = api.addAiClient('Claude Code', 'write');
+    const outro = api.addAiClient('Outro cliente', 'write');
+    const pedidoDoQuem = api.addAiApproval({
+      clientId: quem.id,
+      tool: 'apagar_nota',
+      summary: 'Apagar a nota "Lista"',
+    });
+    const pedidoDoOutro = api.addAiApproval({
+      clientId: outro.id,
+      tool: 'apagar_nota',
+      summary: 'Apagar a nota "Outra"',
+    });
+    await request('POST', `/ai/clients/${quem.id}/revoke`);
+    const lido = (id: string): boolean => {
+      const notificacao = api.notifications.find(
+        (item) => item.link === `/ia/pedidos?pedido=${id}`,
+      );
+      return notificacao !== undefined && notificacao.readAt !== null;
+    };
+    expect(lido(pedidoDoQuem.id)).toBe(true);
+    expect(lido(pedidoDoOutro.id)).toBe(false);
+  });
+
+  it('pedido que não está mais pendente não volta com prévia na lista', async () => {
+    const api = new FakeApi().install();
+    const cliente = api.addAiClient('Claude Code', 'write');
+    const preview = { fields: [{ key: 'titulo' as const, value: 'Reunião' }] };
+    const aberto = api.addAiApproval({
+      clientId: cliente.id,
+      tool: 'editar_evento',
+      summary: 'Editar a reunião',
+      preview,
+    });
+    const executado = api.addAiApproval({
+      clientId: cliente.id,
+      tool: 'editar_evento',
+      summary: 'Editar a reunião antiga',
+      status: 'executed',
+      preview,
+    });
+    const lista = (await (await request('GET', '/ai/approvals')).json()) as {
+      items: { id: string; preview?: unknown }[];
+    };
+    expect(lista.items.find((item) => item.id === aberto.id)?.preview).toBeDefined();
+    expect(lista.items.find((item) => item.id === executado.id)?.preview).toBeUndefined();
+  });
+
+  it('revogar tira a prévia do pedido recusado', async () => {
+    const api = new FakeApi().install();
+    const cliente = api.addAiClient('Claude Code', 'write');
+    const pedido = api.addAiApproval({
+      clientId: cliente.id,
+      tool: 'editar_evento',
+      summary: 'Editar a reunião',
+      preview: { fields: [{ key: 'titulo' as const, value: 'Reunião' }] },
+    });
+    await request('POST', `/ai/clients/${cliente.id}/revoke`);
+    const lista = (await (await request('GET', '/ai/approvals')).json()) as {
+      items: { id: string; status: string; preview?: unknown }[];
+    };
+    const recusado = lista.items.find((item) => item.id === pedido.id);
+    expect(recusado?.status).toBe('rejected');
+    expect(recusado?.preview).toBeUndefined();
+  });
+});

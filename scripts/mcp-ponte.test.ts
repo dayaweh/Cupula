@@ -476,6 +476,75 @@ describe('ponte stdio do MCP', () => {
     }
   });
 
+  it('transforma o 429 de limite de falhas, sem JSON-RPC, em erro -32000 com o id do pedido', async () => {
+    const server = await servidorFalso((_request, response) => {
+      enviarJson(response, { error: { code: 'rate_limited', message: 'Muitas falhas.' } }, 429);
+    });
+    try {
+      const execucao = await executarPonte([{ jsonrpc: '2.0', id: 11, method: 'tools/list' }], {
+        CUPULA_MCP_URL: server.url,
+        CUPULA_MCP_TOKEN: TOKEN,
+      });
+      const respostas = linhasJson(execucao.stdout) as {
+        jsonrpc: string;
+        id: number;
+        error: { code: number; message: string };
+      }[];
+      expect(respostas).toHaveLength(1);
+      expect(respostas[0]?.jsonrpc).toBe('2.0');
+      expect(respostas[0]?.id).toBe(11);
+      expect(respostas[0]?.error.code).toBe(-32000);
+      expect(respostas[0]?.error.message).toBe(
+        'Muitas falhas de autenticação. Tente de novo em um minuto.',
+      );
+      expect(execucao.stdout).not.toContain(TOKEN);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('transforma o 413 dos middlewares, sem JSON-RPC, em erro -32000 com o id do pedido', async () => {
+    const server = await servidorFalso((_request, response) => {
+      enviarJson(response, { error: { code: 'payload_too_large', message: 'Grande.' } }, 413);
+    });
+    try {
+      const execucao = await executarPonte([{ jsonrpc: '2.0', id: 12, method: 'tools/call' }], {
+        CUPULA_MCP_URL: server.url,
+        CUPULA_MCP_TOKEN: TOKEN,
+      });
+      const respostas = linhasJson(execucao.stdout) as {
+        jsonrpc: string;
+        id: number;
+        error: { code: number; message: string };
+      }[];
+      expect(respostas).toHaveLength(1);
+      expect(respostas[0]?.jsonrpc).toBe('2.0');
+      expect(respostas[0]?.id).toBe(12);
+      expect(respostas[0]?.error.code).toBe(-32000);
+      expect(respostas[0]?.error.message).toBe('A Cúpula respondeu com erro (HTTP 413).');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('não responde a notificação quando a Cúpula devolve 429', async () => {
+    const server = await servidorFalso((_request, response) => {
+      enviarJson(response, { error: { code: 'rate_limited' } }, 429);
+    });
+    try {
+      const execucao = await executarPonte(
+        [{ jsonrpc: '2.0', method: 'notifications/initialized' }],
+        {
+          CUPULA_MCP_URL: server.url,
+          CUPULA_MCP_TOKEN: TOKEN,
+        },
+      );
+      expect(execucao.stdout).toBe('');
+    } finally {
+      await server.close();
+    }
+  });
+
   it('repassa resposta em text/event-stream', async () => {
     const server = await servidorFalso((request, response) => {
       const message = lerRpc(request.body);

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, notInArray } from 'drizzle-orm';
 import { MCP_LIMITS } from '@cupula/contracts';
 import type {
   McpAccessOutcome,
@@ -11,6 +11,7 @@ import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError } from '../errors.ts';
+import { MCP_TOOLS } from '../mcp/tools.ts';
 
 export const MCP_PURGE_FINAL_STATUSES: readonly McpApprovalStatus[] = [
   'executed',
@@ -55,8 +56,18 @@ function clampLimit(limit: number | undefined): number {
   return Math.min(Math.max(limit, 1), MAX_LIMIT);
 }
 
+function writeToolNames(): string[] {
+  return MCP_TOOLS.filter((tool) => tool.scope === 'write').map((tool) => tool.name);
+}
+
 function readSummary(entityType: string | null): string {
   return entityType === null ? 'Leitura' : `Leitura em ${entityType}`;
+}
+
+function accessSummary(outcome: McpAccessOutcome, tool: string, entityType: string | null): string {
+  if (outcome === 'denied') return `Recusado · ${tool}`;
+  if (outcome === 'error') return `Falhou · ${tool}`;
+  return readSummary(entityType);
 }
 
 function acceptsUndo(
@@ -109,7 +120,16 @@ export function createMcpAccessService(core: Core): McpAccessService {
       const clientFilter = (clientId: unknown): boolean =>
         query.clientId === undefined || clientId === query.clientId;
 
-      if (query.kind === undefined || query.kind === 'read') {
+      const writeNames = writeToolNames();
+      const accessScopes: readonly ('read' | 'write')[] =
+        query.kind === undefined
+          ? ['read', 'write']
+          : query.kind === 'read'
+            ? ['read']
+            : query.kind === 'write'
+              ? ['write']
+              : [];
+      for (const scope of accessScopes) {
         const rows = db
           .select({
             id: mcpAccessLog.id,
@@ -127,6 +147,11 @@ export function createMcpAccessService(core: Core): McpAccessService {
             and(
               eq(mcpAccessLog.userId, ctx.userId),
               query.clientId === undefined ? undefined : eq(mcpAccessLog.clientId, query.clientId),
+              scope === 'write'
+                ? inArray(mcpAccessLog.tool, writeNames.length === 0 ? [''] : writeNames)
+                : writeNames.length === 0
+                  ? undefined
+                  : notInArray(mcpAccessLog.tool, writeNames),
               afterKeyCursor(mcpAccessLog.createdAt, mcpAccessLog.id, query.cursor, 'desc'),
             ),
           )
@@ -136,11 +161,11 @@ export function createMcpAccessService(core: Core): McpAccessService {
         for (const row of rows) {
           items.push({
             id: row.id,
-            kind: 'read',
+            kind: scope,
             clientId: row.clientId,
             clientName: row.clientName,
             tool: row.tool,
-            summary: readSummary(row.entityType),
+            summary: accessSummary(row.outcome, row.tool, row.entityType),
             entityType: row.entityType,
             entityId: row.entityIdsJson?.[0] ?? null,
             outcome: row.outcome,

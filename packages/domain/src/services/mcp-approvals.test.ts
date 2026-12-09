@@ -79,7 +79,7 @@ describe('mcp-approvals (2.6)', () => {
       userId: fixture.ctx.userId,
       title: 'A IA pediu: Apagar a tarefa "Pagar IPTU" e 2 subtarefas',
       body: 'Claude Code',
-      link: '/ia/pedidos',
+      link: `/ia/pedidos?pedido=${id}`,
       readAt: null,
       createdAt: fixture.env.clock.now(),
     });
@@ -232,6 +232,27 @@ describe('mcp-approvals (2.6)', () => {
     });
     expect(approval.status).toBe('executed');
     expect(markerExists(markerId)).toBe(true);
+  });
+
+  it('a prévia só sai enquanto o pedido está pendente', () => {
+    const id = service.create(fixture.ctx, {
+      clientId,
+      tool: 'criar_evento',
+      args: {
+        titulo: 'Almoço',
+        inicio: Date.UTC(2031, 2, 10, 13, 30),
+        fim: Date.UTC(2031, 2, 10, 14, 30),
+        calendarioId: 'calendario-1',
+      },
+      summary: 'Criar o evento "Almoço"',
+      itemUpdatedAt: 0,
+    }).id;
+    expect(service.get(fixture.ctx, id).preview).toBeDefined();
+    service.reject(fixture.ctx, id);
+    expect(service.get(fixture.ctx, id).preview).toBeUndefined();
+    expect(
+      service.list(fixture.ctx, {}).items.find((item) => item.id === id)?.preview,
+    ).toBeUndefined();
   });
 
   it('recusar e expirar saem só de pending', () => {

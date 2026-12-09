@@ -7,6 +7,7 @@ import type { McpClient as McpClientRow } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
+import { revokeClientApprovals } from './mcp-approvals.ts';
 
 export const MCP_TOKEN_PREFIX = 'cmcp_';
 export const MCP_TOKEN_PATTERN = /^cmcp_[A-Za-z0-9_-]{43}$/;
@@ -37,7 +38,6 @@ export interface McpClientsService {
   setScope(ctx: Ctx, id: string, scope: McpClientScope): McpClient;
   revoke(ctx: Ctx, id: string): McpClient;
   authenticate(token: string, now: number): McpAuthenticatedClient | null;
-  touch(clientId: string, now: number): void;
 }
 
 function hashToken(token: string): string {
@@ -166,10 +166,12 @@ export function createMcpClientsService(core: Core): McpClientsService {
         return toClient(row);
       }
       const now = ctx.now();
-      db.update(mcpClients)
-        .set({ revokedAt: now, ...touch(now) })
-        .where(and(scoped(mcpClients, ctx.userId), eq(mcpClients.id, id)))
-        .run();
+      revokeClientApprovals(core, ctx, id, () => {
+        db.update(mcpClients)
+          .set({ revokedAt: now, ...touch(now) })
+          .where(and(scoped(mcpClients, ctx.userId), eq(mcpClients.id, id)))
+          .run();
+      });
       return toClient(ownRow(ctx, id));
     },
 
@@ -193,10 +195,6 @@ export function createMcpClientsService(core: Core): McpClientsService {
       }
       markUsed(row.id, now);
       return { client: toClient(row), userId: row.userId };
-    },
-
-    touch(clientId, now) {
-      markUsed(clientId, now);
     },
   };
 }

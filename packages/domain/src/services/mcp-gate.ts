@@ -98,7 +98,7 @@ function pageAndAncestors(db: CupulaDatabase, pageId: string): string[] {
   return chain;
 }
 
-function liveDescendantIds(db: CupulaDatabase, pageId: string): string[] {
+export function liveDescendantIds(db: CupulaDatabase, pageId: string): string[] {
   const ids: string[] = [];
   const seen = new Set<string>([pageId]);
   let level = [pageId];

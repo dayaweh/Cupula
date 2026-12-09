@@ -1666,7 +1666,8 @@ export function createPeopleService(core: Core): PeopleService {
 
       const emailHits = new Set<string>();
       const phoneHits = new Set<string>();
-      if (term !== null && candidates.length > 0) {
+      const searchesContacts = ctx.actor.type !== 'mcp';
+      if (term !== null && searchesContacts && candidates.length > 0) {
         for (const row of db
           .select({ personId: personEmails.personId })
           .from(personEmails)

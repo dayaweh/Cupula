@@ -1,7 +1,7 @@
 import { MCP_LIMITS } from '@cupula/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { FIXED_NOW } from '../../../../../test-support/clock.ts';
@@ -278,6 +278,70 @@ describe('Pedidos da IA: aba Esperando', () => {
   });
 });
 
+describe('Pedidos da IA: prévia do evento', () => {
+  it('o cartão de criar evento mostra a prévia inteira, com descrição em quebras de linha', async () => {
+    const api = newApi();
+    const client = api.addAiClient('Claude Code do notebook', 'write');
+    const descricao = `Primeira linha da pauta.
+Segunda linha.
+${'Detalhe longo da pauta. '.repeat(12)}FIM`;
+    api.addAiApproval({
+      clientId: client.id,
+      tool: 'criar_evento',
+      summary: 'Criar o evento "Revisão" no calendário Trabalho (Google)',
+      createdAt: api.now - HOUR,
+      preview: {
+        fields: [
+          { key: 'titulo', value: 'Revisão' },
+          { key: 'calendario', value: 'Trabalho (Google)' },
+          { key: 'local', value: 'Sala 4' },
+          { key: 'descricao', value: descricao },
+          { key: 'lembretes', value: '10 min antes, 30 min antes' },
+        ],
+      },
+    });
+    openApprovals(api);
+
+    const list = await screen.findByRole('list', { name: 'Pedidos esperando' });
+    const card = within(list).getByRole('listitem');
+    expect(within(card).getByText('Título')).toBeVisible();
+    expect(within(card).getByText('Local')).toBeVisible();
+    expect(within(card).getByText('Sala 4')).toBeVisible();
+    expect(within(card).getByText('Descrição')).toBeVisible();
+    expect(
+      within(card).getByText(
+        (_, element) => element?.textContent === descricao && element.children.length === 0,
+      ),
+    ).toBeVisible();
+    expect(within(card).getByText('10 min antes, 30 min antes')).toBeVisible();
+  });
+
+  it('marca com "novo" só os campos que mudaram em relação ao evento atual', async () => {
+    const api = newApi();
+    const writer = api.addAiClient('Claude Code', 'write');
+    api.addAiApproval({
+      clientId: writer.id,
+      tool: 'editar_evento',
+      summary: 'Editar o evento "Consulta": local, calendário Pessoal → Trabalho (Google)',
+      createdAt: api.now - HOUR,
+      preview: {
+        fields: [
+          { key: 'titulo', value: 'Consulta' },
+          { key: 'calendario', value: 'Pessoal → Trabalho (Google)', changed: true },
+          { key: 'local', value: 'Sala 4', changed: true },
+          { key: 'descricao', value: 'senha do portão 1234', changed: false },
+        ],
+      },
+    });
+    openApprovals(api);
+
+    const list = await screen.findByRole('list', { name: 'Pedidos esperando' });
+    const card = within(list).getByRole('listitem');
+    expect(within(card).getAllByText('novo')).toHaveLength(2);
+    expect(within(card).getByText('senha do portão 1234')).toBeVisible();
+  });
+});
+
 describe('Pedidos da IA: aba Histórico', () => {
   function seedHistory(api: FakeApi) {
     const client = api.addAiClient('Claude Code do notebook', 'write');
@@ -376,5 +440,55 @@ describe('Pedidos da IA: aba Histórico', () => {
     expect(
       await screen.findByRole('heading', { name: 'Nenhum pedido no histórico' }),
     ).toBeVisible();
+  });
+});
+
+describe('Pedidos: atualização sozinha (achado 9)', () => {
+  it('o relógio anda a cada 30 s: um pedido que chega ao prazo sai de Esperando', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(FIXED_NOW);
+    try {
+      const api = newApi();
+      const client = api.addAiClient('Claude Code', 'write');
+      api.addAiApproval({
+        clientId: client.id,
+        tool: 'apagar_nota',
+        summary: 'Apagar a nota “Quase vencida”',
+        createdAt: FIXED_NOW - MCP_LIMITS.approvalTtlMs + 45_000,
+      });
+      renderApp('/ia/pedidos', { api });
+
+      expect(await screen.findByRole('tab', { name: 'Esperando (1)' })).toBeVisible();
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(await screen.findByRole('tab', { name: 'Esperando (0)' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('busca os pedidos de novo a cada 30 s com a aba visível', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(FIXED_NOW);
+    try {
+      const api = newApi();
+      const client = api.addAiClient('Claude Code', 'write');
+      renderApp('/ia/pedidos', { api });
+
+      expect(await screen.findByRole('tab', { name: 'Esperando (0)' })).toBeVisible();
+      api.addAiApproval({
+        clientId: client.id,
+        tool: 'apagar_nota',
+        summary: 'Apagar a nota “Chegou depois”',
+        createdAt: FIXED_NOW,
+      });
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(await screen.findByRole('tab', { name: 'Esperando (1)' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

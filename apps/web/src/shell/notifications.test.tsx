@@ -30,7 +30,7 @@ describe('sino: pedido pendente da IA (2.10)', () => {
     ).closest('li') as HTMLElement;
     expect(within(item).getByText('Claude Code do notebook')).toBeVisible();
     expect(within(item).getByText('Ver pedido')).toBeVisible();
-    expect(within(item).getByRole('link')).toHaveAttribute('href', '/ia/pedidos');
+    expect(within(item).getByRole('link').getAttribute('href')).toMatch(/^\/ia\/pedidos\?pedido=/);
   });
 
   it('clicar leva a /ia/pedidos e fecha o painel', async () => {

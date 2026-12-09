@@ -168,6 +168,8 @@ describe('hooks da IA: clientes e o token', () => {
     const item = api.addAiClient('Claude Code');
     seed(client, aiKeys.clients);
     seed(client, queryKeys.activity);
+    seed(client, aiKeys.approvals());
+    seed(client, queryKeys.notifications);
 
     const patch = renderHook(() => usePatchAiClient(), { wrapper });
     await act(async () => {
@@ -185,6 +187,8 @@ describe('hooks da IA: clientes e o token', () => {
     });
     expect(api.aiClients[0]?.revokedAt).toBe(api.now);
     expect(invalidated(client, queryKeys.activity)).toBe(true);
+    expect(invalidated(client, aiKeys.approvals())).toBe(true);
+    expect(invalidated(client, queryKeys.notifications)).toBe(true);
   });
 });
 

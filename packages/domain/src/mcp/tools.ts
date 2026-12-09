@@ -51,6 +51,10 @@ function recordAccess(
   output: McpToolOutput | null,
   outcome: McpAccessOutcome,
 ): void {
+  const scope = (deps.tools ?? MCP_TOOLS).find((candidate) => candidate.name === tool)?.scope;
+  if (scope !== 'read' && outcome === 'ok') {
+    return;
+  }
   try {
     deps.access.record(ctx, {
       clientId: client.id,
@@ -86,7 +90,9 @@ export function listMcpTools(
 }
 
 function errorOutcome(rpcCode: number): McpAccessOutcome {
-  return rpcCode === MCP_RPC_ERRORS.FORBIDDEN || rpcCode === MCP_RPC_ERRORS.NOT_FOUND
+  return rpcCode === MCP_RPC_ERRORS.FORBIDDEN ||
+    rpcCode === MCP_RPC_ERRORS.NOT_FOUND ||
+    rpcCode === MCP_RPC_ERRORS.MODULE_DISABLED
     ? 'denied'
     : 'error';
 }
