@@ -255,6 +255,30 @@ describe('Pedidos da IA: aba Esperando', () => {
     });
   });
 
+  it('aprovar e recusar marcam a notificação do próprio pedido como lida, e a dos outros não', async () => {
+    const api = newApi();
+    const { deleteTask, createEvent } = seedPending(api);
+    const { user } = openApprovals(api);
+    await screen.findByRole('tab', { name: 'Esperando (2)' });
+    const unreadOf = (id: string) =>
+      api.notifications.find((item) => item.link === `/ia/pedidos?pedido=${id}`)?.readAt;
+    expect(unreadOf(deleteTask.id)).toBeNull();
+    expect(unreadOf(createEvent.id)).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Aprovar: Apagar a tarefa “Pagar IPTU” e 2 subtarefas' }),
+    );
+    await screen.findByRole('tab', { name: 'Esperando (1)' });
+    expect(unreadOf(deleteTask.id)).toBe(api.now);
+    expect(unreadOf(createEvent.id)).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Recusar: Criar evento no calendário Trabalho (Google)' }),
+    );
+    expect(await screen.findByText('Pedido recusado')).toBeInTheDocument();
+    expect(unreadOf(createEvent.id)).toBe(api.now);
+  });
+
   it('estado vazio da aba Esperando leva a configurar a IA', async () => {
     openApprovals(newApi());
 

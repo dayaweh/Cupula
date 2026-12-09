@@ -7791,6 +7791,7 @@ export const ptBR = {
         approval: 'Ver pedido',
       },
       linkOf: '{label}: {summary}',
+      titled: '{summary}: “{title}”',
       undo: 'Desfazer',
       undoOf: 'Desfazer: {summary}',
       undoDone: 'Ação desfeita',

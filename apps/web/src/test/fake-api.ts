@@ -2842,8 +2842,10 @@ export class FakeApi {
       clientName: client?.name ?? '',
       tool: init.tool,
       summary: init.entityType === null ? 'Leitura' : `Leitura em ${init.entityType}`,
+      title: null,
       entityType: init.entityType,
       entityId: init.entityId ?? null,
+      linkable: false,
       outcome: init.outcome ?? 'ok',
       undoable: false,
       createdAt: init.createdAt ?? this.now,
@@ -2857,6 +2859,8 @@ export class FakeApi {
     summary: string;
     entityType: string;
     entityId?: string;
+    title?: string;
+    linkable?: boolean;
     undoable?: boolean;
     createdAt?: number;
   }): McpActivityItem {
@@ -2880,8 +2884,10 @@ export class FakeApi {
       clientName: client?.name ?? '',
       tool: init.entityType,
       summary: init.summary,
+      title: init.title ?? null,
       entityType: init.entityType,
       entityId,
+      linkable: init.linkable ?? true,
       outcome: null,
       undoable: init.undoable ?? true,
       createdAt,
@@ -10649,9 +10655,21 @@ export class FakeApi {
     if (approval.status === 'pending' && this.now >= approval.expiresAt) {
       approval.status = 'expired';
       approval.decidedAt = this.now;
+      this.#readApprovalNotification(approval);
       return true;
     }
     return false;
+  }
+
+  #readApprovalNotification(approval: McpApproval): void {
+    for (const notification of this.notifications) {
+      if (
+        notification.link === `/ia/pedidos?pedido=${approval.id}` &&
+        notification.readAt === null
+      ) {
+        notification.readAt = this.now;
+      }
+    }
   }
 
   #ai(method: string, path: string, query: URLSearchParams, body: unknown): Reply | null {
@@ -10695,14 +10713,7 @@ export class FakeApi {
             if (approval.clientId === client.id && approval.status === 'pending') {
               approval.status = 'rejected';
               approval.decidedAt = this.now;
-              for (const notification of this.notifications) {
-                if (
-                  notification.link === `/ia/pedidos?pedido=${approval.id}` &&
-                  notification.readAt === null
-                ) {
-                  notification.readAt = this.now;
-                }
-              }
+              this.#readApprovalNotification(approval);
             }
           }
         }
@@ -10744,6 +10755,7 @@ export class FakeApi {
       approval.decidedAt = this.now;
       if (approvalMatch[2] === 'reject') {
         approval.status = 'rejected';
+        this.#readApprovalNotification(approval);
         return ok(semPrevia(approval));
       }
       const outcome = this.aiApprovalEffects.get(approval.id)?.() ?? { ok: true as const };
@@ -10754,6 +10766,7 @@ export class FakeApi {
         approval.status = 'failed';
         approval.result = { reason: outcome.reason };
       }
+      this.#readApprovalNotification(approval);
       return ok(semPrevia(approval));
     }
     if (route === 'GET /ai/activity') {
@@ -10766,8 +10779,10 @@ export class FakeApi {
         clientName: approval.clientName,
         tool: approval.tool,
         summary: approval.summary,
+        title: null,
         entityType: null,
         entityId: null,
+        linkable: false,
         outcome: null,
         undoable: false,
         createdAt: approval.createdAt,

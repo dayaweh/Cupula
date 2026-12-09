@@ -5,6 +5,8 @@ import { activityLog, mcpAccessLog, mcpApprovals, newId } from '@cupula/db';
 import type { Ctx } from '../ctx.ts';
 import { openMcpFixture } from '../test-support/mcp-fixture.ts';
 import type { McpFixture } from '../test-support/mcp-fixture.ts';
+import { createActivityService } from './activity.ts';
+import { createPagesService } from './pages.ts';
 import { createMcpAccessService } from './mcp-access.ts';
 import type { McpAccessService } from './mcp-access.ts';
 import { createMcpApprovalsService } from './mcp-approvals.ts';
@@ -256,5 +258,52 @@ describe('mcp-access (3.1)', () => {
     expect(service.purge(now)).toEqual({ accessLogs: 1, approvals: 1 });
     expect(fixture.handle.db.select().from(mcpAccessLog).all()).toHaveLength(1);
     expect(fixture.handle.db.select().from(mcpApprovals).all()).toHaveLength(1);
+  });
+});
+
+describe('escritas da IA com título e link (QA-11-04)', () => {
+  function mcpCtx(): Ctx {
+    return { ...fixture.ctx, actor: { type: 'mcp', id: clientId } };
+  }
+
+  function writes() {
+    return service.list(fixture.ctx, { kind: 'write', limit: 10 }).items;
+  }
+
+  it('a criação traz o título do item e aponta para ele', () => {
+    const page = createPagesService(fixture.core).create(mcpCtx(), { title: 'Lista de compras' });
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toMatchObject({
+      summary: 'Página criada',
+      title: 'Lista de compras',
+      entityType: 'page',
+      entityId: page.id,
+      linkable: true,
+    });
+  });
+
+  it('nota que já foi para a lixeira não aponta mais para ela, mas mantém o título', () => {
+    const pages = createPagesService(fixture.core);
+    const page = pages.create(mcpCtx(), { title: 'Rascunho' });
+    pages.trash(fixture.ctx, page.id);
+    expect(writes()[0]).toMatchObject({ title: 'Rascunho', linkable: false });
+  });
+
+  it('escrita desfeita não aponta para o item', () => {
+    const page = createPagesService(fixture.core).create(mcpCtx(), { title: 'Desfeita' });
+    const create = writes().find((item) => item.entityId === page.id);
+    if (create === undefined) {
+      throw new Error('Escrita da criação não apareceu.');
+    }
+    createActivityService(fixture.core).undo(fixture.ctx, create.id);
+    expect(writes().find((item) => item.id === create.id)).toMatchObject({
+      title: 'Desfeita',
+      linkable: false,
+    });
+  });
+
+  it('escrita sem título no registro segue sem título e sem quebrar a lista', () => {
+    const id = insertWrite(fixture.env.clock.now());
+    expect(writes().find((item) => item.id === id)).toMatchObject({ title: null, linkable: false });
   });
 });

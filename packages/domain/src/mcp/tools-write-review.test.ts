@@ -1007,3 +1007,15 @@ describe('revisão do PR #41 (R4): prévia da ocorrência, série e lembretes', 
     expect(campos(h, pedido.id)['ocorrencia']).toBe('17/03/2031');
   });
 });
+
+describe('QA-11-05: a resposta do pedido diz que aguarda aprovação', () => {
+  it('apagar_nota devolve a mensagem de aguardando aprovação junto do pedido', async () => {
+    const h = await open();
+    const page = h.services.pages.create(h.fixture.ctx, { title: 'Lista' });
+    const resposta = h.call('apagar_nota', { id: page.id });
+    expect(resposta).toMatchObject({
+      mensagem: 'Aguardando aprovação na tela da Cúpula.',
+      pedido: { status: 'pending' },
+    });
+  });
+});

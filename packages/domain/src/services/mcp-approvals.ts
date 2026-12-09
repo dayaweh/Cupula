@@ -21,6 +21,10 @@ export function approvalLinkOf(id: string): string {
   return `${APPROVALS_LINK}?pedido=${id}`;
 }
 
+function unreadNotificationOf(id: string) {
+  return and(isNull(notifications.readAt), eq(notifications.link, approvalLinkOf(id)));
+}
+
 export function revokeClientApprovals(
   core: Core,
   ctx: Ctx,
@@ -54,13 +58,7 @@ export function revokeClientApprovals(
     for (const pendente of pendentes) {
       db.update(notifications)
         .set({ readAt: now, ...touch(now) })
-        .where(
-          and(
-            scoped(notifications, ctx.userId),
-            isNull(notifications.readAt),
-            eq(notifications.link, approvalLinkOf(pendente.id)),
-          ),
-        )
+        .where(and(scoped(notifications, ctx.userId), unreadNotificationOf(pendente.id)))
         .run();
     }
     revokeClient();
@@ -234,6 +232,13 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
       .run();
   }
 
+  function readNotification(userId: string, id: string, now: number): void {
+    db.update(notifications)
+      .set({ readAt: now, ...touch(now) })
+      .where(and(scoped(notifications, userId), unreadNotificationOf(id)))
+      .run();
+  }
+
   function finish(
     id: string,
     now: number,
@@ -341,8 +346,10 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
           .run();
         if (transition.changes === 0) {
           expireIfDue(ctx, id, now);
+          readNotification(ctx.userId, id, now);
           return present(ownRow(ctx, id));
         }
+        readNotification(ctx.userId, id, now);
         const row = ownRow(ctx, id);
         try {
           const outcome = core.transaction(() => {
@@ -367,32 +374,55 @@ export function createMcpApprovalsService(core: Core): McpApprovalsService {
     reject(ctx, id) {
       ownRow(ctx, id);
       const now = ctx.now();
-      expireIfDue(ctx, id, now);
-      db.update(mcpApprovals)
-        .set({ status: 'rejected', decidedAt: now, ...touch(now) })
-        .where(
-          and(
-            scoped(mcpApprovals, ctx.userId),
-            eq(mcpApprovals.id, id),
-            eq(mcpApprovals.status, 'pending'),
-          ),
-        )
-        .run();
-      return present(ownRow(ctx, id));
+      return core.transaction(() => {
+        expireIfDue(ctx, id, now);
+        db.update(mcpApprovals)
+          .set({ status: 'rejected', decidedAt: now, ...touch(now) })
+          .where(
+            and(
+              scoped(mcpApprovals, ctx.userId),
+              eq(mcpApprovals.id, id),
+              eq(mcpApprovals.status, 'pending'),
+            ),
+          )
+          .run();
+        readNotification(ctx.userId, id, now);
+        return present(ownRow(ctx, id));
+      });
     },
 
     expire(now) {
-      return db
-        .update(mcpApprovals)
-        .set({ status: 'expired', decidedAt: now, ...touch(now) })
-        .where(
-          and(
-            eq(mcpApprovals.status, 'pending'),
-            lte(mcpApprovals.expiresAt, now),
-            isNull(mcpApprovals.deletedAt),
-          ),
-        )
-        .run().changes;
+      return core.transaction(() => {
+        const due = db
+          .select({ id: mcpApprovals.id })
+          .from(mcpApprovals)
+          .where(
+            and(
+              eq(mcpApprovals.status, 'pending'),
+              lte(mcpApprovals.expiresAt, now),
+              isNull(mcpApprovals.deletedAt),
+            ),
+          )
+          .all();
+        const changes = db
+          .update(mcpApprovals)
+          .set({ status: 'expired', decidedAt: now, ...touch(now) })
+          .where(
+            and(
+              eq(mcpApprovals.status, 'pending'),
+              lte(mcpApprovals.expiresAt, now),
+              isNull(mcpApprovals.deletedAt),
+            ),
+          )
+          .run().changes;
+        for (const { id } of due) {
+          db.update(notifications)
+            .set({ readAt: now, ...touch(now) })
+            .where(unreadNotificationOf(id))
+            .run();
+        }
+        return changes;
+      });
     },
   };
 }

@@ -360,3 +360,65 @@ describe('Atividade da IA: estados', () => {
     expect(await screen.findByText('Leu tarefas')).toBeVisible();
   });
 });
+
+describe('Atividade da IA: escritas com o título do item (QA-11-04)', () => {
+  it('a criação mostra o título e os botões têm nomes acessíveis distintos', async () => {
+    const api = newApi();
+    const code = api.addAiClient('Claude Code', 'write');
+    api.addAiWrite({
+      clientId: code.id,
+      summary: 'Página criada',
+      entityType: 'page',
+      title: 'Lista de compras',
+    });
+    api.addAiWrite({
+      clientId: code.id,
+      summary: 'Página criada',
+      entityType: 'page',
+      title: 'Ideias para o fim de semana',
+      createdAt: api.now - MINUTE,
+    });
+    openActivity(api);
+
+    expect(await screen.findByText('Página criada: “Lista de compras”')).toBeVisible();
+    expect(screen.getByText('Página criada: “Ideias para o fim de semana”')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Desfazer: Página criada: “Lista de compras”' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', {
+        name: 'Desfazer: Página criada: “Ideias para o fim de semana”',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Ver nota: Página criada: “Lista de compras”' }),
+    ).toBeVisible();
+    expect(screen.getAllByRole('link', { name: /^Ver nota/ })).toHaveLength(2);
+  });
+
+  it('item que foi para a lixeira ou já foi desfeito não tem "Ver nota"', async () => {
+    const api = newApi();
+    const code = api.addAiClient('Claude Code', 'write');
+    api.addAiWrite({
+      clientId: code.id,
+      summary: 'Página criada',
+      entityType: 'page',
+      title: 'Rascunho',
+      linkable: false,
+    });
+    openActivity(api);
+
+    const row = (await screen.findByText('Página criada: “Rascunho”')).closest('li') as HTMLElement;
+    expect(within(row).queryByRole('link', { name: /Ver nota/ })).not.toBeInTheDocument();
+  });
+
+  it('escrita sem título no registro continua com o texto de antes', async () => {
+    const api = newApi();
+    const code = api.addAiClient('Claude Code', 'write');
+    api.addAiWrite({ clientId: code.id, summary: 'Página criada', entityType: 'page' });
+    openActivity(api);
+
+    const row = (await screen.findByText('Página criada')).closest('li') as HTMLElement;
+    expect(within(row).getByRole('link', { name: 'Ver nota: Página criada' })).toBeVisible();
+  });
+});
