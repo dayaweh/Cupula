@@ -342,7 +342,7 @@ claude mcp add --transport http cupula http://127.0.0.1:4317/mcp --header "Autho
 
 A porta é a `CUPULA_PORT` (padrão `4317`). Se você mudou a porta, use a nova no endereço. Sem `--scope`, o comando vale só para a pasta onde você o rodou; com `--scope user`, vale em todas as pastas.
 
-**Cuidado com o token.** Com `--header`, o token fica em dois lugares: no histórico do terminal e em claro na configuração do Claude Code (`~/.claude.json`). No PowerShell, o histórico fica no arquivo que `(Get-PSReadLineOption).HistorySavePath` mostra; `Clear-History` não apaga esse arquivo. O diálogo mostra o mesmo aviso.
+**Cuidado com o token.** Com `--header`, o token fica em dois lugares: no histórico do terminal e em claro na configuração do Claude Code (`~/.claude.json`). No PowerShell, o histórico fica no arquivo que `(Get-PSReadLineOption).HistorySavePath` mostra; `Clear-History` não apaga esse arquivo. O diálogo avisa do histórico do terminal.
 
 Uma alternativa, que não põe o token na linha de comando, é a ponte com arquivo de token. Guarde o token numa linha de texto, fora da pasta do projeto, e rode (a conferir no QA):
 
