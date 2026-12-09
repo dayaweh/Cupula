@@ -11,7 +11,7 @@ A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda ano
 
 A integração de IA da fase 11 é um servidor MCP para você conectar a IA que já usa (como o Claude Desktop ou o Claude Code) às suas notas, tarefas e agenda. Em 07/12/2026 o projeto ganhou um rumo novo: virar um site com contas e ter uma IA própria opcional, com RAG. O plano está em [Para onde a Cúpula vai](#para-onde-a-cúpula-vai).
 
-**Estado:** fases 0 a 10 e 10.5 concluídas; a 11 (servidor MCP) está em fechamento. O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
+**Estado:** fases 0 a 10 e 10.5 concluídas; a 11 (servidor MCP) está em fechamento: falta o QA. O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
 
 ## Telas
 
@@ -90,7 +90,7 @@ Em 07/12/2026 o rumo mudou (decisões 25 a 29 em [PROGRESSO.md](PROGRESSO.md)). 
 
 | Fase | O que entra                                                                                                                                                                  |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 11   | Servidor MCP: a IA que você já usa (Claude Code, Claude Desktop) lê e escreve na Cúpula, com aprovação na tela para apagar. Em fechamento.                                   |
+| 11   | Servidor MCP: a IA que você já usa (Claude Code, Claude Desktop) lê e escreve na Cúpula, com aprovação na tela para apagar. Em fechamento: falta o QA.                       |
 | 11.5 | Chat com RAG sobre a documentação da Cúpula, com a API do Google: toda resposta mostra a fonte, e o chat diz "não encontrei" em vez de inventar. Feito devagar, como estudo. |
 | 12   | Contas e banco: login pelo Clerk (sem senha mestra no site), Postgres nos dois modos e isolamento entre contas testado no CI.                                                |
 | 13   | Segurança e deploy na Vercel: nada vai para a internet antes de uma revisão de segurança completa.                                                                           |
@@ -308,6 +308,113 @@ Esse erro quer dizer que o endereço de volta que a Cúpula enviou não é o que
 ### O que fica guardado
 
 O token de atualização fica cifrado no banco local; o de acesso vive só na memória e some quando o app fecha. Uma exportação em claro **não** leva o token: se você importar o backup em outro computador, a conta aparece como **precisa reconectar** e basta conectar de novo. Sem os dois valores do `.env`, o botão **Conectar Google** fica desabilitado e o cartão explica o que falta.
+
+## Conectar uma IA (MCP)
+
+A Cúpula funciona como um **servidor MCP**: o Claude Code ou o Claude Desktop, que você já usa, ganha as ferramentas da Cúpula. Não há chat nem modelo próprio aqui. A conversa acontece no seu cliente de IA, e a Cúpula só responde às chamadas dele. O servidor escuta só em `127.0.0.1`, e cada cliente tem o próprio token.
+
+### O que a IA pode e não pode fazer
+
+- **Ler** as áreas que você ligou: buscar, listar e abrir notas, tarefas, projetos, agenda, metas, hábitos, finanças, pessoas, viagens, sonhos, diário e revisão.
+- **Escrever**, só com um cliente de escopo **leitura e escrita**, e só em Notas, Tarefas (não projetos), Agenda e lembretes, marcar hábito, diário de hoje e um lançamento simples em Finanças. Cada escrita entra na Atividade com o selo "MCP · nome do cliente" e pode ser desfeita.
+- **Apagar** e **mandar dado para fora** (criar ou editar evento num calendário ligado ao Google) **só com a sua aprovação na tela**. A IA recebe "aguardando aprovação" e você decide em **Pedidos da IA**. O pedido expira em 24 horas.
+- **Nunca**: senha, cofre, backup, exportação, restauração, a conta Google (conexão e token), clientes MCP, configurações de segurança, anexos e imagens e caminhos do disco. De Pessoas, a IA lê nome, apelido, empresa, cargo, círculos, tags, "como nos conhecemos", o título da nota da pessoa e o aniversário (só dia e mês). Telefone, e-mail, foto e interações não saem. Um telefone escrito à mão no apelido, em "como nos conhecemos" ou numa nota é texto livre e sai como o resto.
+
+O porquê da aprovação: uma nota pode trazer um texto escrito para enganar a IA. Por isso, o que apaga ou sai do computador passa por você, e não pela decisão da IA.
+
+### Passo a passo pelo diálogo
+
+1. Em **Configurações › IA conectada**, ligue o interruptor **IA conectada**. Ele começa desligado, e a Cúpula pede a senha mestra na primeira vez.
+2. Escolha o que a IA pode alcançar. Notas, Tarefas e Projetos, Agenda, Metas e Hábitos, Viagens e Quadro dos Sonhos já vêm ligados. Finanças, Pessoas e Diário/Revisão vêm desligados, e liberar cada um pede a senha mestra.
+3. Clique em **Conectar uma IA**, dê um nome ao cliente (por exemplo, `Claude Code do notebook`) e escolha o escopo em **Escopo do cliente**. O cliente começa em **Só leitura**. Para escrever, escolha **Leitura e escrita** já aqui, ou depois em **Permitir escrita** no cliente, que pede a senha mestra.
+4. Confirme a senha mestra e copie o token. **O token aparece uma vez só.** O banco guarda apenas o hash SHA-256, então a Cúpula não consegue mostrá-lo de novo. Se perder o token, revogue o cliente e crie outro.
+5. Siga a receita do seu cliente, abaixo.
+
+Até 10 clientes ativos por usuário.
+
+### Receita do Claude Code
+
+Rode o comando trocando `cmcp_...` pelo token:
+
+```powershell
+claude mcp add --transport http cupula http://127.0.0.1:4317/mcp --header "Authorization: Bearer cmcp_..."
+```
+
+A porta é a `CUPULA_PORT` (padrão `4317`). Se você mudou a porta, use a nova no endereço. Sem `--scope`, o comando vale só para a pasta onde você o rodou; com `--scope user`, vale em todas as pastas.
+
+**Cuidado com o token.** Com `--header`, o token fica em dois lugares: no histórico do terminal e em claro na configuração do Claude Code (`~/.claude.json`). No PowerShell, o histórico fica no arquivo que `(Get-PSReadLineOption).HistorySavePath` mostra; `Clear-History` não apaga esse arquivo. O diálogo avisa do histórico do terminal.
+
+Uma alternativa, que não põe o token na linha de comando, é a ponte com arquivo de token. Guarde o token numa linha de texto, fora da pasta do projeto, e rode (a conferir no QA):
+
+```powershell
+claude mcp add --transport stdio --env CUPULA_MCP_TOKEN_FILE=C:\caminho\para\cupula-token.txt cupula -- node C:\caminho\para\cupula\scripts\mcp-ponte.ts
+```
+
+### Receita do Claude Desktop
+
+O Claude Desktop só alcança programas locais pela ponte stdio. Adicione um bloco `cupula` ao arquivo `claude_desktop_config.json`, trocando o caminho da ponte e o token. O Node precisa estar instalado (versão 24 ou superior) e no `PATH`. No Claude Desktop, o arquivo abre em Configurações › Desenvolvedor › Editar configuração. O diálogo da Cúpula já mostra esse JSON com o caminho real da ponte e o token; basta copiar.
+
+```json
+{
+  "mcpServers": {
+    "cupula": {
+      "command": "node",
+      "args": ["C:\\caminho\\para\\cupula\\scripts\\mcp-ponte.ts"],
+      "env": {
+        "CUPULA_MCP_TOKEN": "cmcp_...",
+        "CUPULA_MCP_URL": "http://127.0.0.1:4317/mcp"
+      }
+    }
+  }
+}
+```
+
+No Windows, as barras de um caminho dentro de JSON são duplas (`\\`). Reinicie o Claude Desktop depois de salvar.
+
+**Variante sem o token no arquivo.** Guarde o token num arquivo de texto com uma linha só, fora da pasta do projeto, e troque `CUPULA_MCP_TOKEN` por `CUPULA_MCP_TOKEN_FILE`:
+
+```json
+{
+  "mcpServers": {
+    "cupula": {
+      "command": "node",
+      "args": ["C:\\caminho\\para\\cupula\\scripts\\mcp-ponte.ts"],
+      "env": {
+        "CUPULA_MCP_TOKEN_FILE": "C:\\caminho\\para\\cupula-token.txt",
+        "CUPULA_MCP_URL": "http://127.0.0.1:4317/mcp"
+      }
+    }
+  }
+}
+```
+
+Assim o token não fica no histórico do terminal nem dentro do JSON. O arquivo continua sem cifra no disco: por isso o cliente nasce só com leitura, e revogar corta o acesso na hora.
+
+### Variáveis da ponte
+
+| Variável                | Padrão                      | Para que serve                                                                                                                                               |
+| ----------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CUPULA_MCP_TOKEN`      | sem padrão                  | O token `cmcp_...`. É obrigatória, a não ser que `CUPULA_MCP_TOKEN_FILE` esteja definida.                                                                    |
+| `CUPULA_MCP_TOKEN_FILE` | sem padrão                  | Caminho de um arquivo com o token. Quando definida, vale no lugar de `CUPULA_MCP_TOKEN`.                                                                     |
+| `CUPULA_MCP_URL`        | `http://127.0.0.1:4317/mcp` | Endereço da rota `/mcp`. Aceita só `http`, os hosts `127.0.0.1` e `cupula.localhost` e o caminho `/mcp`. Mude junto com a porta, se `CUPULA_PORT` for outra. |
+| `CUPULA_MCP_TIMEOUT_MS` | `60000`                     | Tempo máximo de espera por uma resposta, em milissegundos. Acima de `600000` ou com valor inválido, volta ao padrão.                                         |
+
+### Revogar e acompanhar
+
+- **Revogar:** em **Configurações › IA conectada**, clique em **Revogar** no cliente. O acesso cai na hora e o token deixa de funcionar. Para voltar a usar, crie outro cliente.
+- **Pedidos:** em `/ia/pedidos`, ou pelo sino (**Ver pedido**). A aba **Esperando** mostra o que falta decidir, e a aba **Histórico** mostra o que já foi decidido.
+- **Atividade:** em `/ia/atividade`, por cliente e por tipo (escrita, leitura ou pedido). As escritas têm **Desfazer**.
+
+### Quando o app está fechado ou bloqueado
+
+A IA não consegue usar a Cúpula sem o app aberto e desbloqueado. Cada caso responde de um jeito:
+
+- **App fechado:** a conexão falha. A ponte responde "A Cúpula não está rodando. Abra o app e tente de novo."
+- **Cofre fechado** (app aberto, mas sem a senha mestra): erro `-32001`, "A Cúpula está fechada. Abra o app e entre com a senha."
+- **Sessão bloqueada** (cofre aberto, mas com todas as suas sessões bloqueadas ou vencidas): erro `-32002`, "A Cúpula está bloqueada. Desbloqueie o app para a IA continuar." A chamada da IA não renova a sessão: só o uso no navegador faz isso.
+- **IA desligada** no interruptor geral: erro `-32003`, "A IA conectada está desligada nas Configurações."
+
+Limites de uso, para a IA não gastar o app em laço: 120 chamadas por minuto por cliente, 50 itens por resposta, notas cortadas em 8.000 caracteres por item e 64 KiB de texto escrito por chamada. Se um mesmo token falhar na autenticação mais de 20 vezes em um minuto, ele fica bloqueado por um minuto. Os outros clientes continuam funcionando.
 
 ## Onde ficam os dados
 

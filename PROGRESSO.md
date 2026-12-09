@@ -1,8 +1,8 @@
 # Progresso da Cúpula
 
-Atualizado em 07/12/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 09/12/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fases 10 e 10.5 concluídas; fase 11 (MCP) em construção; rumo novo decidido em 07/12/2026
+## Estado: fases 10 e 10.5 concluídas; fase 11 (MCP) em fechamento, falta o QA; rumo novo decidido em 07/12/2026
 
 Em 07/12/2026 o dono mudou o rumo do projeto (decisões 25 a 29): a Cúpula vai virar um **site com contas** (Clerk, Postgres, Vercel), com dois modos (local para desenvolver e testar, online para usar), e ganha uma **IA própria opcional** com RAG, construída devagar, como estudo. O roteiro novo está em "Próximas fases". A fase 11 fecha antes de qualquer coisa nova.
 
@@ -265,7 +265,7 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 10), `docs/contratos/fase-10.md` e os ADRs 0016, 0017 e 0018 como modelo de contrato e de documentação.
 2. Contrato `docs/contratos/fase-11.md` aceito em 05/12/2026 (decisão 23).
 3. Pistas A, B, B3a, D, B3b, C e F na `main` (PRs #33 a #38), cada uma com revisão de modelo diferente do autor e CI verde.
-4. Agora: o fechamento. Segurança (com os itens adiados: contagem de efeitos no clique duplo pela rota, casos de HTTP da seção 6.2, limpar o mapa de tentativas ao revogar), revisão (`/code-review high` com Opus 5.5 e segunda opinião), QA no Chrome com o Claude Code conectado de verdade, documentação (README com as receitas e ADR 0019) e as sugestões adiadas da revisão do PR #38 (foco ao trocar de passo no diálogo, confirmação ao fechar no passo do token, atualização automática de Pedidos).
+4. Fechamento. Feitos: a segurança (PR #40), a revisão de fim de fase com as rodadas R1 a R5 (PR #41) e a documentação (este PR: README, arquitetura, ADR 0019 e ajuste do contrato). Pendentes: o QA no Chrome com o Claude Code conectado de verdade, o `npm run e2e` completo, o `/no-comments`. Já resolvidos: o mapa de tentativas, que esquece quem não chamou nos últimos 60 s, inclusive os revogados (SEG-11-01), e as sugestões adiadas da revisão do PR #38 (foco ao trocar de passo no diálogo, confirmação ao fechar no passo do token e atualização automática de Pedidos, na rodada R2).
 5. **Roteiro**: o novo, decidido em 07/12/2026 (decisões 25 a 29), está em "Próximas fases".
 
 ## Como relançar os subagentes (Orca + OpenCode)
@@ -378,7 +378,7 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 
 Roteiro decidido em 07/12/2026 (decisões 25 a 29):
 
-- **11** Servidor MCP (PR #38 na `main`; em fechamento: segurança, revisão de fim, QA e documentação).
+- **11** Servidor MCP (PRs #33 a #41 na `main`; em fechamento: falta o QA no Chrome e o e2e completo).
 - **11.5** Chat com RAG sobre a documentação, local e como estudo.
 - **12** Contas e banco: Clerk, Postgres nos dois modos e isolamento entre contas.
 - **13** Segurança e deploy na Vercel.

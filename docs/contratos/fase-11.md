@@ -54,8 +54,9 @@ Não entra: chat ou modelo próprio da Cúpula; embeddings e transcrição; Chat
 ### 2.1 Transporte
 
 - **HTTP:** `POST /mcp`, Streamable HTTP do SDK oficial em modo sem estado de sessão MCP (cada requisição traz o token; o servidor não guarda `Mcp-Session-Id`). `GET /mcp` e `DELETE /mcp` respondem 405.
-- **Ponte stdio:** processo Node sem dependência além do SDK. Lê JSON-RPC da entrada padrão, faz `POST` em `http://127.0.0.1:<CUPULA_PORT>/mcp` com `Authorization: Bearer <CUPULA_MCP_TOKEN>` e escreve a resposta na saída padrão. Erros de conexão viram erro JSON-RPC legível ("A Cúpula não está aberta neste computador"). Logs só na saída de erro.
+- **Ponte stdio:** processo Node sem dependência além do SDK. Lê JSON-RPC da entrada padrão, faz `POST` em `CUPULA_MCP_URL` (padrão `http://127.0.0.1:4317/mcp`) com `Authorization: Bearer <CUPULA_MCP_TOKEN>` e escreve a resposta na saída padrão. Erros de conexão viram erro JSON-RPC legível ("A Cúpula não está rodando. Abra o app e tente de novo."). Logs só na saída de erro.
 - O README traz os dois jeitos de conectar: `claude mcp add --transport http cupula http://127.0.0.1:4317/mcp --header "Authorization: Bearer ..."` e o trecho de `claude_desktop_config.json` com `node`, o caminho da ponte e o token em `env`.
+- **Ajuste do fechamento (09/12/2026):** a ponte lê o endereço completo de `CUPULA_MCP_URL`, com o padrão `http://127.0.0.1:4317/mcp`. O texto anterior montava `http://127.0.0.1:<CUPULA_PORT>/mcp` e outra mensagem de erro; o código nunca fez isso. O diálogo "Conectar uma IA" monta a URL com a porta em uso. Quem muda `CUPULA_PORT` precisa definir `CUPULA_MCP_URL` também. A ponte aceita só `http`, os hosts `127.0.0.1` e `cupula.localhost` e o caminho `/mcp`.
 
 ### 2.2 Token por cliente
 
