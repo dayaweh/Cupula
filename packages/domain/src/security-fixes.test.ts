@@ -27,8 +27,8 @@ describe('SEG-0-02: regra da pasta de backup (função pura)', () => {
     ['d:/backups/cupula/', 'd:\\backups\\cupula'],
     ['E:\\', 'E:\\'],
     [
-      'C:\\Users\\DYAWEH~1\\AppData\\Local\\Temp\\x',
-      'C:\\Users\\DYAWEH~1\\AppData\\Local\\Temp\\x',
+      'C:\\Users\\FULANO~1\\AppData\\Local\\Temp\\x',
+      'C:\\Users\\FULANO~1\\AppData\\Local\\Temp\\x',
     ],
     ['C:\\Pasta com espaço\\Cúpula', 'C:\\Pasta com espaço\\Cúpula'],
   ])('Windows aceita %s', (input, expected) => {
