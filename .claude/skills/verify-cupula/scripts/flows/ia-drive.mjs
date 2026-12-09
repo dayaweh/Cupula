@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { assert, distInfo, loadRun, parseArgs, pidAlive, say, warn, writeJson } from '../lib.mjs';
 import { api, apiExpect, relative } from './common.mjs';
-import { forgetSecrets, knownSecrets, maskPage, maskText, sessionFile } from './ia-comum.mjs';
+import {
+  forgetSecrets,
+  knownSecrets,
+  maskDeep,
+  maskPage,
+  maskText,
+  sessionFile,
+} from './ia-comum.mjs';
 
 const FLOWS = {
   ia: () => import('./ia.mjs'),
@@ -130,10 +137,7 @@ async function main() {
     cspViolations,
     failure: failure === null ? null : { message: failure.message },
   };
-  writeJson(
-    path.join(flowDir, 'summary.json'),
-    JSON.parse(maskText(JSON.stringify(summary), knownSecrets())),
-  );
+  writeJson(path.join(flowDir, 'summary.json'), maskDeep(summary, knownSecrets()));
   if (failure === null) {
     say(`Fluxo "${flowName}" PASSOU (${runId}).`);
     if (outcome?.summary !== undefined) say(`  resultado: ${JSON.stringify(outcome.summary)}`);

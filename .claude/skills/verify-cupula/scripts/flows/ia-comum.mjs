@@ -63,6 +63,17 @@ export function maskText(text, secrets = []) {
   return out;
 }
 
+export function maskDeep(value, secrets = []) {
+  if (typeof value === 'string') return maskText(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => maskDeep(item, secrets));
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, maskDeep(item, secrets)]),
+    );
+  }
+  return value;
+}
+
 export async function maskPage(page) {
   await page.evaluate((mask) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
