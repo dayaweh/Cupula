@@ -804,3 +804,175 @@ describe('revisão do PR #41 (R3): caracteres invisíveis são recusados na entr
     expect(pedido.status).toBe('pending');
   });
 });
+
+describe('revisão do PR #41 (R4): prévia da ocorrência, série e lembretes', () => {
+  const START = Date.UTC(2031, 2, 10, 13, 30);
+  const END = Date.UTC(2031, 2, 10, 14, 30);
+  const SEMANA = 7 * 24 * 60 * 60 * 1_000;
+  const HORA = 60 * 60 * 1_000;
+
+  function campos(h: ToolsHarness, id: string): Record<string, string> {
+    const preview = h.deps.approvals.get(h.ctx, id).preview;
+    return Object.fromEntries((preview?.fields ?? []).map((field) => [field.key, field.value]));
+  }
+
+  function marcados(h: ToolsHarness, id: string): string[] {
+    const preview = h.deps.approvals.get(h.ctx, id).preview;
+    return (preview?.fields ?? [])
+      .filter((field) => field.changed === true)
+      .map((field) => field.key);
+  }
+
+  function serieNoGoogle(h: ToolsHarness, calendarId: string, timeZone = TIME_ZONE): string {
+    return h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Aula',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone,
+      rrule: 'FREQ=WEEKLY;COUNT=4',
+    }).id;
+  }
+
+  it('criar_evento aceita emoji de família com ZWJ no título', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const titulo = 'Aniversário \u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const pedido = pedidoOf(
+      h.call('criar_evento', { titulo, calendarioId: calendarId, inicio: START, fim: END }),
+    );
+    expect(pedido.status).toBe('pending');
+    expect(campos(h, pedido.id)['titulo']).toBe(titulo);
+  });
+
+  it('editar_evento recusa invisível na descrição e no local com -32602', async () => {
+    const h = await open();
+    const id = localEvent(h, 'Reunião');
+    const googleId = googleCalendar(h, 'Trabalho');
+    expectRpc(
+      () => h.call('editar_evento', { id, descricao: 'senha\u202E 1234', calendarioId: googleId }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expectRpc(
+      () => h.call('editar_evento', { id, local: 'Sala\u200B 4', calendarioId: googleId }),
+      MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+    );
+    expect(approvals(h)).toBe(0);
+  });
+
+  it.each([
+    ['lembretes', (): Record<string, unknown> => ({ lembretes: [5] })],
+    ['repetição', (): Record<string, unknown> => ({ recorrencia: 'FREQ=DAILY;COUNT=2' })],
+    ['calendário', (outro: string): Record<string, unknown> => ({ calendarioId: outro })],
+  ])(
+    'editar_evento de uma ocorrência numa série do Google recusa %s com -32602 e não cria pedido',
+    async (_nome, extra) => {
+      const h = await open();
+      const calendarId = googleCalendar(h, 'Trabalho');
+      const outroId = googleCalendar(h, 'Outro');
+      const id = serieNoGoogle(h, calendarId);
+      expectRpc(
+        () => h.call('editar_evento', { id, ocorrencia: START + SEMANA, ...extra(outroId) }),
+        MCP_RPC_ERRORS.INVALID_ARGUMENTS,
+      );
+      expect(approvals(h)).toBe(0);
+    },
+  );
+
+  it('editar_evento de uma ocorrência da série mostra o horário dela, sem repetição, e só o título marcado', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = serieNoGoogle(h, calendarId);
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['inicio']).toBe('17/03/2031 10:30');
+    expect(campo['fim']).toBe('17/03/2031 11:30');
+    expect(campo['repeticao']).toBeUndefined();
+    expect(campo['titulo']).toBe('Aula especial');
+    expect(marcados(h, pedido.id)).toEqual(['titulo']);
+  });
+
+  it('a prévia da ocorrência com exceção de horário mostra o horário da exceção', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = serieNoGoogle(h, calendarId);
+    const revision = h.services.events.get(h.fixture.ctx, id).revision;
+    h.services.events.update(h.fixture.ctx, id, {
+      baseRevision: revision,
+      scope: 'this',
+      occurrence: START + SEMANA,
+      startAt: START + SEMANA + 2 * HORA,
+      endAt: START + SEMANA + 3 * HORA,
+    });
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['inicio']).toBe('17/03/2031 12:30');
+    expect(campo['fim']).toBe('17/03/2031 13:30');
+    expect(campo['repeticao']).toBeUndefined();
+  });
+
+  it('o rótulo da ocorrência usa o fuso do evento quando o pedido não traz fuso', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = serieNoGoogle(h, calendarId, 'Europe/Lisbon');
+    const pedido = pedidoOf(
+      h.call('editar_evento', { id, ocorrencia: START + SEMANA, titulo: 'Aula especial' }),
+    );
+    const campo = campos(h, pedido.id);
+    expect(campo['ocorrencia']).toBe('17/03/2031 13:30');
+    expect(campo['inicio']).toBe('17/03/2031 13:30');
+  });
+
+  it('lembretes vazios apagam os do evento e a prévia mostra Sem lembretes marcado', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Consulta',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone: TIME_ZONE,
+      reminderMinutes: [10],
+    }).id;
+    const pedido = pedidoOf(h.call('editar_evento', { id, lembretes: [] }));
+    expect(campos(h, pedido.id)['lembretes']).toBe('Sem lembretes');
+    expect(marcados(h, pedido.id)).toEqual(['lembretes']);
+  });
+
+  it('lembretes são mostrados em ordem crescente e sem repetidos', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h);
+    const pedido = pedidoOf(
+      h.call('criar_evento', {
+        titulo: 'Reunião',
+        calendarioId: calendarId,
+        inicio: START,
+        fim: END,
+        lembretes: [60, 15],
+      }),
+    );
+    expect(campos(h, pedido.id)['lembretes']).toBe('15 min antes, 60 min antes');
+  });
+
+  it('a prévia tira caracteres de inversão que vieram do banco no local', async () => {
+    const h = await open();
+    const calendarId = googleCalendar(h, 'Trabalho');
+    const id = h.services.events.create(h.fixture.ctx, {
+      calendarId,
+      title: 'Consulta',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      timeZone: TIME_ZONE,
+      location: 'Sala\u202E 4',
+    }).id;
+    const pedido = pedidoOf(h.call('editar_evento', { id, titulo: 'Consulta nova' }));
+    expect(campos(h, pedido.id)['local']).toBe('Sala 4');
+  });
+});

@@ -1,9 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import type { McpApprovalPreview, McpApprovalPreviewFieldKey } from '@cupula/contracts';
 import { calendars, events, scoped } from '@cupula/db';
-import type { CupulaDatabase, JsonObject, JsonValue } from '@cupula/db';
+import type { CupulaDatabase, JsonObject } from '@cupula/db';
 import { formatDay } from '../calendar-time.ts';
+import { applyExceptionRow, findLiveException } from '../services/events-occurrences.ts';
 import { userTimeZone } from '../services/settings.ts';
+import { visibleText } from './hidden-text.ts';
 
 type PreviewField = McpApprovalPreview['fields'][number];
 
@@ -44,6 +46,8 @@ const VALUE_ORDER: readonly ValueKey[] = [
   'lembretes',
 ];
 
+const SEM_LEMBRETES = 'Sem lembretes';
+
 export function dateTimeLabel(at: number, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('pt-BR', {
     timeZone,
@@ -64,12 +68,9 @@ export function dayLabel(day: string): string {
   return `${date ?? ''}/${month ?? ''}/${year ?? ''}`;
 }
 
-const previewText = (value: string): string =>
-  value.replace(/\r\n?/gu, '\n').replace(/[\p{Cc}\p{Cf}]/gu, (char) => (char === '\n' ? char : ''));
-
 function textArg(args: JsonObject, key: string): string | undefined {
   const value = args[key];
-  return typeof value === 'string' ? previewText(value) : undefined;
+  return typeof value === 'string' ? visibleText(value) : undefined;
 }
 
 function numberArg(args: JsonObject, key: string): number | undefined {
@@ -83,12 +84,18 @@ function booleanArg(args: JsonObject, key: string): boolean | undefined {
 }
 
 function reminderArg(args: JsonObject): number[] | undefined {
-  const value: JsonValue | undefined = args['lembretes'];
+  const value = args['lembretes'];
   if (!Array.isArray(value)) {
     return undefined;
   }
   const minutes = value.filter((item): item is number => typeof item === 'number');
-  return minutes.length === 0 ? undefined : minutes;
+  return [...new Set(minutes)].sort((left, right) => left - right);
+}
+
+function lembretesTexto(minutes: readonly number[]): string {
+  return minutes.length === 0
+    ? SEM_LEMBRETES
+    : minutes.map((item) => `${item} min antes`).join(', ');
 }
 
 function calendarOf(db: CupulaDatabase, userId: string, id: string): CalendarRef | null {
@@ -99,7 +106,7 @@ function calendarOf(db: CupulaDatabase, userId: string, id: string): CalendarRef
     .get();
   return row === undefined
     ? null
-    : { id: row.id, name: previewText(row.name), google: row.origin === 'google' };
+    : { id: row.id, name: visibleText(row.name), google: row.origin === 'google' };
 }
 
 function calendarText(calendar: CalendarRef): string {
@@ -125,7 +132,58 @@ function eventStateOf(db: CupulaDatabase, userId: string, id: string): EventStat
     .from(events)
     .where(and(scoped(events, userId), eq(events.id, id)))
     .get();
-  return row === undefined ? null : { ...row, title: previewText(row.title) };
+  if (row === undefined) {
+    return null;
+  }
+  return {
+    ...row,
+    title: visibleText(row.title),
+    location: row.location === null ? null : visibleText(row.location),
+    description: row.description === null ? null : visibleText(row.description),
+    rrule: row.rrule === null ? null : visibleText(row.rrule),
+  };
+}
+
+function optionalTextOr(value: string | null | undefined, fallback: string | null): string | null {
+  return value === null || value === undefined ? fallback : visibleText(value);
+}
+
+function textOr(value: string | null | undefined, fallback: string): string {
+  return value === null || value === undefined ? fallback : visibleText(value);
+}
+
+function occurrenceStateOf(
+  db: CupulaDatabase,
+  userId: string,
+  id: string,
+  series: EventState,
+  occurrence: number,
+): EventState {
+  const existing = findLiveException(db, userId, id, occurrence);
+  const live = existing === undefined || existing.kind === 'cancelled' ? undefined : existing;
+  const base = {
+    startAt: occurrence,
+    endAt: occurrence + (series.endAt - series.startAt),
+    recurrenceAt: occurrence,
+    allDay: series.allDay,
+  };
+  const timed =
+    live === undefined ? base : (applyExceptionRow(base, live, series.timeZone) ?? base);
+  const zone = live?.timeZone ?? series.timeZone;
+  return {
+    title: textOr(live?.title, series.title),
+    calendarId: series.calendarId,
+    allDay: timed.allDay,
+    startAt: timed.startAt,
+    endAt: timed.endAt,
+    startDate: timed.allDay ? (live?.startDate ?? formatDay(timed.startAt, zone)) : null,
+    endDate: timed.allDay ? (live?.endDate ?? formatDay(timed.endAt - 1, zone)) : null,
+    timeZone: zone,
+    location: optionalTextOr(live?.location, series.location),
+    description: optionalTextOr(live?.description, series.description),
+    rrule: null,
+    reminderMinutes: series.reminderMinutes,
+  };
 }
 
 function resultingValues(state: EventState, args: JsonObject): Values {
@@ -133,7 +191,8 @@ function resultingValues(state: EventState, args: JsonObject): Values {
   const allDay = booleanArg(args, 'diaInteiro') ?? state.allDay;
   const repeat =
     args['recorrencia'] === null ? null : (textArg(args, 'recorrencia') ?? state.rrule);
-  const reminders = reminderArg(args) ?? state.reminderMinutes ?? [];
+  const requested = reminderArg(args);
+  const reminders = requested ?? state.reminderMinutes ?? [];
   const location = textArg(args, 'local') ?? state.location ?? '';
   const description = textArg(args, 'descricao') ?? state.description ?? '';
   const values: Values = {
@@ -163,7 +222,9 @@ function resultingValues(state: EventState, args: JsonObject): Values {
     values.repeticao = repeat;
   }
   if (reminders.length > 0) {
-    values.lembretes = reminders.map((minutes) => `${minutes} min antes`).join(', ');
+    values.lembretes = lembretesTexto(reminders);
+  } else if ((state.reminderMinutes ?? []).length > 0) {
+    values.lembretes = SEM_LEMBRETES;
   }
   return values;
 }
@@ -205,7 +266,7 @@ function requestedValues(args: JsonObject, timeZone: string): Values {
     values.repeticao = repeat;
   }
   if (reminders !== undefined) {
-    values.lembretes = reminders.map((minutes) => `${minutes} min antes`).join(', ');
+    values.lembretes = lembretesTexto(reminders);
   }
   return values;
 }
@@ -240,6 +301,15 @@ function timeZoneOf(db: CupulaDatabase, userId: string, args: JsonObject): strin
   return textArg(args, 'fuso') ?? userTimeZone(db, userId);
 }
 
+function occurrenceFieldOf(
+  occurrence: number | undefined,
+  timeZone: string,
+): PreviewField | undefined {
+  return occurrence === undefined
+    ? undefined
+    : { key: 'ocorrencia', value: dateTimeLabel(occurrence, timeZone) };
+}
+
 export function approvalPreview(
   db: CupulaDatabase,
   userId: string,
@@ -249,33 +319,43 @@ export function approvalPreview(
   if (tool !== 'criar_evento' && tool !== 'editar_evento') {
     return undefined;
   }
-  const timeZone = timeZoneOf(db, userId, args);
   const occurrence = numberArg(args, 'ocorrencia');
-  const occurrenceField: PreviewField | undefined =
-    occurrence === undefined
-      ? undefined
-      : { key: 'ocorrencia', value: dateTimeLabel(occurrence, timeZone) };
   const targetId = textArg(args, 'calendarioId');
   const target = targetId === undefined ? null : calendarOf(db, userId, targetId);
+  const targetField = (): PreviewField | undefined =>
+    target === null ? undefined : { key: 'calendario', value: calendarText(target) };
 
   if (tool === 'criar_evento') {
-    const calendarField: PreviewField | undefined =
-      target === null ? undefined : { key: 'calendario', value: calendarText(target) };
+    const timeZone = timeZoneOf(db, userId, args);
     return {
-      fields: assemble(requestedValues(args, timeZone), null, calendarField, occurrenceField),
+      fields: assemble(
+        requestedValues(args, timeZone),
+        null,
+        targetField(),
+        occurrenceFieldOf(occurrence, timeZone),
+      ),
     };
   }
 
   const eventId = textArg(args, 'id');
-  const state = eventId === undefined ? null : eventStateOf(db, userId, eventId);
-  if (state === null) {
-    const calendarField: PreviewField | undefined =
-      target === null ? undefined : { key: 'calendario', value: calendarText(target) };
+  const found = eventId === undefined ? null : eventStateOf(db, userId, eventId);
+  if (eventId === undefined || found === null) {
+    const timeZone = timeZoneOf(db, userId, args);
     return {
-      fields: assemble(requestedValues(args, timeZone), null, calendarField, occurrenceField),
+      fields: assemble(
+        requestedValues(args, timeZone),
+        null,
+        targetField(),
+        occurrenceFieldOf(occurrence, timeZone),
+      ),
     };
   }
 
+  const state =
+    occurrence === undefined || found.rrule === null
+      ? found
+      : occurrenceStateOf(db, userId, eventId, found, occurrence);
+  const timeZone = textArg(args, 'fuso') ?? state.timeZone;
   const source = calendarOf(db, userId, state.calendarId);
   const destination = target ?? source;
   let calendarField: PreviewField | undefined;
@@ -292,7 +372,7 @@ export function approvalPreview(
       resultingValues(state, args),
       resultingValues(state, {}),
       calendarField,
-      occurrenceField,
+      occurrenceFieldOf(occurrence, timeZone),
     ),
   };
 }

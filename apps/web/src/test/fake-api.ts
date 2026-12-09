@@ -382,6 +382,15 @@ function ok(body: unknown, status = 200): Reply {
   return { status, body };
 }
 
+function semPrevia(approval: McpApproval): McpApproval {
+  if (approval.status === 'pending' || approval.preview === undefined) {
+    return approval;
+  }
+  const semPreview = { ...approval };
+  delete semPreview.preview;
+  return semPreview;
+}
+
 function fail(
   status: number,
   code: ErrorCode,
@@ -10686,6 +10695,14 @@ export class FakeApi {
             if (approval.clientId === client.id && approval.status === 'pending') {
               approval.status = 'rejected';
               approval.decidedAt = this.now;
+              for (const notification of this.notifications) {
+                if (
+                  notification.link === `/ia/pedidos?pedido=${approval.id}` &&
+                  notification.readAt === null
+                ) {
+                  notification.readAt = this.now;
+                }
+              }
             }
           }
         }
@@ -10714,18 +10731,20 @@ export class FakeApi {
       const status = query.get('status');
       const items = this.aiApprovals
         .filter((item) => status === null || item.status === status)
-        .sort((a, b) => b.createdAt - a.createdAt);
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((item) => semPrevia(item));
       return ok({ items });
     }
     const approvalMatch = /^\/ai\/approvals\/([^/]+)\/(approve|reject)$/.exec(path);
     if (approvalMatch !== null && method === 'POST') {
       const approval = this.aiApprovals.find((item) => item.id === approvalMatch[1]);
       if (!approval) return fail(404, 'not_found', 'Pedido da IA não encontrado.');
-      if (this.#aiApprovalExpire(approval) || approval.status !== 'pending') return ok(approval);
+      if (this.#aiApprovalExpire(approval) || approval.status !== 'pending')
+        return ok(semPrevia(approval));
       approval.decidedAt = this.now;
       if (approvalMatch[2] === 'reject') {
         approval.status = 'rejected';
-        return ok(approval);
+        return ok(semPrevia(approval));
       }
       const outcome = this.aiApprovalEffects.get(approval.id)?.() ?? { ok: true as const };
       if (outcome.ok) {
@@ -10735,7 +10754,7 @@ export class FakeApi {
         approval.status = 'failed';
         approval.result = { reason: outcome.reason };
       }
-      return ok(approval);
+      return ok(semPrevia(approval));
     }
     if (route === 'GET /ai/activity') {
       const clientId = query.get('clientId');

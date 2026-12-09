@@ -24,6 +24,7 @@ import { NotFoundError, ValidationError } from '../errors.ts';
 import { liveDescendantIds } from '../services/mcp-gate.ts';
 import { userTimeZone } from '../services/settings.ts';
 import { dateTimeLabel, dayLabel } from './approval-preview.ts';
+import { hasHiddenChars } from './hidden-text.ts';
 import { weekStartOf } from '../today/week.ts';
 import { habitLogs, newId } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
@@ -128,9 +129,6 @@ const textoDaNotaSchema = z
   .default('');
 
 const INVISIBLE_TEXT_MESSAGE = 'O texto tem caracteres invisíveis.';
-const semInvisiveis = (value: string): boolean =>
-  !/[\p{Cc}\p{Cf}]/u.test(value.replace(/[\r\n\t]/gu, ''));
-
 const compactText = (value: string): string =>
   value
     .replace(/\s+/gu, ' ')
@@ -345,6 +343,16 @@ function planEventUpdate(
     throw new ValidationError('Numa série recorrente, informe a ocorrência que vai mudar.');
   }
   const scope: EventScope = detail.rrule === null ? 'all' : 'this';
+  if (
+    scope === 'this' &&
+    ((args.calendarioId !== undefined && args.calendarioId !== detail.calendarId) ||
+      args.recorrencia !== undefined ||
+      args.lembretes !== undefined)
+  ) {
+    throw new ValidationError(
+      'Numa série, a IA muda só uma ocorrência; calendário, repetição e lembretes se mudam no app.',
+    );
+  }
   const candidate = {
     baseRevision: detail.revision,
     scope,
@@ -768,10 +776,21 @@ export const WRITE_TOOLS: readonly McpTool[] = [
     module: 'agenda',
     scope: 'write',
     inputSchema: z.strictObject({
-      titulo: titleText('Dê um título ao evento.').refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE),
+      titulo: titleText('Dê um título ao evento.').refine(
+        (value) => !hasHiddenChars(value),
+        INVISIBLE_TEXT_MESSAGE,
+      ),
       calendarioId: idSchema.optional(),
-      descricao: z.string().max(2_000).refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE).optional(),
-      local: z.string().max(300).refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE).optional(),
+      descricao: z
+        .string()
+        .max(2_000)
+        .refine((value) => !hasHiddenChars(value), INVISIBLE_TEXT_MESSAGE)
+        .optional(),
+      local: z
+        .string()
+        .max(300)
+        .refine((value) => !hasHiddenChars(value), INVISIBLE_TEXT_MESSAGE)
+        .optional(),
       diaInteiro: z.boolean().default(false),
       inicio: timestampSchema.optional(),
       fim: timestampSchema.optional(),
@@ -807,10 +826,18 @@ export const WRITE_TOOLS: readonly McpTool[] = [
         ocorrencia: timestampSchema.optional(),
         calendarioId: idSchema.optional(),
         titulo: titleText('Dê um título ao evento.')
-          .refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE)
+          .refine((value) => !hasHiddenChars(value), INVISIBLE_TEXT_MESSAGE)
           .optional(),
-        descricao: z.string().max(2_000).refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE).optional(),
-        local: z.string().max(300).refine(semInvisiveis, INVISIBLE_TEXT_MESSAGE).optional(),
+        descricao: z
+          .string()
+          .max(2_000)
+          .refine((value) => !hasHiddenChars(value), INVISIBLE_TEXT_MESSAGE)
+          .optional(),
+        local: z
+          .string()
+          .max(300)
+          .refine((value) => !hasHiddenChars(value), INVISIBLE_TEXT_MESSAGE)
+          .optional(),
         diaInteiro: z.boolean().optional(),
         inicio: timestampSchema.optional(),
         fim: timestampSchema.optional(),
