@@ -26,7 +26,7 @@ Pré-requisitos: Node 26, Google Chrome 157.0.8103.79 em `C:\Program Files\Googl
 
 3. Chrome instalado via `@playwright/test` do workspace `e2e` (importado por caminho absoluto, para os scripts ficarem fora do repositório), em scripts temporários em `%TEMP%\opencode\qa1\scripts\`. Cada script abre o Chrome com `channel: 'chrome'`, `locale: 'pt-BR'` e `timezoneId: 'America/Sao_Paulo'`. O servidor é filho do script, então não depende de processo de outra chamada continuar vivo.
 
-4. Capturas em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\shots\`. A pasta inteira é descartável.
+4. Capturas em `%TEMP%\opencode\qa1\shots\`. A pasta inteira é descartável.
 
 Observações de infraestrutura que valem para a próxima rodada:
 
@@ -86,9 +86,9 @@ Variações reproduzidas com o mesmo resultado: Toggle depois de um título larg
 
 **Evidência:**
 
-- `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\shots\evidencia-toggle-antes-do-reload.png`
-- `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\shots\evidencia-toggle-crash-erro.png`
-- `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\shots\copia-doc.png` (o mesmo documento, copiado pela API para uma nota nova, também derruba a tela — prova de que o problema está no documento que o editor recebe)
+- `%TEMP%\opencode\qa1\shots\evidencia-toggle-antes-do-reload.png`
+- `%TEMP%\opencode\qa1\shots\evidencia-toggle-crash-erro.png`
+- `%TEMP%\opencode\qa1\shots\copia-doc.png` (o mesmo documento, copiado pela API para uma nota nova, também derruba a tela — prova de que o problema está no documento que o editor recebe)
 - Console: `RangeError: Position 21 outside of fragment (<paragraph>)` e `React Router caught the following error during render …`, nas duas ocorrências; URL da nota.
 - Rede: `PATCH /api/v1/pages/<id>/content` posterior ao erro, gravando um documento vazio.
 
@@ -324,7 +324,7 @@ Na hora de fechar esta rodada:
 ## Arquivos criados ou alterados
 
 - `docs/qa/fase-1.md` (este arquivo), único arquivo do repositório.
-- Fora do repositório, em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\`: `web-dist/` (build), `data/` (cofre de QA), `scripts/` (scripts de roteiro, reprodução e medição, incluindo `servidor.mjs` e `lib.mjs`), `shots/` (capturas), `passos.jsonl` e os logs.
+- Fora do repositório, em `%TEMP%\opencode\qa1\`: `web-dist/` (build), `data/` (cofre de QA), `scripts/` (scripts de roteiro, reprodução e medição, incluindo `servidor.mjs` e `lib.mjs`), `shots/` (capturas), `passos.jsonl` e os logs.
 - Nenhum `npm install`, nenhum `npx playwright install`, nenhum arquivo em `apps/` ou `packages/` tocado, `package-lock.json` intocado, nenhuma pasta `data/` do repositório usada.
 
 ## Sugestões para a próxima rodada
@@ -341,7 +341,7 @@ Na hora de fechar esta rodada:
 
 ## Reteste (14/11/2026)
 
-Segunda rodada, depois das correções: `a373955` (QAFIX-W), `2251d33` (QAFIX-ED) e `ddba12f` (banco de dados, D8), com `d4cfb5c` (marcadores) já na base. Build temporária nova (`%TEMP%\opencode\qa1\web-dist`), cofre novo, Chrome 157.0.8103.79, mesmos passos da primeira rodada, em 1280 px e 360 px, mais o banco de dados completo e a exportação `.md` pelo menu. Foram 36 passos distintos (`RETESTE-00` a `RETESTE-35`; 39 registros, contando os refeitos), além do `npm run build` e do `npm run e2e` inteiros. Capturas em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\shots\` (prefixo `reteste-`).
+Segunda rodada, depois das correções: `a373955` (QAFIX-W), `2251d33` (QAFIX-ED) e `ddba12f` (banco de dados, D8), com `d4cfb5c` (marcadores) já na base. Build temporária nova (`%TEMP%\opencode\qa1\web-dist`), cofre novo, Chrome 157.0.8103.79, mesmos passos da primeira rodada, em 1280 px e 360 px, mais o banco de dados completo e a exportação `.md` pelo menu. Foram 36 passos distintos (`RETESTE-00` a `RETESTE-35`; 39 registros, contando os refeitos), além do `npm run build` e do `npm run e2e` inteiros. Capturas em `%TEMP%\opencode\qa1\shots\` (prefixo `reteste-`).
 
 ### Status de cada achado
 
