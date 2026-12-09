@@ -43,7 +43,7 @@ Pré-requisitos: Node 26.13.0, Google Chrome em `C:\Program Files\Google\Chrome\
 
 4. Senha mestra dos cofres de QA: `cúpula de teste qa3 2026` (4474) e `cúpula de teste qa3 sem credencial` (4475). O cadastro leva ~0,5–2 s de Argon2; com a máquina ocupada o login chegou a 1,9 s (ver "Observações de instrumentação").
 
-5. Capturas em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa3\shots\`; passos em `…\qa3\passos.jsonl`. A pasta inteira é descartável.
+5. Capturas em `%TEMP%\opencode\qa3\shots\`; passos em `…\qa3\passos.jsonl`. A pasta inteira é descartável.
 
 **Desvio obrigatório por causa do QA-3-01.** Com o servidor falso, o botão "Conectar Google" (e "Reconectar") **não funciona**: o front recusa a URL `http` do authorize no schema e mostra um toast genérico. Para conseguir exercitar o resto do roteiro, os scripts pegaram a URL em `POST /api/v1/integrations/google/connect` (mesma rota que o botão usa) e navegaram a ela à mão. O restante do fluxo — authorize do falso, `code`, callback em `127.0.0.1`, `state`/PKCE, troca de token, `calendarList`, volta para `?google=conectado` — foi o de verdade.
 
@@ -352,7 +352,7 @@ Na hora de fechar esta rodada, na árvore em trabalho (`1dcf9ed` mais 15 arquivo
 ## Arquivos criados ou alterados
 
 - `docs/qa/fase-3.md` (este arquivo), único arquivo do repositório.
-- Fora do repositório, em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa3\`: `web-dist/` (build), `data/` e `data-sem-credencial/` (cofres de QA), `scripts/` (supervisor, lançador do servidor, `lib.mjs`, 29 scripts de roteiro e 11 de diagnóstico), `shots/` (67 capturas), `passos.jsonl` e os logs do supervisor.
+- Fora do repositório, em `%TEMP%\opencode\qa3\`: `web-dist/` (build), `data/` e `data-sem-credencial/` (cofres de QA), `scripts/` (supervisor, lançador do servidor, `lib.mjs`, 29 scripts de roteiro e 11 de diagnóstico), `shots/` (67 capturas), `passos.jsonl` e os logs do supervisor.
 - Nada em `apps/` ou `packages/` foi alterado por esta tarefa.
 
 ## Sugestões para a próxima rodada

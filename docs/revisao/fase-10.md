@@ -1,6 +1,6 @@
 # Revisão de código da fase 10 — Início, busca, diário e revisão (pista R)
 
-Revisão do código da fase 10 commitado até `e47223c` (HEAD no fechamento), conferida contra `docs/contratos/fase-10.md` (30/11/2026), na ordem do contrato: contrato × código → segurança → correções → regressões → o que ficou aceito. O ponto de partida é o relatório `C:\Users\Dã Yaweh\AppData\Local\Temp\sr-fase10.md` (achados A1, A2, M1, M2 e B1–B19), que leu `git log c40be2e..HEAD` porque o diff pedido (`9f574a4..HEAD`) não incluía o banco e deixava de fora a maior parte dos contratos e do domínio.
+Revisão do código da fase 10 commitado até `e47223c` (HEAD no fechamento), conferida contra `docs/contratos/fase-10.md` (30/11/2026), na ordem do contrato: contrato × código → segurança → correções → regressões → o que ficou aceito. O ponto de partida é o relatório `%TEMP%\sr-fase10.md` (achados A1, A2, M1, M2 e B1–B19), que leu `git log c40be2e..HEAD` porque o diff pedido (`9f574a4..HEAD`) não incluía o banco e deixava de fora a maior parte dos contratos e do domínio.
 
 - **Não editei código.** Só este documento.
 - As linhas citadas são as do **HEAD**. A árvore de trabalho tem edições em andamento de outras pistas de fechamento; nenhuma delas foi tocada.

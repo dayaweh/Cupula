@@ -179,7 +179,7 @@ describe('callMcpTool: códigos (2.3, 2.8 e 5.3)', () => {
       search: {
         ...harness.services.search,
         query: () => {
-          throw new Error('falhou em C:\\Users\\Dã\\segredo');
+          throw new Error('falhou em C:\\Users\\Fulano\\segredo');
         },
       },
     };

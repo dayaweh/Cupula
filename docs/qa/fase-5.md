@@ -36,7 +36,7 @@ Pré-requisitos: Node 26.13.0, Google Chrome em `C:\Program Files\Google\Chrome\
 
 4. Chrome real via `@playwright/test` do `node_modules` da raiz (importado por caminho absoluto, `…/node_modules/playwright/index.mjs`) em scripts temporários: `channel: 'chrome'`, `headless: true`, `locale: 'pt-BR'`, `timezoneId: 'America/Sao_Paulo'`. Cada script coleta console, `pageerror`, respostas ≥ 400 e requisições falhas.
 
-5. Capturas em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa5\shots\`; passos em `…\qa5\passos.jsonl`. A pasta foi removida no encerramento (ver o fim).
+5. Capturas em `%TEMP%\opencode\qa5\shots\`; passos em `…\qa5\passos.jsonl`. A pasta foi removida no encerramento (ver o fim).
 
 ## O que foi coberto
 
@@ -302,7 +302,7 @@ A tarefa fixou **só** `npx prettier --write docs/qa/fase-5.md`; a suíte inteir
 ## Arquivos criados ou alterados
 
 - `docs/qa/fase-5.md` (este arquivo), único arquivo do repositório.
-- Fora do repositório, em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa5\`: `web-dist/` e `web-dist-b/` (builds), `data/` (cofre de QA), `scripts/` (lançador, `lib.mjs`, 52 roteiros e diagnósticos), `shots/` (88 capturas), `passos.jsonl`, os extratos de exemplo e o cupom. **A pasta foi apagada no encerramento**, junto com o servidor; os caminhos citados acima são os de onde as capturas foram tiradas.
+- Fora do repositório, em `%TEMP%\opencode\qa5\`: `web-dist/` e `web-dist-b/` (builds), `data/` (cofre de QA), `scripts/` (lançador, `lib.mjs`, 52 roteiros e diagnósticos), `shots/` (88 capturas), `passos.jsonl`, os extratos de exemplo e o cupom. **A pasta foi apagada no encerramento**, junto com o servidor; os caminhos citados acima são os de onde as capturas foram tiradas.
 - Nada em `apps/` ou `packages/` foi alterado por esta tarefa.
 
 ## Sugestões para a próxima rodada

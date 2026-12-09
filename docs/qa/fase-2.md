@@ -33,7 +33,7 @@ Pré-requisitos: Node 26.13.0, Google Chrome 157.0.8103.79 em `C:\Program Files\
 
 3. Chrome instalado via `@playwright/test` do workspace `e2e`, importado por caminho absoluto (`playwright` da raiz) em scripts temporários em `%TEMP%\opencode\qa2\scripts\`. Cada script abre o Chrome com `channel: 'chrome'`, `locale: 'pt-BR'`, `timezoneId: 'America/Sao_Paulo'` e captura console, `pageerror`, requisições falhas e respostas ≥ 400.
 
-4. Capturas em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa2\shots\`; passos em `…\qa2\passos.jsonl`. A pasta inteira é descartável.
+4. Capturas em `%TEMP%\opencode\qa2\shots\`; passos em `…\qa2\passos.jsonl`. A pasta inteira é descartável.
 
 Observações que valem para a próxima rodada:
 
@@ -380,7 +380,7 @@ Na hora de fechar esta rodada, com a árvore em trabalho da build B (commit `5f9
 ## Arquivos criados ou alterados
 
 - `docs/qa/fase-2.md` (este arquivo), único arquivo do repositório.
-- Fora do repositório, em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa2\`: `web-dist/` e `web-dist-b/` (builds), `data/` (cofre de QA), `scripts/` (lançador, gancho do `rrule`, `lib.mjs` e mais 53 scripts de roteiro/reprodução/medição), `shots/` (113 capturas), `passos.jsonl` e os logs (`servidor*.log`, `log-*.txt`).
+- Fora do repositório, em `%TEMP%\opencode\qa2\`: `web-dist/` e `web-dist-b/` (builds), `data/` (cofre de QA), `scripts/` (lançador, gancho do `rrule`, `lib.mjs` e mais 53 scripts de roteiro/reprodução/medição), `shots/` (113 capturas), `passos.jsonl` e os logs (`servidor*.log`, `log-*.txt`).
 - Nada em `apps/` ou `packages/` foi alterado por esta tarefa.
 
 ## Sugestões para a próxima rodada
@@ -587,4 +587,4 @@ Legenda igual à de cima. Todos com captura ou registro em `…\qa2r\`.
 ### Arquivos
 
 - `docs/qa/fase-2.md` (este arquivo), único do repositório.
-- Fora do repositório, em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa2r\`: `repo\` (cópia de `apps/server` + `dist` temporário + `junction` para `node_modules`), `data\` (cofre de QA), `scripts\` (25 scripts), `shots\` (76 capturas), `passos.jsonl` e os `log-*.json`.
+- Fora do repositório, em `%TEMP%\opencode\qa2r\`: `repo\` (cópia de `apps/server` + `dist` temporário + `junction` para `node_modules`), `data\` (cofre de QA), `scripts\` (25 scripts), `shots\` (76 capturas), `passos.jsonl` e os `log-*.json`.
