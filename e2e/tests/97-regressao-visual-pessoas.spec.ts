@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { PESSOAS_VISUAL_BASE_URL, CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
-import { addDays, freezeClockAt, localDayInput, signIn } from './helpers.ts';
+import { addDays, freezeClockAt, signIn } from './helpers.ts';
 
 process.env.CUPULA_E2E_ORIGIN = PESSOAS_VISUAL_BASE_URL;
 
@@ -23,8 +23,9 @@ const MENTION_TITLE = 'Almoço de sábado';
 const PHOTO_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABwElEQVR4nO3QB1ZTAQBE0VmfiAVFELGgCJJC6k/vvRCSgKBiARFULOAS3cH8Dbxz7gqu/kVuwdBNZAGGbqILMHQdvQ1D17FFGPobW4ShP/E7MAgKC/odvwtDv3bvwSAoLOgqcR+GrhJLMPQzsQRDP5IPYBAUFvQ99RCGLlPLMHSZXoahi/QjGLpIr8DQt8wKDJ1nVmHoPLsKQ1+zj2HoLLsGQ2fBGgydBk9g6DS3DkNfcusw9Dn/FAZBYUGf8s9g6GPhOQyCwoJOii9g6KS4AUMfihsw9L70EgZBYUHvyq9g6Li8CUPHlU0YOqq8hqGjyhYMva1uwdBhdRuGDmvbMHRQewND89oODM3rOzA0q0dgaNaIwtC0EYWh/WYMBkFhQZNmHIb2WrswCAoLGrcTMDRuJ2Fo1E7C0LCTgkFQWNCgm4ahfjcDQ/1eBoZ6vSwM9XoBDHX7AQx1+jkY6gxyMNQe5GGoNSjAUGtYgKHmsAhDzVEJhhqjEgzVx2UYBIUF1cYVGKruVWEQFBZUmdRgqDKpw1B5Uoeh0n4DBkFhQcVpE4YK0xYMFWYtGMrP2jCUn3VgKDfvwFAw78JQcNCF8R9bluGN3ZC+owAAAABJRU5ErkJggg==';
 
-let seedInstant = Date.now();
-let anchorDay = localDayInput();
+const ANCHOR_DAY = '2026-12-03';
+const seedInstant = Date.parse(`${ANCHOR_DAY}T15:00:00.000Z`);
+const anchorDay = ANCHOR_DAY;
 let birthdayMonth = 1;
 let helenaId = '';
 let tomasId = '';
@@ -288,8 +289,6 @@ function birthDayOf(day: string): { readonly month: number; readonly day: number
 }
 
 async function seedVisualData(request: APIRequestContext): Promise<void> {
-  seedInstant = Date.now();
-  anchorDay = localDayInput(seedInstant - Date.now());
   const homeCircle = await ensureCircle(request, HOME_CIRCLE, 'teal');
   const friends = await ensureCircle(request, 'Amigos', 'teal');
   const tagA = await ensureTag(request, TAG_A);
