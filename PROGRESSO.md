@@ -1,8 +1,8 @@
 # Progresso da Cúpula
 
-Atualizado em 09/12/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 09/12/2026 (fase 11 fechada). Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fases 10 e 10.5 concluídas; fase 11 (MCP) em fechamento, falta o QA; rumo novo decidido em 07/12/2026
+## Estado: fases 0 a 11 concluídas (a 11, servidor MCP, fechou em 09/12/2026); próxima: 11.5 (RAG), no ritmo do dono; rumo novo decidido em 07/12/2026
 
 Em 07/12/2026 o dono mudou o rumo do projeto (decisões 25 a 29): a Cúpula vai virar um **site com contas** (Clerk, Postgres, Vercel), com dois modos (local para desenvolver e testar, online para usar), e ganha uma **IA própria opcional** com RAG, construída devagar, como estudo. O roteiro novo está em "Próximas fases". A fase 11 fecha antes de qualquer coisa nova.
 
@@ -260,19 +260,23 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 - **O que fica para depois:** os riscos registrados na triagem (restauração e importação conferindo o servidor só pela porta; manifesto podendo omitir anexo; backup correndo com a limpeza de anexos; `auth-state.json` corrompido zerando a espera; verificação de layout com `overflow: hidden`; Defender no runner do CI; ausência de `docs/contratos/fase-0.md`); a publicação no Pages (decisão do dono, depois da pausa); os blocos de deslocamento sem horário na grade (PR #23); endurecer o teste do quadro, que espera a chamada a `/projects`, não a resposta (PR #25); os alertas moderados do `npm audit` só em dependências de desenvolvimento (`drizzle-kit`, `minimatch`); a ordem dos testes de `06-tags-e-areas` no `mobile`; o cartão "conectado" em 360 px com 823 px de altura (triagem da revisão, 03/12/2026); e a limpeza de comentários no código todo, pedida pelo dono, depois deste PR.
 - **Próxima fase:** **fase 11 — MCP** (sem chat, decisão 22), retomada pelo dono em 04/12/2026 depois da pausa. O primeiro passo é escrever `docs/contratos/fase-11.md` no mesmo formato.
 
-## Próximos passos (fase 11: MCP)
+## Próximos passos (fase 11.5: RAG, depois do fechamento da 11)
+
+- Primeiro passo da 11.5: o documento-aula `docs/aprendizado/01-embeddings-e-rag.md` (decisão 27), para o dono ler e perguntar; depois, o contrato `docs/contratos/fase-11.5.md`, a partir das decisões 26 e 27, para o aceite do dono. Nenhum código antes disso.
+
+### Histórico da fase 11
 
 1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 10), `docs/contratos/fase-10.md` e os ADRs 0016, 0017 e 0018 como modelo de contrato e de documentação.
 2. Contrato `docs/contratos/fase-11.md` aceito em 05/12/2026 (decisão 23).
 3. Pistas A, B, B3a, D, B3b, C e F na `main` (PRs #33 a #38), cada uma com revisão de modelo diferente do autor e CI verde.
-4. Fechamento. Feitos: a segurança (PR #40), a revisão de fim de fase com as rodadas R1 a R5 (PR #41) e a documentação (este PR: README, arquitetura, ADR 0019 e ajuste do contrato). Pendentes: o QA no Chrome com o Claude Code conectado de verdade, o `npm run e2e` completo, o `/no-comments`. Já resolvidos: o mapa de tentativas, que esquece quem não chamou nos últimos 60 s, inclusive os revogados (SEG-11-01), e as sugestões adiadas da revisão do PR #38 (foco ao trocar de passo no diálogo, confirmação ao fechar no passo do token e atualização automática de Pedidos, na rodada R2).
+4. Fechamento, concluído em 09/12/2026: a segurança (PR #40); a revisão de fim de fase com as rodadas R1 a R5 (PR #41); a documentação (PR #42: README, arquitetura, ADR 0019 e ajuste do contrato); o QA no Chrome com o Claude Code conectado de verdade (PR #43, relatório em `docs/qa/fase-11.md`, sem achado alto nem médio) e as correções dos cinco achados baixos (PR #45); o e2e (PR #47: imagens de Configurações e Viagens com o item novo do menu, relógio fixo nos specs 91 e 97, que liam o dia real; PR #48: o teste do relógio das telas, que dependia da duração da suíte); e o `/no-comments` em todo o código, sem nada a tirar (só sobram as diretivas `scan-secrets: allow`, `@vitest-environment` e dois `@ts-expect-error` com motivo). **Testes no fechamento:** Vitest 8.083 testes verdes (contracts, domain e scripts: 4.314; server: 708; web: 3.061); e2e completo na `main` (1fcb629) com 633 verdes, 156 pulados e 2 falhas, as duas do teste do relógio, corrigido depois. Limite aceito: a linha de uma tarefa excluída na Atividade da IA mostra só "Tarefa excluída", sem o título (precisaria de migração). Já resolvidos: o mapa de tentativas, que esquece quem não chamou nos últimos 60 s, inclusive os revogados (SEG-11-01), e as sugestões adiadas da revisão do PR #38 (foco ao trocar de passo no diálogo, confirmação ao fechar no passo do token e atualização automática de Pedidos, na rodada R2).
 5. **Roteiro**: o novo, decidido em 07/12/2026 (decisões 25 a 29), está em "Próximas fases".
 
-## Como relançar os subagentes (Orca + OpenCode)
+## Como relançar os orquestradores e os subagentes
 
-- Orquestrador: Claude Opus 5.5 nesta conversa. Subagentes: DeepSeek V4.1 Flash pelo OpenCode Go, como workers do Orca (o dono quer vê-los no Orca).
-- Modelo: `~\.config\opencode\opencode.json` com `"model": "opencode-go/deepseek-v4.1-flash"`. Não passar `--model` ao Orca (ele recusa).
-- O CLI do OpenCode é o do app Desktop, exposto como `opencode` por `~\.local\bin\opencode.cmd`.
+- Desde 09/12/2026 (decisão 31): Coordenação em Opus; Construção e Qualidade em Sonnet com esforço médio; construtores em Haiku 5.5. Regras e papéis em `.claude/orquestradores/` (`comum.md` e um arquivo por papel).
+- Para relançar um orquestrador numa sessão nova: "Leia `.claude/orquestradores/comum.md` e `<papel>.md` e espere a Coordenação."
+- O OpenCode (DeepSeek e GPT-6 Luna) continua possível quando houver cota: `~\.config\opencode\opencode.json`, CLI do app Desktop exposto como `opencode`.
 - Lançar: `"$env:LOCALAPPDATA\Programs\orca\resources\bin\orca.exe" orchestration worker-start --spec-file <arquivo.md> --task-title "<título>" --worktree current --agent opencode --keep-open --json`. Run atual: `run_6f65eff9a480` (ou criar outro com `orchestration run-create`).
 - Quando o coordenador não estiver ligado a um run, rodar `orchestration run-use --id <run>` **antes** do `worker-start`; sem isso o `worker-start` volta `ok:false`.
 - A especificação precisa dizer "não encerre o turno antes do `worker_done`": vários workers paravam sem reportar e deixavam o trabalho pela metade aos olhos do coordenador.
@@ -379,7 +383,7 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 
 Roteiro decidido em 07/12/2026 (decisões 25 a 29):
 
-- **11** Servidor MCP (PRs #33 a #41 na `main`; em fechamento: falta o QA no Chrome e o e2e completo).
+- **11** Servidor MCP (concluída em 09/12/2026, PRs #33 a #47).
 - **11.5** Chat com RAG sobre a documentação, local e como estudo.
 - **12** Contas e banco: Clerk, Postgres nos dois modos e isolamento entre contas.
 - **13** Segurança e deploy na Vercel.
