@@ -49,12 +49,10 @@ function pause(): Promise<void> {
   });
 }
 
-const FROZEN_OFFSET_MS = 4 * 60 * 60_000;
-
 let seedInstant = Date.now();
 
 function frozenNow(): string {
-  return new Date(seedInstant + FROZEN_OFFSET_MS).toISOString();
+  return new Date(seedInstant).toISOString();
 }
 
 let blockCounter = 0;
