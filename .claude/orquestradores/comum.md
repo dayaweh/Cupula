@@ -62,7 +62,7 @@ Há três orquestradores. Cada um tem uma pasta e um papel.
    - Nenhuma cor fixa.
 6. **Privacidade:** nenhum dado pessoal no repositório: nome do dono, e-mail ou caminho da máquina.
 7. **Assinaturas:**
-   - Commits terminam com `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+   - Commits terminam com `Co-Authored-By: Claude <modelo que escreveu o commit> <noreply@anthropic.com>`, por exemplo `Claude Sonnet 5.5` ou `Claude Opus 5.5`.
    - O corpo do PR termina com `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 8. **Subagentes construtores:**
    - Não usam git para escrever e não rodam `npm install`.
