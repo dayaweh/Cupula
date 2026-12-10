@@ -43,6 +43,7 @@ Há três orquestradores. Cada um tem uma pasta e um papel.
    - Trabalhe só na sua pasta (worktree) e nunca troque a branch de outra pasta.
    - Para criar a sua, a partir de `my_notes`: `git worktree add ../<pasta> <branch>` para uma branch que já existe, ou `git worktree add -b <branch> ../<pasta> main` para uma nova. A mesma branch não pode estar aberta em duas pastas.
    - Ligue o `node_modules` com uma junção, que é ignorada pelo git. No PowerShell, dentro da sua pasta: `New-Item -ItemType Junction -Path node_modules -Target (Resolve-Path ..\my_notes\node_modules)`. O `mklink` pelo Git Bash não funciona aqui.
+   - Num worktree com essa junção, o `tsc -p tsconfig.json` acusa tipos duplicados em `apps/server/*.test.ts`, porque os links `node_modules/@cupula/*` apontam para `my_notes`. É falso positivo da junção (visto pela Construção em 09/12/2026, com o diff vazio). Antes de concluir que há erro, rode o `tsc` em `my_notes`, ou aplique lá o diff do worktree e rode.
    - Antes de remover o worktree, apague a junção com `cmd /c rmdir node_modules` no PowerShell; isso remove só o atalho, não o `node_modules` real.
 3. **Memória baixa: um comando pesado por vez, na máquina inteira.**
    - Pesado é: `vitest` de um pacote inteiro, `npm run build`, `npm run e2e` e Stryker.

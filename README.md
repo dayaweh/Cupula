@@ -11,7 +11,7 @@ A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda ano
 
 A integração de IA da fase 11 é um servidor MCP para você conectar a IA que já usa (como o Claude Desktop ou o Claude Code) às suas notas, tarefas e agenda. Em 07/12/2026 o projeto ganhou um rumo novo: virar um site com contas e ter uma IA própria opcional, com RAG. O plano está em [Para onde a Cúpula vai](#para-onde-a-cúpula-vai).
 
-**Estado:** fases 0 a 10 e 10.5 concluídas; a 11 (servidor MCP) está em fechamento: falta o QA. O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
+**Estado:** fases 0 a 11 concluídas; a próxima é a 11.5 (chat com RAG sobre a documentação). O detalhe de cada fase está em [PROGRESSO.md](PROGRESSO.md).
 
 ## Telas
 
@@ -90,7 +90,7 @@ Em 07/12/2026 o rumo mudou (decisões 25 a 29 em [PROGRESSO.md](PROGRESSO.md)). 
 
 | Fase | O que entra                                                                                                                                                                  |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 11   | Servidor MCP: a IA que você já usa (Claude Code, Claude Desktop) lê e escreve na Cúpula, com aprovação na tela para apagar. Em fechamento: falta o QA.                       |
+| 11   | Servidor MCP: a IA que você já usa (Claude Code, Claude Desktop) lê e escreve na Cúpula, com aprovação na tela para apagar. Concluída.                                       |
 | 11.5 | Chat com RAG sobre a documentação da Cúpula, com a API do Google: toda resposta mostra a fonte, e o chat diz "não encontrei" em vez de inventar. Feito devagar, como estudo. |
 | 12   | Contas e banco: login pelo Clerk (sem senha mestra no site), Postgres nos dois modos e isolamento entre contas testado no CI.                                                |
 | 13   | Segurança e deploy na Vercel: nada vai para a internet antes de uma revisão de segurança completa.                                                                           |

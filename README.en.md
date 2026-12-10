@@ -6,7 +6,7 @@ Cúpula is a personal life dashboard that runs on one computer. It keeps notes, 
 
 The app and its documentation are in Portuguese. This file is a short English entry point for GitHub.
 
-**Status:** phases 0 to 10 and 10.5 are complete; phase 11 (an MCP server) is wrapping up. On 07/12/2026 the project took a new direction: becoming a website with accounts, with an optional AI of its own using RAG. See [Where Cúpula is going](#where-cúpula-is-going).
+**Status:** phases 0 to 11 are complete, including phase 11 (an MCP server); next is phase 11.5 (a RAG chat over the documentation). On 07/12/2026 the project took a new direction: becoming a website with accounts, with an optional AI of its own using RAG. See [Where Cúpula is going](#where-cúpula-is-going).
 
 ## Screens
 
@@ -74,7 +74,7 @@ The direction changed on 07/12/2026 (decisions 25 to 29 in [PROGRESSO.md](PROGRE
 
 | Phase | What it adds                                                                                                                                                                    |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 11    | MCP server: the AI you already use (Claude Code, Claude Desktop) reads and writes in Cúpula, with on-screen approval for deletes. Wrapping up.                                  |
+| 11    | MCP server: the AI you already use (Claude Code, Claude Desktop) reads and writes in Cúpula, with on-screen approval for deletes. Complete.                                     |
 | 11.5  | A RAG chat over Cúpula's documentation, using Google's API: every answer shows its source, and the chat says "not found" instead of making things up. Built slowly, as a study. |
 | 12    | Accounts and database: sign-in with Clerk (no master password on the website), Postgres in both modes and isolation between accounts tested in CI.                              |
 | 13    | Security and deploy on Vercel: nothing goes online before a full security review.                                                                                               |
