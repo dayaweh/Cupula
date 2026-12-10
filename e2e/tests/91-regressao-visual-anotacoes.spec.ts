@@ -247,6 +247,17 @@ async function seedExists(request: APIRequestContext): Promise<boolean> {
   return titlesOf(await response.json()).includes(NOTE_TITLE);
 }
 
+async function latestEditInstant(request: APIRequestContext): Promise<number> {
+  const response = await request.get('/api/v1/pages/recent?limit=50');
+  const instants = itemsOf(await response.json()).flatMap((item) => {
+    if (!isRecord(item)) return [];
+    const value = item['contentUpdatedAt'] ?? item['updatedAt'];
+    const instant = typeof value === 'string' ? Date.parse(value) : Number.NaN;
+    return Number.isFinite(instant) ? [instant] : [];
+  });
+  return instants.length > 0 ? Math.max(...instants) : Date.now();
+}
+
 async function seedVisualVault(request: APIRequestContext): Promise<void> {
   const readings = await createPage(request, {
     title: FAVORITE_TITLE,
@@ -417,7 +428,7 @@ test.beforeAll(async ({ request }) => {
   if (!(await seedExists(request))) {
     await seedVisualVault(request);
   }
-  seedInstant = Date.now();
+  seedInstant = await latestEditInstant(request);
 });
 
 function isWide(page: Page): boolean {

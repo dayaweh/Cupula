@@ -114,6 +114,7 @@ test.describe('IA conectada: do token ao pedido aprovado', () => {
     const requested = await mcpCall(page, token, 'apagar_tarefa', { id: taskId });
     const pedido = requested['pedido'] as Record<string, unknown>;
     expect(pedido['status']).toBe('pending');
+    const pedidoId = String(pedido['id']);
 
     await page.reload();
     await expect(
@@ -126,7 +127,7 @@ test.describe('IA conectada: do token ao pedido aprovado', () => {
     await expect(notification.getByText('Ver pedido')).toBeVisible();
     await notification.click();
 
-    await expect(page).toHaveURL(/\/ia\/pedidos\?pedido=[0-9a-f-]+$/);
+    await expect(page).toHaveURL(new RegExp(`/ia/pedidos\\?pedido=${pedidoId}$`));
     await expect(page.getByRole('heading', { level: 1, name: 'Pedidos da IA' })).toBeVisible();
     const approve = page.getByRole('button', {
       name: new RegExp(`^Aprovar: Apagar a tarefa .*${taskTitle}`),
