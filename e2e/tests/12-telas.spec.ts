@@ -1129,9 +1129,14 @@ test.describe('telas: layout e acessibilidade', () => {
     expect(primeiro, 'o servidor começou antes do instante fixo').toBeGreaterThanOrEqual(
       RELOGIO_FIXO,
     );
-    expect(primeiro - RELOGIO_FIXO, 'o servidor começou longe do instante fixo').toBeLessThan(
-      30 * 60_000,
+    const inicioReal = Number(process.env.CUPULA_E2E_INICIO_REAL);
+    expect(Number.isFinite(inicioReal), 'o início real dos servidores não foi registrado').toBe(
+      true,
     );
+    expect(
+      primeiro - RELOGIO_FIXO,
+      'o servidor andou mais do que o tempo real desde que subiu',
+    ).toBeLessThan(Date.now() - inicioReal + 60_000);
     expect(diaLocal(primeiro), 'dia do servidor').toBe(esperado);
     expect(diaLocal(segundo), 'dia do servidor').toBe(esperado);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
