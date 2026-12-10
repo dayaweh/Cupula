@@ -126,7 +126,7 @@ test.describe('IA conectada: do token ao pedido aprovado', () => {
     await expect(notification.getByText('Ver pedido')).toBeVisible();
     await notification.click();
 
-    await expect(page).toHaveURL(/\/ia\/pedidos$/);
+    await expect(page).toHaveURL(/\/ia\/pedidos\?pedido=[0-9a-f-]+$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Pedidos da IA' })).toBeVisible();
     const approve = page.getByRole('button', {
       name: new RegExp(`^Aprovar: Apagar a tarefa .*${taskTitle}`),
