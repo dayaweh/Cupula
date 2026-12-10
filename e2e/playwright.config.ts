@@ -30,7 +30,8 @@ const DATA_PREFIX = 'cupula-e2e-';
 const inherited = process.env.CUPULA_E2E_DATA_DIR?.trim() ?? '';
 const dataDir = inherited === '' ? mkdtempSync(path.join(os.tmpdir(), DATA_PREFIX)) : inherited;
 process.env.CUPULA_E2E_DATA_DIR = dataDir;
-process.env.CUPULA_E2E_INICIO_REAL ??= String(Date.now());
+process.env.CUPULA_E2E_INICIO_REAL =
+  process.env.CUPULA_E2E_INICIO_REAL?.trim() || String(Date.now());
 
 const VISUAL_DATA_DIR_NAME = 'anotacoes-visuais';
 const visualDataDir = path.join(dataDir, VISUAL_DATA_DIR_NAME);

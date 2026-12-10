@@ -14,6 +14,7 @@ const TEMA_CLARO = 'light';
 const TEMA_ESCURO = 'dark';
 const RELOGIO_FIXO = instanteFixo();
 const FUSO_DO_TESTE = 'America/Sao_Paulo';
+const FOLGA_DO_RELOGIO_MS = 60_000;
 
 const TAREFA_LONGA = `Tarefa${'a'.repeat(74)}`;
 const PROJETO_LONGO = `Projeto${'b'.repeat(73)}`;
@@ -1133,10 +1134,13 @@ test.describe('telas: layout e acessibilidade', () => {
     expect(Number.isFinite(inicioReal), 'o início real dos servidores não foi registrado').toBe(
       true,
     );
+    expect(inicioReal, 'o início real dos servidores está no futuro').toBeLessThanOrEqual(
+      Date.now(),
+    );
     expect(
       primeiro - RELOGIO_FIXO,
-      'o servidor andou mais do que o tempo real desde que subiu',
-    ).toBeLessThan(Date.now() - inicioReal + 60_000);
+      'o servidor andou mais do que o tempo real desde o início da suíte',
+    ).toBeLessThan(Date.now() - inicioReal + FOLGA_DO_RELOGIO_MS);
     expect(diaLocal(primeiro), 'dia do servidor').toBe(esperado);
     expect(diaLocal(segundo), 'dia do servidor').toBe(esperado);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
