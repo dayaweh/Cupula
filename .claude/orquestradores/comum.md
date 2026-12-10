@@ -29,7 +29,7 @@ Há três orquestradores. Cada um tem uma pasta e um papel.
 
 - **Orquestradores:** Sonnet com esforço médio, ou Opus com esforço baixo, para gastar menos tokens (decisão do dono em 09/12/2026). A Coordenação segue em Opus.
 - **Subagentes construtores:** Haiku 5.5, sem exceção.
-- **Revisor:** sempre de um modelo diferente do autor. Trabalho do Haiku é revisado pelo Opus; trabalho do Opus ou do Sonnet, pelo Haiku, ou pelo GPT-6 Luna (OpenCode) quando houver cota. No fim de cada fase há a revisão completa com `/code-review high` em Opus.
+- **Revisor:** sempre de um modelo diferente do autor. O padrão de PR é o GPT-6 Luna, pelo OpenCode, como manda o `PROGRESSO.md`. Sem cota no OpenCode, um Claude de outro modelo: o Opus revisa o trabalho do Haiku, e o Haiku revisa o do Opus ou do Sonnet. No fim de cada fase há a revisão completa com `/code-review high` em Opus.
 
 ## Regras que não se negociam
 
