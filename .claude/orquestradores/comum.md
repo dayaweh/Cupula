@@ -27,9 +27,9 @@ Há três orquestradores. Cada um tem uma pasta e um papel.
 
 ## Modelos
 
-- **Orquestradores:** Sonnet com esforço médio, ou Opus com esforço baixo, para gastar menos tokens.
+- **Orquestradores:** Sonnet com esforço médio, ou Opus com esforço baixo, para gastar menos tokens (decisão do dono em 09/12/2026). A Coordenação segue em Opus.
 - **Subagentes construtores:** Haiku 5.5, sem exceção.
-- **Revisor:** sempre de um modelo diferente do autor. O Opus revisa o trabalho do Haiku; o Haiku revisa o do Opus ou do Sonnet.
+- **Revisor:** sempre de um modelo diferente do autor. Trabalho do Haiku é revisado pelo Opus; trabalho do Opus ou do Sonnet, pelo Haiku, ou pelo GPT-6 Luna (OpenCode) quando houver cota. No fim de cada fase há a revisão completa com `/code-review high` em Opus.
 
 ## Regras que não se negociam
 
@@ -37,17 +37,19 @@ Há três orquestradores. Cada um tem uma pasta e um papel.
    - Nunca dê push na `main`. Todo trabalho é branch mais PR.
    - O CI é o portão: os jobs `verificar`, `telas` e `segredos` precisam passar.
    - Nunca relaxe o CI, um teste ou o scanner de segredos. Nunca pule hooks.
-   - Só a Coordenação faz merge, sempre squash com `--match-head-commit`.
+   - Só a Coordenação faz merge, sempre squash com `--match-head-commit`. Nunca use `--admin` ou `--auto`, nem outra forma de pular a proteção da `main`.
+   - Área sensível só entra com o "sim" explícito do dono no PR: autenticação, cofre, sessão, exportação, importação, backup, migração, segurança HTTP, CI e dependências.
 2. **Pasta:**
    - Trabalhe só na sua pasta (worktree) e nunca troque a branch de outra pasta.
-   - Para criar a sua, a partir de `my_notes`: `git worktree add ../<pasta> <branch>`.
-   - Ligue o `node_modules` com uma junção, que é ignorada pelo git: `cmd //c mklink /J "<pasta>\node_modules" "<my_notes>\node_modules"`.
-   - Antes de remover o worktree, apague a junção com `rmdir`.
+   - Para criar a sua, a partir de `my_notes`: `git worktree add ../<pasta> <branch>` para uma branch que já existe, ou `git worktree add -b <branch> ../<pasta> main` para uma nova. A mesma branch não pode estar aberta em duas pastas.
+   - Ligue o `node_modules` com uma junção, que é ignorada pelo git. No PowerShell, dentro da sua pasta: `New-Item -ItemType Junction -Path node_modules -Target (Resolve-Path ..\my_notes\node_modules)`. O `mklink` pelo Git Bash não funciona aqui.
+   - Antes de remover o worktree, apague a junção com `cmd /c rmdir node_modules` no PowerShell; isso remove só o atalho, não o `node_modules` real.
 3. **Memória baixa: um comando pesado por vez, na máquina inteira.**
    - Pesado é: `vitest` de um pacote inteiro, `npm run build`, `npm run e2e` e Stryker.
-   - Antes de rodar, pegue a trava: `mkdir "$TEMP/cupula-pesado.lock"`.
+   - Antes de rodar, pegue a trava no Git Bash: `mkdir "$TMPDIR/cupula-pesado.lock"`. Rode o comando pesado na mesma chamada, liberando no fim mesmo se falhar: `mkdir "$TMPDIR/cupula-pesado.lock" && { <comando>; s=$?; rmdir "$TMPDIR/cupula-pesado.lock"; exit $s; }`.
    - Se o `mkdir` falhar, outro comando pesado está rodando. Espere ou avise; nunca force.
-   - Ao terminar, sempre libere a trava: `rmdir "$TEMP/cupula-pesado.lock"`.
+   - Ao terminar, sempre libere a trava: `rmdir "$TMPDIR/cupula-pesado.lock"`.
+   - Trava esquecida: se ela existe e não há comando pesado rodando (confira os processos `node`/`playwright`), avise a Coordenação, que decide apagá-la.
    - Rode o `vitest` por pacote, nesta ordem:
      1. `packages/contracts packages/domain scripts`;
      2. `apps/server`;

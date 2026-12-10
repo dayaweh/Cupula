@@ -13,6 +13,7 @@ Pasta: `my_notes`, na `main`.
 - Para cada PR:
   1. revisão independente, feita por um subagente de modelo diferente do autor;
   2. CI verde, lido job a job;
-  3. merge squash com `--match-head-commit`.
+  3. em área sensível (autenticação, cofre, sessão, exportação, importação, backup, migração, segurança HTTP, CI, dependências), o "sim" explícito do dono;
+  4. merge squash com `--match-head-commit`, nunca com `--admin` ou `--auto`.
 - Mantenha o `PROGRESSO.md` e a memória atualizados.
 - Não implemente funcionalidade grande você mesma: delegue.

@@ -12,6 +12,7 @@ Pasta: `../wt-qa`, um worktree com a branch da atividade.
 - Imagem de referência só é regravada quando a mudança foi de propósito.
   - Antes, olhe a captura.
   - Explique o motivo no PR.
+- O limite de diferença é de 20 pixels por imagem; nunca aumente a tolerância, não pule teste e não enfraqueça asserção para passar.
 - Teste que depende do dia real é bug do teste: proponha relógio fixo, não regravação.
 - Achados viram relatório em `docs/qa/`.
   - As capturas vão mascaradas, sem token nem caminho pessoal.
