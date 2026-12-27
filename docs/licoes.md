@@ -118,7 +118,7 @@ O contexto importa: a Cúpula é um app local-first, em pt-BR, com banco cifrado
 
 **Causa:** build, e2e e lint montam programas grandes; dois ou três ao mesmo tempo estouram a máquina.
 
-**Barreira que ficou:** só um agente por vez roda `npm run build`/`npm run e2e`; os outros usam build temporário; os comandos vão em blocos de até 10 minutos (PROGRESSO.md, "Como relançar os subagentes"). O CI dá 6 GB só ao passo de lint, de propósito (`.github/workflows/ci.yml`).
+**Barreira que ficou:** só um comando pesado por vez na máquina, com a trava em `$TMPDIR`; desde 27/12/2026 cada agente tem o próprio worktree e o próprio `dist`, e o build temporário deixou de ser preciso (decisão 32); os comandos vão em blocos de até 10 minutos (PROGRESSO.md, "Como relançar os subagentes"). O CI dá 6 GB só ao passo de lint, de propósito (`.github/workflows/ci.yml`).
 
 ### 1.12 Servidor falso que diverge do real esconde defeito
 
@@ -426,7 +426,7 @@ O orquestrador também errou. Estes são os casos registrados, com a consequênc
 5. A saída completa do teste é guardada; sem nome, não há diagnóstico.
 6. Revisão de código não substitui tela; mudança visível leva captura.
 7. O CI é lido job a job; `continue-on-error` não é verde.
-8. Um comando pesado por vez; build temporário para quem não é dono do `dist`.
+8. Um comando pesado por vez; cada agente no próprio worktree, com o próprio `dist`.
 9. O servidor falso se compara com o domínio real; o que ele não cobre fica declarado.
 10. Relatório ausente vira "não medido", nunca número inventado.
 11. Mudança visível se confere na captura, não só no teste; a suíte pode passar com a tela errada.

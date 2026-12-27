@@ -109,6 +109,28 @@ describe('dependências de um worktree', () => {
     expect(existsSync(join(worktree, 'node_modules'))).toBe(false);
     expect(readFileSync(join(principal, 'node_modules', 'zod', 'index.js'), 'utf8')).toBe('zod');
   });
+  it('desligar não entra numa junção guardada dentro de uma pasta de escopo de verdade', () => {
+    mkdirSync(join(worktree, 'node_modules', '@escopo'), { recursive: true });
+    symlinkSync(
+      join(principal, 'node_modules', 'zod'),
+      join(worktree, 'node_modules', '@escopo', 'zod'),
+      'junction',
+    );
+
+    desligarDependencias(worktree);
+
+    expect(existsSync(join(worktree, 'node_modules'))).toBe(false);
+    expect(readFileSync(join(principal, 'node_modules', 'zod', 'index.js'), 'utf8')).toBe('zod');
+  });
+
+  it('sem node_modules na pasta principal, recusa sem deixar nada criado no worktree', () => {
+    rmSync(join(principal, 'node_modules'), { recursive: true, force: true });
+
+    expect(() => {
+      ligarDependencias(principal, worktree);
+    }).toThrow(/npm ci/);
+    expect(existsSync(join(worktree, 'node_modules'))).toBe(false);
+  });
 });
 
 describe('pasta do worktree', () => {

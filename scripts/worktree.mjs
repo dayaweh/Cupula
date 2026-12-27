@@ -63,12 +63,17 @@ function ligarPacotesCupula(principal, worktree, modulos) {
     if (caminhoNoRepo.startsWith('..') || isAbsolute(caminhoNoRepo)) continue;
     const pacote = join(worktree, caminhoNoRepo);
     if (existsSync(pacote)) symlinkSync(pacote, join(destino, nome), 'junction');
+    else console.warn(`@cupula/${nome} não existe neste worktree; ficou sem atalho.`);
   }
 }
 
 export function ligarDependencias(principalInformada, worktreeInformado) {
   const principal = realpathSync(principalInformada);
   const worktree = realpathSync(worktreeInformado);
+  const origem = join(principal, 'node_modules');
+  if (!existsSync(origem)) {
+    throw new Error(`${origem} não existe; rode npm ci na pasta principal antes.`);
+  }
   const modulos = join(worktree, 'node_modules');
   if (existe(modulos)) {
     if (!ehAtalho(modulos)) {
@@ -79,14 +84,18 @@ export function ligarDependencias(principalInformada, worktreeInformado) {
     removerAtalho(modulos);
   }
   mkdirSync(modulos);
-  const origem = join(principal, 'node_modules');
-  for (const nome of readdirSync(origem)) {
-    if (nome === '@cupula' || CACHES_PROPRIOS.has(nome)) continue;
-    const caminho = join(origem, nome);
-    if (lstatSync(caminho).isFile()) copyFileSync(caminho, join(modulos, nome));
-    else symlinkSync(realpathSync(caminho), join(modulos, nome), 'junction');
+  try {
+    for (const nome of readdirSync(origem)) {
+      if (nome === '@cupula' || CACHES_PROPRIOS.has(nome)) continue;
+      const caminho = join(origem, nome);
+      if (lstatSync(caminho).isFile()) copyFileSync(caminho, join(modulos, nome));
+      else symlinkSync(realpathSync(caminho), join(modulos, nome), 'junction');
+    }
+    ligarPacotesCupula(principal, worktree, modulos);
+  } catch (erro) {
+    removerSemSeguirAtalhos(modulos);
+    throw erro;
   }
-  ligarPacotesCupula(principal, worktree, modulos);
 }
 
 export function desligarDependencias(worktree) {
@@ -113,12 +122,18 @@ function repositorioPrincipal() {
   return dirname(git(['rev-parse', '--path-format=absolute', '--git-common-dir'], process.cwd()));
 }
 
+function caminhoComparavel(caminho) {
+  const absoluto = resolve(caminho);
+  return process.platform === 'win32' ? absoluto.toLowerCase() : absoluto;
+}
+
 function worktreesAbertos(principal) {
+  git(['worktree', 'prune'], principal);
   return git(['worktree', 'list', '--porcelain'], principal)
     .split('\n')
     .filter((linha) => linha.startsWith('worktree '))
-    .map((linha) => resolve(linha.slice('worktree '.length)))
-    .filter((caminho) => caminho !== resolve(principal));
+    .map((linha) => caminhoComparavel(linha.slice('worktree '.length)))
+    .filter((caminho) => caminho !== caminhoComparavel(principal));
 }
 
 function branchExiste(principal, referencia) {
@@ -141,9 +156,14 @@ function novo(branch, base = 'origin/main') {
     );
   }
   git(['fetch', '--quiet', 'origin'], principal);
-  if (branchExiste(principal, `refs/heads/${branch}`)) {
+  const existente = branchExiste(principal, `refs/heads/${branch}`);
+  const remota = branchExiste(principal, `refs/remotes/origin/${branch}`);
+  if ((existente || remota) && base !== 'origin/main') {
+    console.warn(`A branch ${branch} já existe; a base ${base} foi ignorada.`);
+  }
+  if (existente) {
     git(['worktree', 'add', pasta, branch], principal);
-  } else if (branchExiste(principal, `refs/remotes/origin/${branch}`)) {
+  } else if (remota) {
     git(['worktree', 'add', '--track', '-b', branch, pasta, `origin/${branch}`], principal);
   } else {
     git(['worktree', 'add', '--no-track', '-b', branch, pasta, base], principal);
@@ -155,6 +175,19 @@ function novo(branch, base = 'origin/main') {
 function remover(branch) {
   const principal = repositorioPrincipal();
   const pasta = pastaDoWorktree(principal, branch);
+  const atual = git(['branch', '--show-current'], pasta);
+  if (atual !== branch) {
+    throw new Error(`${pasta} está na branch "${atual}", não em "${branch}"; nada foi removido.`);
+  }
+  if (git(['status', '--porcelain'], pasta) !== '') {
+    throw new Error(`${pasta} tem mudanças não commitadas; nada foi removido.`);
+  }
+  const protegidos = ['.env', 'data'].filter((nome) => existe(join(pasta, nome)));
+  if (protegidos.length > 0) {
+    throw new Error(
+      `${pasta} tem ${protegidos.join(' e ')}; tire-os à mão antes. Nada foi removido.`,
+    );
+  }
   desligarDependencias(pasta);
   git(['worktree', 'remove', pasta], principal);
   git(['worktree', 'prune'], principal);

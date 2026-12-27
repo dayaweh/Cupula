@@ -37,7 +37,7 @@ Há três orquestradores. Cada um tem uma pasta e um papel.
    - Nunca dê push na `main`. Todo trabalho é branch mais PR.
    - O CI é o portão: os jobs `verificar`, `telas` e `segredos` precisam passar.
    - Nunca relaxe o CI, um teste ou o scanner de segredos. Nunca pule hooks.
-   - Só a Coordenação faz merge, sempre squash com `--match-head-commit`. Nunca use `--admin` ou `--auto`, nem outra forma de pular a proteção da `main`.
+   - Só a Coordenação faz merge de PR na `main`, sempre squash com `--match-head-commit`. A junção local das partes de uma pista na branch da pista, feita pela Construção, não é merge na `main`. Nunca use `--admin` ou `--auto`, nem outra forma de pular a proteção da `main`.
    - Área sensível só entra com o "sim" explícito do dono no PR: autenticação, cofre, sessão, exportação, importação, backup, migração, segurança HTTP, CI e dependências.
 2. **Pasta: um worktree por agente** (decisão 32, de 27/12/2026). O trabalho não acontece mais em branches trocadas numa pasta só: cada unidade de trabalho tem a própria pasta, a própria branch e um agente só.
    - `my_notes` é a pasta principal. Fica sempre na `main`, limpa, e ninguém edita nela; só a Coordenação a usa, para sincronizar (`git pull --ff-only`) e fazer merge. Ela também é a dona do `node_modules`: `npm ci` só ali, e só com o ok do dono quando mudar dependência.
@@ -46,7 +46,7 @@ Há três orquestradores. Cada um tem uma pasta e um papel.
    - Cada worktree tem o próprio `apps/web/dist` e o próprio cache do Vite; ninguém mais precisa de build temporário.
    - No máximo 4 worktrees abertos ao mesmo tempo, por causa da memória; o script recusa o quinto. A trava de comando pesado (regra 3) continua valendo para a máquina inteira.
    - A mesma branch não pode estar aberta em duas pastas, e ninguém troca a branch de uma pasta que não é a sua.
-   - Remover, depois do merge ou do abandono: `npm run wt -- remover <branch>`. Ele tira primeiro os atalhos e depois chama `git worktree remove`, que recusa pasta com mudança não commitada. **Nunca** apague um worktree com `rm -rf`, `Remove-Item -Recurse` ou `git worktree remove --force`: seguir um atalho apagaria o `node_modules` de `my_notes`.
+   - Remover, depois do merge ou do abandono: `npm run wt -- remover <branch>`. Ele tira primeiro os atalhos e depois chama `git worktree remove`, que recusa pasta com mudança não commitada. Antes disso, o script também recusa se a pasta não estiver na branch pedida, se tiver mudança não commitada ou se tiver `.env` ou `data/`. Os demais arquivos ignorados pelo git (`dist`, caches, relatórios de teste) são apagados sem aviso, porque se refazem. **Nunca** apague um worktree com `rm -rf`, `Remove-Item -Recurse` ou `git worktree remove --force`: seguir um atalho apagaria o `node_modules` de `my_notes`.
 3. **Memória baixa: um comando pesado por vez, na máquina inteira.**
    - Pesado é: `vitest` de um pacote inteiro, `npm run build`, `npm run e2e` e Stryker.
    - Antes de rodar, pegue a trava no Git Bash: `mkdir "$TMPDIR/cupula-pesado.lock"`. Rode o comando pesado na mesma chamada, liberando no fim mesmo se falhar: `mkdir "$TMPDIR/cupula-pesado.lock" && { <comando>; s=$?; rmdir "$TMPDIR/cupula-pesado.lock"; exit $s; }`.
