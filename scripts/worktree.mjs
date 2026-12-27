@@ -98,7 +98,7 @@ export function ligarDependencias(principalInformada, worktreeInformado) {
     } catch (limpeza) {
       throw new AggregateError(
         [erro, limpeza],
-        `Falhou ao ligar e ao desfazer; confira ${modulos} à mão.`,
+        `Falhou ao ligar (${String(erro)}) e ao desfazer (${String(limpeza)}); confira ${modulos} à mão.`,
       );
     }
     throw erro;
@@ -108,6 +108,20 @@ export function ligarDependencias(principalInformada, worktreeInformado) {
 export function desligarDependencias(worktree) {
   const modulos = join(worktree, 'node_modules');
   if (existe(modulos)) removerSemSeguirAtalhos(modulos);
+}
+
+const BANCO = /\.(db|db-wal|db-shm|sqlite)$/;
+
+export function arquivosProtegidos(ignorados) {
+  return ignorados.filter((caminho) => {
+    const partes = caminho.split('/').filter((parte) => parte !== '');
+    const nome = partes.at(-1) ?? '';
+    return (
+      partes.includes('data') ||
+      (nome.startsWith('.env') && nome !== '.env.example') ||
+      BANCO.test(nome)
+    );
+  });
 }
 
 export function pastaDoWorktree(repositorio, branch) {
@@ -190,8 +204,10 @@ function remover(branch) {
   if (git(['status', '--porcelain'], pasta) !== '') {
     throw new Error(`${pasta} tem mudanças não commitadas; nada foi removido.`);
   }
-  const protegidos = readdirSync(pasta).filter(
-    (nome) => nome === 'data' || (nome.startsWith('.env') && nome !== '.env.example'),
+  const protegidos = arquivosProtegidos(
+    git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], pasta)
+      .split('\n')
+      .filter((linha) => linha !== ''),
   );
   if (protegidos.length > 0) {
     throw new Error(

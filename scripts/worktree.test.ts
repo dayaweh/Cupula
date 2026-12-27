@@ -11,7 +11,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { desligarDependencias, ligarDependencias, pastaDoWorktree } from './worktree.mjs';
+import {
+  arquivosProtegidos,
+  desligarDependencias,
+  ligarDependencias,
+  pastaDoWorktree,
+} from './worktree.mjs';
 
 let raiz: string;
 let principal: string;
@@ -152,5 +157,33 @@ describe('pasta do worktree', () => {
   it('recusa nomes de branch que sairiam da pasta cupula-wt', () => {
     expect(() => pastaDoWorktree(join(raiz, 'my_notes'), '../fora')).toThrow(/branch/);
     expect(() => pastaDoWorktree(join(raiz, 'my_notes'), '')).toThrow(/branch/);
+  });
+});
+
+describe('arquivos que o remover não apaga', () => {
+  it('acha dados, .env e bancos em qualquer nível, e deixa passar o que se refaz', () => {
+    expect(
+      arquivosProtegidos([
+        'node_modules/',
+        'apps/web/dist/',
+        'test-results/',
+        '.env.example',
+        'data/',
+        'apps/server/data/',
+        '.env',
+        'packages/db/.env.local',
+        'packages/x/cofre.sqlite',
+        'apps/server/teste.db-wal',
+        'banco.db',
+      ]),
+    ).toEqual([
+      'data/',
+      'apps/server/data/',
+      '.env',
+      'packages/db/.env.local',
+      'packages/x/cofre.sqlite',
+      'apps/server/teste.db-wal',
+      'banco.db',
+    ]);
   });
 });
