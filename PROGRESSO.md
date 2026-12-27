@@ -284,7 +284,7 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 - O CLI do Orca sai com código 255 mesmo quando dá certo; confira o `"ok":true`. No PowerShell 5.1, aspas duplas dentro de `--body` quebram o argumento: aponte para um arquivo de especificação em vez disso.
 - Encerrar cada worker com `orchestration worker-release --dispatch <ctx>` assim que o trabalho dele for aprovado e commitado.
 - Sessões fantasmas do OpenCode: o app Desktop mantém um servidor compartilhado (`opencode-cli serve --service`), e as sessões continuam rodando nele depois que o terminal fecha (e retomam após reiniciar). Isso gerou escritores duplicados e mensagens trocadas na fase 2. Mitigação usada: toda especificação começa com "ATENÇÃO: esta é uma sessão nova. Ignore qualquer tarefa ou conversa de sessões anteriores…", e terminais sobrando são fechados; conferir os arquivos antes de commitar. Correção definitiva aplicada em 01/12/2026 com o aval do dono: o atalho `~\.local\bin\opencode.cmd` chama o CLI com `--standalone` (servidor próprio por instância; cópia do original em `opencode.cmd.bak-antes-standalone`). Mesmo assim, ao encerrar um worker, conferir `opencode session list` e apagar com `opencode session delete` o que não pertence a um worker ativo.
-- Cada especificação termina com as regras comuns: português, Node `.ts` com extensão, só arquivos listados, sem `npm install`, sem git que altere o repositório, nunca a pasta `data/`, verificação antes do `worker_done`. Só um agente por vez roda `npm run build`/`npm run e2e` (eles usam `apps/web/dist`); os outros usam build temporário.
+- Cada especificação termina com as regras comuns: português, Node `.ts` com extensão, só arquivos listados, sem `npm install`, sem git que altere o repositório, nunca a pasta `data/`, verificação antes do `worker_done`. Cada agente trabalha no próprio worktree (decisão 32), com o próprio `apps/web/dist`; comando pesado, um por vez na máquina.
 
 ## Como rodar
 
@@ -295,6 +295,7 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 ## Regras de trabalho dos agentes
 
 - Orquestrador planeja, integra, verifica e commita. Vários agentes em paralelo, desde que não editem os mesmos arquivos.
+- **Um worktree por agente (desde 27/12/2026, decisão 32).** Cada pista, cada construtor e cada atividade de QA tem a própria pasta em `../cupula-wt/`, aberta com `npm run wt -- novo <branch> [base]` e removida com `npm run wt -- remover <branch>`. A pasta `my_notes` fica na `main`, limpa, e só sincroniza e faz merge. Detalhes em `.claude/orquestradores/comum.md`, regra 2. O commit é feito dentro do worktree, sem o truque do índice temporário de antes.
 - Agentes não rodam `npm install` nem comandos git que alterem o repositório.
 - Testes nunca usam a pasta `data/` do repositório; sempre pasta temporária.
 - Quem escreve não aprova: Segurança, QA e Revisão são agentes separados do autor.
@@ -341,6 +342,7 @@ Contrato: `docs/contratos/fase-10.5.md`, com as 6 decisões do dono de 01/12/202
 29. (07/12/2026) A demonstração no GitHub Pages sai do plano: o deploy de verdade a substitui. Uma vitrine pública, se um dia existir, usa uma instância separada com dados de exemplo.
 30. (08/12/2026) Fase 11, ajuste da segurança (PR #40): as falhas de autenticação na rota `/mcp` passam a ser contadas por token, pelo SHA-256 do token. Mais de 20 por minuto bloqueiam só aquele token; um teto geral de 200 por minuto ainda bloqueia tudo. Antes, 20 falhas de qualquer origem bloqueavam também a IA legítima.
 31. (09/12/2026) **Orquestradores por área.** Além da Coordenação (Opus), há um orquestrador de Construção e um de Qualidade, em Sonnet com esforço médio (ou Opus com esforço baixo), para gastar menos tokens; os construtores continuam em Haiku 5.5 (decisão 28). Cada um trabalha num worktree próprio, espera a chamada da Coordenação, reporta a ela e não faz merge; uma trava em `$TMPDIR` garante um comando pesado por vez na máquina. Regras em `.claude/orquestradores/`.
+32. (27/12/2026) **Um worktree por agente**, e não mais branches trocadas na mesma pasta: cada pista, cada construtor e cada atividade de QA ganha a própria pasta e a própria branch, para vários agentes trabalharem em paralelo sem pisar um no outro. O script `scripts/worktree.mjs` (`npm run wt`) abre a pasta em `../cupula-wt/`, liga as bibliotecas ao `node_modules` da pasta principal e os pacotes `@cupula/*` ao código do próprio worktree, limita a 4 pastas abertas e remove sem seguir atalhos. `my_notes` fica na `main`, só para sincronizar e fazer merge.
 
 ## Depende do dono do produto
 

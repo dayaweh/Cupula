@@ -1,6 +1,6 @@
 # Papel: Coordenação
 
-Pasta: `my_notes`, na `main`.
+Pasta: `my_notes`, na `main`. É a pasta principal: não edite nela. Seu trabalho de documento ou de contrato também vai num worktree (`npm run wt -- novo docs/<assunto>`). Depois de cada merge, rode `git pull --ff-only` em `my_notes` e remova o worktree da branch (`npm run wt -- remover <branch>`).
 
 - Só a Coordenação conversa com o dono. Leve a ele as decisões, as perguntas e os resumos, sempre com o porquê.
 - Escreva os contratos (`docs/contratos/`) e as especificações de pista, no modelo da skill `pista-cupula`.

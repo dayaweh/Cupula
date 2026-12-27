@@ -46,7 +46,7 @@ O protótipo é uma pista separada (P) e bloqueia as pistas de tela. Na fase 10,
 
 ## 3. As pistas
 
-A fase é dividida em pistas com **posse de arquivos**. O orquestrador distribui, integra, verifica e commita; os agentes não rodam `npm install` nem git que altere o repositório (PROGRESSO.md, "Regras de trabalho dos agentes"). Várias pistas rodam em paralelo, desde que não editem os mesmos arquivos.
+A fase é dividida em pistas com **posse de arquivos**. O orquestrador distribui, integra, verifica e commita; os agentes não rodam `npm install` nem git que altere o repositório (PROGRESSO.md, "Regras de trabalho dos agentes"). Várias pistas rodam em paralelo, desde que não editem os mesmos arquivos. Desde 27/12/2026 cada agente tem o próprio worktree (decisão 32): uma pasta e uma branch por pista e por construtor, com testes e build próprios, e a pasta principal só sincroniza e faz merge.
 
 O modelo de especificação de pista tem cinco partes. O exemplo da pista E1 da 10.5:
 
