@@ -131,6 +131,15 @@ describe('dependências de um worktree', () => {
     }).toThrow(/npm ci/);
     expect(existsSync(join(worktree, 'node_modules'))).toBe(false);
   });
+  it('se falhar no meio da ligação, desfaz o que criou no worktree', () => {
+    symlinkSync(join(raiz, 'nao-existe'), join(principal, 'node_modules', 'quebrado'), 'junction');
+
+    expect(() => {
+      ligarDependencias(principal, worktree);
+    }).toThrow();
+    expect(existsSync(join(worktree, 'node_modules'))).toBe(false);
+    expect(readFileSync(join(principal, 'node_modules', 'zod', 'index.js'), 'utf8')).toBe('zod');
+  });
 });
 
 describe('pasta do worktree', () => {

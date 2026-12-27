@@ -93,7 +93,14 @@ export function ligarDependencias(principalInformada, worktreeInformado) {
     }
     ligarPacotesCupula(principal, worktree, modulos);
   } catch (erro) {
-    removerSemSeguirAtalhos(modulos);
+    try {
+      removerSemSeguirAtalhos(modulos);
+    } catch (limpeza) {
+      throw new AggregateError(
+        [erro, limpeza],
+        `Falhou ao ligar e ao desfazer; confira ${modulos} à mão.`,
+      );
+    }
     throw erro;
   }
 }
@@ -145,7 +152,8 @@ function branchExiste(principal, referencia) {
   }
 }
 
-function novo(branch, base = 'origin/main') {
+function novo(branch, baseInformada) {
+  const base = baseInformada ?? 'origin/main';
   if (!BRANCH_VALIDA.test(base)) throw new Error(`Base inválida: "${base}".`);
   const principal = repositorioPrincipal();
   const pasta = pastaDoWorktree(principal, branch);
@@ -158,7 +166,7 @@ function novo(branch, base = 'origin/main') {
   git(['fetch', '--quiet', 'origin'], principal);
   const existente = branchExiste(principal, `refs/heads/${branch}`);
   const remota = branchExiste(principal, `refs/remotes/origin/${branch}`);
-  if ((existente || remota) && base !== 'origin/main') {
+  if ((existente || remota) && baseInformada !== undefined) {
     console.warn(`A branch ${branch} já existe; a base ${base} foi ignorada.`);
   }
   if (existente) {
@@ -182,7 +190,9 @@ function remover(branch) {
   if (git(['status', '--porcelain'], pasta) !== '') {
     throw new Error(`${pasta} tem mudanças não commitadas; nada foi removido.`);
   }
-  const protegidos = ['.env', 'data'].filter((nome) => existe(join(pasta, nome)));
+  const protegidos = readdirSync(pasta).filter(
+    (nome) => nome === 'data' || (nome.startsWith('.env') && nome !== '.env.example'),
+  );
   if (protegidos.length > 0) {
     throw new Error(
       `${pasta} tem ${protegidos.join(' e ')}; tire-os à mão antes. Nada foi removido.`,
