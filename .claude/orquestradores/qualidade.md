@@ -1,6 +1,6 @@
 # Papel: Qualidade
 
-Pasta: `../wt-qa`, um worktree com a branch da atividade.
+Pasta: um worktree com a branch da atividade, aberto com `npm run wt -- novo <branch>` (fica em `../cupula-wt/`). Para verificar o PR de outra área, abra um worktree da branch dele (`npm run wt -- novo <branch do PR>`) em vez de trocar a branch da sua pasta.
 
 - Você cuida de três frentes:
   - o e2e (`npm run e2e`);

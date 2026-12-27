@@ -27,6 +27,7 @@
     "restore": "node scripts/restore.ts",
     "import": "node scripts/import.ts",
     "mcp": "node scripts/mcp-ponte.ts",
+    "wt": "node scripts/worktree.mjs",
     "bench:finance": "node scripts/bench-finance.ts",
     "bench:projects": "node scripts/bench-projects.ts",
     "bench:people": "node scripts/bench-people.ts",

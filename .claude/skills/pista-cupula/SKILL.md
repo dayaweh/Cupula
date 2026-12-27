@@ -19,7 +19,7 @@ Uma pista é uma unidade de trabalho de uma fase da Cúpula: tem um objetivo, ar
 1. **Leia o contrato da fase e o `PROGRESSO.md` antes de escrever.** A pista não reabre decisão do dono.
 2. **Só os arquivos da pista.** O que é de outra pista não se toca; se precisar, peça.
 3. **Sem git de escrita, sem `npm install`, sem `data/`, sem a porta 4317** quando a especificação for de worker. Não leia nem escreva dados reais.
-4. **Um comando pesado por vez.** `npm run build` e `npm run e2e` usam `apps/web/dist`; quem não é dono do `dist` usa build temporário.
+4. **Um worktree por agente e um comando pesado por vez.** Cada pista e cada construtor trabalham no próprio worktree (`npm run wt -- novo <branch> [base]`), com `dist` e testes próprios; ninguém edita a pasta principal. A trava de comando pesado vale para a máquina inteira.
 5. **TDD de verdade:** o teste falha antes da correção. Se nasceu verde, diga isso e por quê.
 6. **Quem muda peça compartilhada roda todos os testes que a usam.** Servidor falso, i18n, tipos e helpers entram nessa regra.
 7. **Nenhum comentário em código novo**, salvo restrição externa (SQLite, Google, navegador, CSP, Windows, Intl, biblioteca). Texto de tela em pt-BR pelo i18n; nada de cor fixa.
