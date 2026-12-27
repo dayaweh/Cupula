@@ -205,8 +205,20 @@ function remover(branch) {
     throw new Error(`${pasta} tem mudanças não commitadas; nada foi removido.`);
   }
   const protegidos = arquivosProtegidos(
-    git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], pasta)
-      .split('\n')
+    git(
+      [
+        'ls-files',
+        '-z',
+        '--others',
+        '--ignored',
+        '--exclude-standard',
+        '--',
+        '.',
+        ':(exclude,glob)**/node_modules/**',
+      ],
+      pasta,
+    )
+      .split('\0')
       .filter((linha) => linha !== ''),
   );
   if (protegidos.length > 0) {
